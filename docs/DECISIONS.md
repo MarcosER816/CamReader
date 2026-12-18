@@ -154,3 +154,72 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - Timestamps are `REALTIME` on all cameras (same clock as the gyro; gyro measured 469 Hz, delivery lag 3.0 ms median).
 - **Status:** FINAL.
 
+
+---
+# Phase 1
+
+## D-021 Orientation: portrait locked
+- **Decision:** `MainActivity` stays `screenOrientation="portrait"` (as in Phase 0). One orientation keeps the HUD,
+  preview letterbox and later overlay geometry simple; frames keep sensor orientation and carry `rotationDegrees`
+  (90 on this phone), so processing never depends on UI rotation.
+- **Status:** FINAL for Phase 1 (landscape can be added later if Mark wants it).
+
+## D-022 Analysis stream: 640×480 YUV, KEEP_ONLY_LATEST, one thread
+- **Facts (probe):** 640×480 is in the YUV size list of the logical camera and every physical camera; 4:3 is the
+  sensor's native aspect, so it has the full survey FOV (16:9 would crop the top and bottom).
+- **Decision:** `ImageAnalysis` with `ResolutionStrategy(640×480, CLOSEST_LOWER_THEN_HIGHER)` and a 4:3
+  `AspectRatioStrategy`, `STRATEGY_KEEP_ONLY_LATEST`, `OUTPUT_IMAGE_FORMAT_YUV_420_888`, a single-thread
+  "analysis" executor. Each image is copied to a packed I420 `Frame` (≈0.46 MB) and closed before subscribers run,
+  so a slow subscriber cannot hold camera buffers. 1280×720 was rejected: 16:9 crops the FOV and triples per-frame cost.
+- **Status:** FINAL for Phase 1; measured FPS goes in PHASE_1 proof.
+
+## D-023 Fixed 30 fps, stabilisation off
+- **Decision:** both use cases request `CONTROL_AE_TARGET_FPS_RANGE = [30,30]` (in the probe's range list) and
+  `CONTROL_VIDEO_STABILIZATION_MODE_OFF`. A fixed rate keeps the timing uniform for motion analysis and
+  stops the 15 fps low-light drop. EIS warps and crops the frames, which would break the geometry (D-020).
+- **Trade-off:** darker or noisier frames in low light (exposure is capped at 33 ms).
+- **Status:** FINAL for Phase 1.
+
+## D-024 Preview shows the whole survey FOV
+- **Decision:** `PreviewView.ScaleType.FIT_CENTER` (letterboxed) instead of FILL, so everything the analysis sees is
+  on screen. The preview is 4:3, like the analysis stream. Zoom is set once to `profile.zoomRatioMin` (0.6×, ultrawide,
+  D-003) after binding. The device profile is loaded from `assets/device/phase0_probe.json`, a byte-identical copy of
+  `docs/proof/phase0_probe.json` (checked by `DeviceAssetTest`).
+- **Status:** FINAL.
+
+## D-025 Clip bundle format v1
+- **Format:** a plain `.zip` (DEFLATE, lossless) with `manifest.json`, `frames.bin` (per frame: i64 sensor ts,
+  i64 arrival ts, i32 rotation, i32 length, bytes), `meta.jsonl` (one capture-metadata object or `null` per frame)
+  and `gyro.bin` (i64 ts + 3×f32 rad/s). Big-endian (Java `DataOutputStream`). Geometry and pixel format are fixed per bundle.
+- **Presets:** COMPACT (default) = Y plane 2×2-box-averaged to 320×240 GRAY8, about 77 KB per raw frame. It is small enough to commit
+  as test data. FULL = the 640×480 I420 frame as is, about 460 KB per raw frame (≈138 MB raw for 10 s before DEFLATE).
+- **Gyro window:** from the first frame's timestamp minus 50 ms to the last frame's mid-exposure plus 50 ms. The writer
+  waits up to 200 ms for late samples.
+- **Late metadata:** if a capture result arrives after its image, the writer looks the metadata up again by sensor
+  timestamp.
+- **Dropping:** the writer runs on its own thread. If its queue holds 90 frames, new frames are dropped and counted
+  in `manifest.droppedFrames`; the camera is never blocked.
+- **Storage:** written to the app cache, then copied with MediaStore to `Download/MotionScout/clips/` (no storage
+  permission) and shared via `ACTION_SEND` with the content URI.
+- **Status:** FINAL (version 1; readers reject other versions).
+
+## D-026 HUD definitions
+- *camera fps* = TotalCaptureResults per second on the repeating request (this equals the preview rate, because
+  preview and analysis share the request). *analysis fps* = frames reaching the analyzer per second.
+- *latency* = elapsedRealtimeNanos at analyzer entry − SENSOR_TIMESTAMP (start of exposure; same clock, D-020).
+- *handle* = time to copy the planes and run all FrameBus subscribers.
+- *zoom*, *phys*, *f* come from the latest capture result (CONTROL_ZOOM_RATIO, LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID,
+  LENS_FOCAL_LENGTH).
+- *meta hit* = share of frames whose capture result had arrived by analysis time.
+- *thermal* = PowerManager status plus the 10 s headroom forecast, refreshed at most every 2 s (the call is rate-limited).
+- The 1 s window FPS is sampled once per second into the "Export stats" JSON.
+- **Status:** FINAL.
+
+## D-027 Deprecated Camera2Interop.Extender kept
+- **Finding:** CameraX 1.7.0 deprecates `Camera2Interop.Extender` in favour of `camera2Interop {}` /
+  SessionConfig interop. The per-UseCase replacement (`UseCaseCamera2Interop`) only has output-configuration settings
+  (physical id, stream use case and similar) and no capture-request options or session capture callback. Checked
+  with `javap` on camera-camera2-1.7.0.aar.
+- **Decision:** keep the Extender with `@Suppress("DEPRECATION")` in one place (`SurveyCamera.bind`). Move to
+  SessionConfig when a later phase restructures binding.
+- **Status:** FINAL for Phase 1.

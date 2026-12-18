@@ -146,6 +146,19 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
   Camera timestamps share the gyro clock only if `SENSOR_INFO_TIMESTAMP_SOURCE == REALTIME` (probe records both).
   https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics#SENSOR_INFO_TIMESTAMP_SOURCE
 
+## Phase 1 additions (verified 2026-12-18)
+| Item | Version / API | Source |
+|---|---|---|
+| CameraX `camera-view` (PreviewView) | `androidx.camera:camera-view:1.7.0` (same release train as core) | https://dl.google.com/android/maven2/androidx/camera/camera-view/maven-metadata.xml, https://developer.android.com/jetpack/androidx/releases/camera |
+| `PreviewView.ScaleType.FIT_CENTER`, `surfaceProvider` | camera-view 1.7.0 (compiled) | https://developer.android.com/reference/androidx/camera/view/PreviewView.ScaleType |
+| ImageAnalysis `STRATEGY_KEEP_ONLY_LATEST`, `ResolutionSelector` | camera-core 1.7.0 | https://developer.android.com/media/camera/camerax/analyze |
+| Camera2 interop (`Camera2Interop.Extender`, deprecated in 1.7.0; see D-027) | camera-camera2 1.7.0; checked with `javap` | https://developer.android.com/reference/androidx/camera/camera2/interop/Camera2Interop.Extender |
+| MediaStore `Downloads` + `RELATIVE_PATH` (API 29+, no storage permission for own files) | platform | https://developer.android.com/training/data-storage/shared/media |
+| Sharing a content URI (`ACTION_SEND`, `EXTRA_STREAM`, `FLAG_GRANT_READ_URI_PERMISSION`) | platform | https://developer.android.com/training/sharing/send |
+| Thermal: `PowerManager.getCurrentThermalStatus`, `addThermalStatusListener`, `getThermalHeadroom(forecastSeconds)` (NaN if unsupported or called too often) | API 29 / 30 | https://developer.android.com/reference/android/os/PowerManager#getThermalHeadroom(int) |
+| Immersive mode: `WindowInsetsControllerCompat.hide(systemBars())`, `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` | core-ktx 1.20.0 | https://developer.android.com/develop/ui/views/layout/immersive |
+| Gyro at full rate: `SENSOR_DELAY_FASTEST` needs `HIGH_SAMPLING_RATE_SENSORS` (API 31+) | platform | https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview#sensors-rate-limiting |
+
 ## CI
 - `actions/checkout@v6`, `actions/setup-java@v5` (Temurin 21, Gradle cache), `actions/setup-python@v6`, `actions/upload-artifact@v6` (v5 ran but warned: Node 20 deprecated).
   Latest tags could not be read from github.com in the sandbox; these majors are confirmed by the CI run itself (see proof).
