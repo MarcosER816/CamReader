@@ -196,11 +196,13 @@ def main() -> int:
         if (SAMPLES / sample_name).read_bytes() != z.read("coco8/" + DEVICE_SAMPLE):
             fail.append(f"bundled sample {sample_name} differs from coco8")
         committed = json.loads((SAMPLES / "expected.json").read_text())
+        # Tolerances: XNNPACK picks different kernels per CI CPU, so quantised models shift a little between runners
+        # (seen: yolo26n_w8a32 umbrella box edge 471.9 -> 475.0 px, score 0.849 -> 0.845). 6 px ~ 1 % of the image.
         for m, dets in expected["detections"].items():
             old = committed["detections"].get(m, [])
             same = len(old) == len(dets) and all(
                 a["label"] == b["label"] and abs(a["score"] - b["score"]) <= 0.02
-                and max(abs(p - q) for p, q in zip(a["box"], b["box"])) <= 2.0
+                and max(abs(p - q) for p, q in zip(a["box"], b["box"])) <= 6.0
                 for a, b in zip(old, dets))
             if not same:
                 fail.append(f"expected.json for {m} out of sync: committed {old} vs now {dets}")

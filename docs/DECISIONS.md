@@ -242,3 +242,11 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - **Limits:** these clips have no gyro, no camera metadata and synthetic timestamps. The lenses and stabilisation
   differ from the POCO's. They **do not replace** the Phase 1 device checks or Mark's phone clip.
 - **Status:** FINAL.
+
+## D-029 Model-validation tolerance across CI machines
+- **Finding:** CI run 50371035726 failed only the Python model check. The quantised `yolo26n_w8a32` moved an umbrella box
+  edge by 3.1 px and a score by 0.004 compared with the committed `expected.json`; the same model had passed 7 earlier runs.
+  This is consistent with XNNPACK choosing different CPU kernels on a different runner. Nothing in the models or the app changed.
+- **Decision:** the box tolerance goes from 2 px to 6 px (≈1 % of the 640 px image). Score tolerance stays at 0.02 and labels
+  must still match exactly. A real model change still fails.
+- **Status:** FINAL.
