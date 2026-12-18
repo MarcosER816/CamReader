@@ -59,6 +59,10 @@ Device facts to confirm in Phase 0 (public specs — the HAL may expose somethin
 - Optical span ≈ 0.6× → 2.5× relative to main. Beyond 2.5× is digital.
 Known risk: many Xiaomi/POCO builds don't expose ultrawide/tele to third-party apps, or only via CONTROL_ZOOM_RATIO. Phase 0 must establish what's reachable before anything is designed around it.
 
+## 3. Phases
+
+Each phase lists: Goal → Tasks → Proof (automated) → Device checks (Mark) → If it fails, try → Don't.
+
 ## 4. Files you must maintain
 - docs/MASTER_PROMPT.md — this file (don't change requirements without Mark's OK).
 - docs/RESEARCH.md — every technology, version, source URL.
