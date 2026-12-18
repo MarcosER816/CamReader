@@ -95,3 +95,5 @@ Measured on the device (from the JSON):
   https://github.com/MarcosER816/CamReader/actions/runs/50355172651 — both jobs success, 24/24 unit tests,
   models 3 × 5 passed. **This run's APK is the one to install:**
   https://github.com/MarcosER816/CamReader/actions/runs/50355172651/artifacts/17253385550
+- `7579d0a` (Phase 0 DONE: device probe committed, `RealDeviceProfileTest`, per-frame LiteRT total):
+  https://github.com/MarcosER816/CamReader/actions/runs/50359478983 — both jobs success, 29/29 unit tests.
