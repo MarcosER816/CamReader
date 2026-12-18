@@ -59,5 +59,26 @@ Later phases subscribe their modules to the bus and test against the clip Mark r
   bus subscribers.
 - **Probe** button → the Phase 0 Camera Probe (its JSON export still works).
 
-## Device results
-_Pending: Mark's paste-back goes here._
+## Device results (Mark, 2026-12-18)
+Mark uploaded `motionscout_clip_20261218_150938_compact_10s.zip` (sha256 `4b665e3a…bb11b78`, 15.5 MB, recorded with
+app build `37bd686`, same app code as `f215d94`). His note: "2. No".
+
+Measured from the clip, by me (manifest, frames.bin, meta.jsonl, gyro.bin):
+| Check | Result | Verdict |
+|---|---|---|
+| C2 analysis rate | 301 frames over 9.998 s = **30.00 fps**; every step 33.328 ms; 0 gaps > 40 ms; `droppedFrames` 0 | ✅ ≥ 25 |
+| C1 survey lens | `zoomRatio` 0.6, `physicalCameraId` "3" (ultrawide), focal length 1.86 mm on **301/301** frames | ✅ |
+| C1 analysis size | source 640×480, rotation 90 | ✅ |
+| Capture metadata | 301/301 frames have it; `frameDurationNs` 33,333,333 on all frames | ✅ |
+| Gyro | 4,738 samples at 468.7 Hz; covers from first frame − 49 ms to last frame + 59 ms | ✅ |
+| Latency (sensor start-of-exposure → analyzer) | median 93.7 ms, p95 100.2 ms, max 117.0 ms | recorded |
+| Exposure | 20.0 ms, ISO 1,058–1,509 (indoor, dim) | recorded |
+| C3 scene | indoors (floor, furniture, walking feet), **not** a street or park with people and cars | ❌ not yet |
+| C1 "same wide view as the stock 0.6×" | not yet answered | ⏳ |
+| C4 stats JSON | not received | ⏳ |
+
+- **Privacy:** the clip shows the inside of a home, so it is **not** committed. `testdata/phone/phase1_clip_no_images.zip` keeps
+  its timestamps, arrival times, rotation, metadata and gyro unchanged, with every frame replaced by 2×2 zeros.
+- **`PhoneClipTest` (2 tests) on that file:** 301 frames at 33.333 ± 0.01 ms; zoom 0.6, lens 3 and focal length 1.86 on every frame;
+  gyro at 469 ± 5 Hz; gyro covers every frame's mid-exposure; per-frame rotation < 0.1 rad with a non-zero median; frame-by-frame
+  integration sums to the whole-span integral.
