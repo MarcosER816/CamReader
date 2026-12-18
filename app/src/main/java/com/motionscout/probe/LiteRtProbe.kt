@@ -1,0 +1,128 @@
+package com.motionscout.probe
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.os.SystemClock
+import com.google.ai.edge.litert.Accelerator
+import com.google.ai.edge.litert.CompiledModel
+import com.google.ai.edge.litert.Environment
+import com.motionscout.core.Letterbox
+import com.motionscout.core.Stats
+import com.motionscout.core.Yolo
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** Labels per shipped model (assets/models/labels.json, written and checked by models/validate_models.py). */
+@Serializable
+data class ModelLabels(val models: Map<String, List<String>>)
+
+/** Python reference detections for the bundled sample image (assets/samples/expected.json). */
+@Serializable
+data class SampleExpectation(val image: String, val detections: Map<String, List<Detection>>)
+
+/**
+ * LiteRT smoke test: load each shipped model with the CompiledModel API, run [iterations] inferences
+ * on GPU and on CPU on the bundled COCO sample, report timing and check the detections against the
+ * Python result for the same file. GPU runs disable the silent CPU fallback so a GPU number really
+ * is a GPU number.
+ */
+class LiteRtProbe(
+    private val context: Context,
+    private val iterations: Int = 50,
+    private val onProgress: (String) -> Unit = {},
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun run(): LiteRtReport {
+        val env = try { Environment.create() } catch (e: Throwable) {
+            return LiteRtReport(emptyList(), emptyList(), "Environment.create: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        val accels = runCatching { env.getAvailableAccelerators().map { it.name } }.getOrElse { listOf("error: ${it.message}") }
+        val labels = json.decodeFromString(ModelLabels.serializer(), asset("models/labels.json"))
+        val expected = json.decodeFromString(SampleExpectation.serializer(), asset("samples/expected.json"))
+        val (input, letterbox) = loadSample(expected.image)
+        val runs = ArrayList<LiteRtRun>()
+        for (model in labels.models.keys) for (acc in listOf(Accelerator.GPU, Accelerator.CPU)) {
+            onProgress("LiteRT $model on ${acc.name}")
+            runs += runOne(env, model, acc, input, letterbox, labels.models.getValue(model), expected.detections[model])
+        }
+        env.close()
+        return LiteRtReport(accels, runs)
+    }
+
+    private fun runOne(
+        env: Environment, model: String, acc: Accelerator, input: FloatArray, lb: Letterbox,
+        names: List<String>, expected: List<Detection>?,
+    ): LiteRtRun {
+        var cm: CompiledModel? = null
+        return try {
+            val opts = CompiledModel.Options(acc).let { if (acc == Accelerator.GPU) it.disableAutoFallbackToCpu() else it }
+            val t0 = SystemClock.elapsedRealtimeNanos()
+            cm = CompiledModel.create(context.assets, "models/$model", opts, env)
+            val initMs = ms(t0)
+            val full = runCatching { cm.isFullyAccelerated() }.getOrNull()
+            val ins = cm.createInputBuffers()
+            val outs = cm.createOutputBuffers()
+            val writes = ArrayList<Double>(); val runsMs = ArrayList<Double>(); val reads = ArrayList<Double>(); val natives = ArrayList<Double>()
+            var first: Double? = null
+            var det = FloatArray(0)
+            repeat(iterations + 1) { i ->
+                var t = SystemClock.elapsedRealtimeNanos()
+                ins[0].writeFloat(input)
+                val w = ms(t)
+                t = SystemClock.elapsedRealtimeNanos()
+                cm.run(ins, outs)
+                val r = ms(t)
+                t = SystemClock.elapsedRealtimeNanos()
+                det = outs[0].readFloat()
+                val rd = ms(t)
+                if (i == 0) first = w + r + rd else {
+                    writes += w; runsMs += r; reads += rd
+                    natives += cm.lastNativeInferenceDurationNanoseconds / 1e6
+                }
+            }
+            val stride = det.size / MAX_DET
+            val dets = Yolo.decode(det, stride, names, 0.25f).take(10).map { it.copy(box = lb.unmap(it.box)) }
+            ins.forEach { it.close() }; outs.forEach { it.close() }
+            LiteRtRun(
+                model = model, accelerator = acc.name, ok = true, initMs = initMs, fullyAccelerated = full,
+                iterations = iterations, firstRunMs = first,
+                medianRunMs = Stats.median(runsMs), p90RunMs = Stats.percentile(runsMs, 90.0),
+                medianWriteMs = Stats.median(writes), medianReadMs = Stats.median(reads),
+                medianNativeMs = Stats.median(natives.filter { it > 0 }),
+                topDetections = dets,
+                matchesExpected = expected?.let { Yolo.matches(it, dets) },
+            )
+        } catch (e: Throwable) {
+            LiteRtRun(model = model, accelerator = acc.name, ok = false, error = "${e.javaClass.simpleName}: ${e.message}")
+        } finally {
+            quietly { cm?.close() }
+        }
+    }
+
+    private fun loadSample(name: String): Pair<FloatArray, Letterbox> {
+        val src = context.assets.open("samples/$name").use { BitmapFactory.decodeStream(it) }
+        val lb = Letterbox.of(src.width, src.height)
+        val dst = Bitmap.createBitmap(lb.size, lb.size, Bitmap.Config.ARGB_8888)
+        Canvas(dst).apply {
+            drawColor(Color.rgb(Letterbox.PAD_VALUE, Letterbox.PAD_VALUE, Letterbox.PAD_VALUE))
+            drawBitmap(src, null, Rect(lb.padX, lb.padY, lb.padX + lb.newW, lb.padY + lb.newH), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        val px = IntArray(lb.size * lb.size)
+        dst.getPixels(px, 0, lb.size, 0, 0, lb.size, lb.size)
+        return Yolo.argbToNchw(px, lb.size) to lb
+    }
+
+    private fun asset(path: String) = context.assets.open(path).bufferedReader().use { it.readText() }
+    private fun ms(t0: Long) = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+
+    companion object {
+        /** Rows of the NMS-free head (Ultralytics export default max_det). */
+        const val MAX_DET = 1000
+    }
+}

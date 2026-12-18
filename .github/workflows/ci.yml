@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android build + unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Build debug APK and run JVM unit tests
+        run: ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest
+      - name: Unit test summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, re
+          tot = 0
+          for f in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
+              s = open(f).read()
+              m = re.search(r'tests="(\d+)" skipped="(\d+)" failures="(\d+)" errors="(\d+)"', s)
+              print(f.split("TEST-")[-1], "tests=%s skipped=%s failures=%s errors=%s" % m.groups())
+              tot += int(m.group(1))
+          print("TOTAL tests:", tot)
+          PY
+      - uses: actions/upload-artifact@v5
+        with:
+          name: motionscout-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: unit-test-results
+          path: app/build/test-results/testDebugUnitTest/
+
+  models:
+    name: Validate shipped LiteRT models (Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r models/requirements-validate.txt
+      - name: Run models on COCO images and assert classes
+        run: python -I models/validate_models.py --report build/model_validation.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: model-validation-report
+          path: build/model_validation.json

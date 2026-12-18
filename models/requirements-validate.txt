@@ -1,0 +1,4 @@
+# Runtime-only deps to validate the committed .tflite files (no torch, no ultralytics).
+ai-edge-litert==2.4.1
+numpy==2.5.5
+pillow==13.0.0

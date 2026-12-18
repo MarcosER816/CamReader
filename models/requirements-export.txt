@@ -1,0 +1,4 @@
+# Export recipe deps (Linux x86-64 / macOS arm64). Versions used for the committed models.
+# Install PyTorch CPU wheels first if you have no GPU:
+#   pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.14.1 torchvision==0.29.2
+ultralytics[export-litert]==8.4.247

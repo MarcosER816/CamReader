@@ -1,0 +1,43 @@
+{
+  "ultralytics_version": "8.4.247",
+  "models": {
+    "yolo26n.tflite": {
+      "source": "yolo26n.pt",
+      "kind": "yolo",
+      "export": {
+        "format": "litert",
+        "nms": false
+      },
+      "sha256": "d8d022e2dadf29155a862ac6c1fa833979509fd63307cda904bbc268b694333e",
+      "bytes": 9929385
+    },
+    "yolo26n_w8a32.tflite": {
+      "source": "yolo26n.pt",
+      "kind": "yolo",
+      "export": {
+        "format": "litert",
+        "nms": false,
+        "quantize": "w8a32"
+      },
+      "sha256": "eac6bd3c15c5d435779ab957a99afcbd288cf26b9c84ceb3b872dad0c556485c",
+      "bytes": 2832478
+    },
+    "yoloe26n_seg_custom.tflite": {
+      "source": "yoloe-26n-seg.pt",
+      "kind": "yoloe",
+      "vocab": [
+        "drone",
+        "helicopter",
+        "fish",
+        "trailer",
+        "floating plant"
+      ],
+      "export": {
+        "format": "litert",
+        "nms": false
+      },
+      "sha256": "f9debfd8071f1927623f656305c8448bbfb7d2133cf43f06d126fdc331e7d961",
+      "bytes": 11138692
+    }
+  }
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- No INTERNET permission: everything runs on-device and offline (MASTER_PROMPT rule 7). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Gyro above 200 Hz needs this (normal permission) on Android 12+. -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+
+    <uses-feature android:name="android.hardware.camera.any" android:required="true" />
+
+    <application
+        android:allowBackup="false"
+        android:label="MotionScout"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <!-- Vendor OpenCL for the LiteRT GPU accelerator: apps targeting API 31+ must declare
+             vendor native libraries they load. required=false: absence => GPU run fails, CPU still works. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

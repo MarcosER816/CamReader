@@ -1,0 +1,2153 @@
+{
+ "schemaVersion": 1,
+ "createdAtUtc": "SYNTHETIC-TEST-DATA (not from any device)",
+ "app": {
+  "versionName": "test",
+  "versionCode": 1,
+  "gitSha": "synthetic"
+ },
+ "device": {
+  "manufacturer": "SYNTHETIC",
+  "brand": "SYNTHETIC",
+  "model": "SYNTHETIC",
+  "device": "synthetic",
+  "product": "synthetic",
+  "hardware": "synthetic",
+  "socManufacturer": "SYNTHETIC",
+  "socModel": "SYNTHETIC",
+  "sdkInt": 36,
+  "release": "16",
+  "incremental": "0",
+  "securityPatch": "2026-01-01",
+  "fingerprint": "synthetic"
+ },
+ "cameras": {
+  "cameraIdList": [
+   "0",
+   "1"
+  ],
+  "concurrentCameraIdSets": [
+   [
+    "0",
+    "1"
+   ]
+  ],
+  "cameras": [
+   {
+    "id": "0",
+    "listedInCameraIdList": true,
+    "physicalOf": [],
+    "lensFacing": "BACK",
+    "hardwareLevel": "LEVEL_3",
+    "capabilities": [
+     "BACKWARD_COMPATIBLE",
+     "LOGICAL_MULTI_CAMERA"
+    ],
+    "physicalCameraIds": [
+     "2",
+     "3",
+     "4"
+    ],
+    "logicalSensorSyncType": "CALIBRATED",
+    "zoomRatioRange": [
+     0.6,
+     60.0
+    ],
+    "maxDigitalZoom": 10.0,
+    "focalLengthsMm": [
+     6.2
+    ],
+    "aperturesF": [
+     1.8
+    ],
+    "sensorPhysicalSizeMm": [
+     9.8,
+     7.4
+    ],
+    "pixelArraySize": [
+     4096,
+     3072
+    ],
+    "activeArraySize": [
+     0,
+     0,
+     4096,
+     3072
+    ],
+    "pixelArraySizeMaxRes": null,
+    "activeArraySizeMaxRes": null,
+    "intrinsicCalibration": null,
+    "distortion": null,
+    "poseTranslation": null,
+    "poseRotation": null,
+    "poseReference": null,
+    "minFocusDistanceDiopters": 10.0,
+    "hyperfocalDistanceDiopters": 0.5,
+    "focusDistanceCalibration": "APPROXIMATE",
+    "opticalStabilizationModes": [
+     "OFF",
+     "ON"
+    ],
+    "videoStabilizationModes": [
+     "OFF"
+    ],
+    "timestampSource": "REALTIME",
+    "sensorOrientation": 90,
+    "yuvSizes": [
+     "4096x3072",
+     "1920x1080",
+     "640x480"
+    ],
+    "jpegSizes": [
+     "4096x3072",
+     "1920x1080"
+    ],
+    "privateSizes": [
+     "1920x1440",
+     "1440x1080"
+    ],
+    "yuvSizesMaxRes": [],
+    "jpegSizesMaxRes": [
+     "8192x6144"
+    ],
+    "aeFpsRanges": [
+     "15-30",
+     "30-30"
+    ],
+    "resultKeysOfInterest": {
+     "android.logicalMultiCamera.activePhysicalId": true
+    },
+    "requestKeysOfInterest": {
+     "android.control.zoomRatio": true
+    },
+    "rawCharacteristics": {
+     "android.lens.facing": "1"
+    }
+   },
+   {
+    "id": "1",
+    "listedInCameraIdList": true,
+    "physicalOf": [],
+    "lensFacing": "FRONT",
+    "hardwareLevel": "LEVEL_3",
+    "capabilities": [
+     "BACKWARD_COMPATIBLE"
+    ],
+    "physicalCameraIds": [],
+    "logicalSensorSyncType": null,
+    "zoomRatioRange": null,
+    "maxDigitalZoom": 10.0,
+    "focalLengthsMm": [
+     3.0
+    ],
+    "aperturesF": [
+     1.8
+    ],
+    "sensorPhysicalSizeMm": [
+     4.0,
+     3.0
+    ],
+    "pixelArraySize": [
+     4000,
+     3000
+    ],
+    "activeArraySize": [
+     0,
+     0,
+     4000,
+     3000
+    ],
+    "pixelArraySizeMaxRes": null,
+    "activeArraySizeMaxRes": null,
+    "intrinsicCalibration": null,
+    "distortion": null,
+    "poseTranslation": null,
+    "poseRotation": null,
+    "poseReference": null,
+    "minFocusDistanceDiopters": 10.0,
+    "hyperfocalDistanceDiopters": 0.5,
+    "focusDistanceCalibration": "APPROXIMATE",
+    "opticalStabilizationModes": [
+     "OFF",
+     "ON"
+    ],
+    "videoStabilizationModes": [
+     "OFF"
+    ],
+    "timestampSource": "REALTIME",
+    "sensorOrientation": 90,
+    "yuvSizes": [
+     "4096x3072",
+     "1920x1080",
+     "640x480"
+    ],
+    "jpegSizes": [
+     "4096x3072",
+     "1920x1080"
+    ],
+    "privateSizes": [
+     "1920x1440",
+     "1440x1080"
+    ],
+    "yuvSizesMaxRes": [],
+    "jpegSizesMaxRes": [],
+    "aeFpsRanges": [
+     "15-30",
+     "30-30"
+    ],
+    "resultKeysOfInterest": {
+     "android.logicalMultiCamera.activePhysicalId": true
+    },
+    "requestKeysOfInterest": {
+     "android.control.zoomRatio": true
+    },
+    "rawCharacteristics": {
+     "android.lens.facing": "1"
+    }
+   },
+   {
+    "id": "2",
+    "listedInCameraIdList": false,
+    "physicalOf": [
+     "0"
+    ],
+    "lensFacing": "BACK",
+    "hardwareLevel": "LEVEL_3",
+    "capabilities": [
+     "BACKWARD_COMPATIBLE"
+    ],
+    "physicalCameraIds": [],
+    "logicalSensorSyncType": null,
+    "zoomRatioRange": null,
+    "maxDigitalZoom": 10.0,
+    "focalLengthsMm": [
+     6.2
+    ],
+    "aperturesF": [
+     1.8
+    ],
+    "sensorPhysicalSizeMm": [
+     9.8,
+     7.4
+    ],
+    "pixelArraySize": [
+     8192,
+     6144
+    ],
+    "activeArraySize": [
+     0,
+     0,
+     8192,
+     6144
+    ],
+    "pixelArraySizeMaxRes": null,
+    "activeArraySizeMaxRes": null,
+    "intrinsicCalibration": null,
+    "distortion": null,
+    "poseTranslation": null,
+    "poseRotation": null,
+    "poseReference": null,
+    "minFocusDistanceDiopters": 10.0,
+    "hyperfocalDistanceDiopters": 0.5,
+    "focusDistanceCalibration": "APPROXIMATE",
+    "opticalStabilizationModes": [
+     "OFF",
+     "ON"
+    ],
+    "videoStabilizationModes": [
+     "OFF"
+    ],
+    "timestampSource": "REALTIME",
+    "sensorOrientation": 90,
+    "yuvSizes": [
+     "4096x3072",
+     "1920x1080",
+     "640x480"
+    ],
+    "jpegSizes": [
+     "4096x3072",
+     "1920x1080"
+    ],
+    "privateSizes": [
+     "1920x1440",
+     "1440x1080"
+    ],
+    "yuvSizesMaxRes": [],
+    "jpegSizesMaxRes": [],
+    "aeFpsRanges": [
+     "15-30",
+     "30-30"
+    ],
+    "resultKeysOfInterest": {
+     "android.logicalMultiCamera.activePhysicalId": true
+    },
+    "requestKeysOfInterest": {
+     "android.control.zoomRatio": true
+    },
+    "rawCharacteristics": {
+     "android.lens.facing": "1"
+    }
+   },
+   {
+    "id": "3",
+    "listedInCameraIdList": false,
+    "physicalOf": [
+     "0"
+    ],
+    "lensFacing": "BACK",
+    "hardwareLevel": "LEVEL_3",
+    "capabilities": [
+     "BACKWARD_COMPATIBLE"
+    ],
+    "physicalCameraIds": [],
+    "logicalSensorSyncType": null,
+    "zoomRatioRange": null,
+    "maxDigitalZoom": 10.0,
+    "focalLengthsMm": [
+     2.2
+    ],
+    "aperturesF": [
+     1.8
+    ],
+    "sensorPhysicalSizeMm": [
+     5.0,
+     3.75
+    ],
+    "pixelArraySize": [
+     6528,
+     4896
+    ],
+    "activeArraySize": [
+     0,
+     0,
+     6528,
+     4896
+    ],
+    "pixelArraySizeMaxRes": null,
+    "activeArraySizeMaxRes": null,
+    "intrinsicCalibration": null,
+    "distortion": null,
+    "poseTranslation": null,
+    "poseRotation": null,
+    "poseReference": null,
+    "minFocusDistanceDiopters": 10.0,
+    "hyperfocalDistanceDiopters": 0.5,
+    "focusDistanceCalibration": "APPROXIMATE",
+    "opticalStabilizationModes": [
+     "OFF",
+     "ON"
+    ],
+    "videoStabilizationModes": [
+     "OFF"
+    ],
+    "timestampSource": "REALTIME",
+    "sensorOrientation": 90,
+    "yuvSizes": [
+     "4096x3072",
+     "1920x1080",
+     "640x480"
+    ],
+    "jpegSizes": [
+     "4096x3072",
+     "1920x1080"
+    ],
+    "privateSizes": [
+     "1920x1440",
+     "1440x1080"
+    ],
+    "yuvSizesMaxRes": [],
+    "jpegSizesMaxRes": [],
+    "aeFpsRanges": [
+     "15-30",
+     "30-30"
+    ],
+    "resultKeysOfInterest": {
+     "android.logicalMultiCamera.activePhysicalId": true
+    },
+    "requestKeysOfInterest": {
+     "android.control.zoomRatio": true
+    },
+    "rawCharacteristics": {
+     "android.lens.facing": "1"
+    }
+   },
+   {
+    "id": "4",
+    "listedInCameraIdList": false,
+    "physicalOf": [
+     "0"
+    ],
+    "lensFacing": "BACK",
+    "hardwareLevel": "LEVEL_3",
+    "capabilities": [
+     "BACKWARD_COMPATIBLE"
+    ],
+    "physicalCameraIds": [],
+    "logicalSensorSyncType": null,
+    "zoomRatioRange": null,
+    "maxDigitalZoom": 10.0,
+    "focalLengthsMm": [
+     8.86
+    ],
+    "aperturesF": [
+     1.8
+    ],
+    "sensorPhysicalSizeMm": [
+     5.6,
+     4.2
+    ],
+    "pixelArraySize": [
+     8192,
+     6144
+    ],
+    "activeArraySize": [
+     0,
+     0,
+     8192,
+     6144
+    ],
+    "pixelArraySizeMaxRes": null,
+    "activeArraySizeMaxRes": null,
+    "intrinsicCalibration": null,
+    "distortion": null,
+    "poseTranslation": null,
+    "poseRotation": null,
+    "poseReference": null,
+    "minFocusDistanceDiopters": 10.0,
+    "hyperfocalDistanceDiopters": 0.5,
+    "focusDistanceCalibration": "APPROXIMATE",
+    "opticalStabilizationModes": [
+     "OFF",
+     "ON"
+    ],
+    "videoStabilizationModes": [
+     "OFF"
+    ],
+    "timestampSource": "REALTIME",
+    "sensorOrientation": 90,
+    "yuvSizes": [
+     "4096x3072",
+     "1920x1080",
+     "640x480"
+    ],
+    "jpegSizes": [
+     "4096x3072",
+     "1920x1080"
+    ],
+    "privateSizes": [
+     "1920x1440",
+     "1440x1080"
+    ],
+    "yuvSizesMaxRes": [],
+    "jpegSizesMaxRes": [],
+    "aeFpsRanges": [
+     "15-30",
+     "30-30"
+    ],
+    "resultKeysOfInterest": {
+     "android.logicalMultiCamera.activePhysicalId": true
+    },
+    "requestKeysOfInterest": {
+     "android.control.zoomRatio": true
+    },
+    "rawCharacteristics": {
+     "android.lens.facing": "1"
+    }
+   }
+  ]
+ },
+ "cameraX": {
+  "cameras": [
+   {
+    "cameraId": "0",
+    "lensFacing": "BACK",
+    "intrinsicZoomRatio": 1.0,
+    "physicalCameraIds": [
+     "2",
+     "3",
+     "4"
+    ]
+   }
+  ],
+  "backZoomMin": 0.6,
+  "backZoomMax": 60.0,
+  "backCameraIdUsedByCameraX": "0",
+  "error": null
+ },
+ "zoomSweep": {
+  "cameraId": "0",
+  "previewSize": "1440x1080",
+  "analysisSize": "640x480",
+  "holdMs": 700,
+  "steps": [
+   {
+    "index": 0,
+    "requestedRatio": 0.6,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 1,
+    "requestedRatio": 0.7,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 2,
+    "requestedRatio": 0.8,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 3,
+    "requestedRatio": 0.9,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 4,
+    "requestedRatio": 0.95,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 5,
+    "requestedRatio": 1.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 5,
+     "2": 15
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     2.2,
+     6.2
+    ],
+    "switchedFrom": "3",
+    "switchLatencyMs": 180.4
+   },
+   {
+    "index": 6,
+    "requestedRatio": 1.25,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 7,
+    "requestedRatio": 1.5,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 8,
+    "requestedRatio": 1.75,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 9,
+    "requestedRatio": 2.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 10,
+    "requestedRatio": 2.1,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 11,
+    "requestedRatio": 2.2,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 12,
+    "requestedRatio": 2.3,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 13,
+    "requestedRatio": 2.4,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 14,
+    "requestedRatio": 2.5,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 5,
+     "4": 15
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     6.2,
+     8.86
+    ],
+    "switchedFrom": "2",
+    "switchLatencyMs": 210.0
+   },
+   {
+    "index": 15,
+    "requestedRatio": 2.6,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 16,
+    "requestedRatio": 2.7,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 17,
+    "requestedRatio": 2.8,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 18,
+    "requestedRatio": 2.9,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 19,
+    "requestedRatio": 3.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 20,
+    "requestedRatio": 3.5,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 21,
+    "requestedRatio": 4.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 22,
+    "requestedRatio": 5.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 23,
+    "requestedRatio": 6.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 24,
+    "requestedRatio": 8.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 25,
+    "requestedRatio": 10.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 26,
+    "requestedRatio": 15.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 27,
+    "requestedRatio": 20.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 28,
+    "requestedRatio": 30.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 29,
+    "requestedRatio": 40.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 30,
+    "requestedRatio": 60.0,
+    "direction": "UP",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 31,
+    "requestedRatio": 40.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 32,
+    "requestedRatio": 30.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 33,
+    "requestedRatio": 20.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 34,
+    "requestedRatio": 15.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 35,
+    "requestedRatio": 10.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 36,
+    "requestedRatio": 8.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 37,
+    "requestedRatio": 6.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 38,
+    "requestedRatio": 5.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 39,
+    "requestedRatio": 4.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 40,
+    "requestedRatio": 3.5,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 41,
+    "requestedRatio": 3.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 42,
+    "requestedRatio": 2.9,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 43,
+    "requestedRatio": 2.8,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 44,
+    "requestedRatio": 2.7,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 45,
+    "requestedRatio": 2.6,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 46,
+    "requestedRatio": 2.5,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 47,
+    "requestedRatio": 2.4,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 20
+    },
+    "settledPhysicalId": "4",
+    "focalLengthsMm": [
+     8.86
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 48,
+    "requestedRatio": 2.3,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "4": 5,
+     "2": 15
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2,
+     8.86
+    ],
+    "switchedFrom": "4",
+    "switchLatencyMs": 195.5
+   },
+   {
+    "index": 49,
+    "requestedRatio": 2.2,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 50,
+    "requestedRatio": 2.1,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 51,
+    "requestedRatio": 2.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 52,
+    "requestedRatio": 1.75,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 53,
+    "requestedRatio": 1.5,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 54,
+    "requestedRatio": 1.25,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 55,
+    "requestedRatio": 1.0,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 20
+    },
+    "settledPhysicalId": "2",
+    "focalLengthsMm": [
+     6.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 56,
+    "requestedRatio": 0.95,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "2": 5,
+     "3": 15
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2,
+     6.2
+    ],
+    "switchedFrom": "2",
+    "switchLatencyMs": 230.1
+   },
+   {
+    "index": 57,
+    "requestedRatio": 0.9,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 58,
+    "requestedRatio": 0.8,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 59,
+    "requestedRatio": 0.7,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   },
+   {
+    "index": 60,
+    "requestedRatio": 0.6,
+    "direction": "DOWN",
+    "framesReceived": 20,
+    "firstFrameMs": 33.3,
+    "zoomAppliedMs": 66.6,
+    "physicalIdCounts": {
+     "3": 20
+    },
+    "settledPhysicalId": "3",
+    "focalLengthsMm": [
+     2.2
+    ],
+    "switchedFrom": null,
+    "switchLatencyMs": null
+   }
+  ],
+  "frames": [
+   {
+    "step": 0,
+    "tMs": 33.3,
+    "frameNumber": 0,
+    "zoomRatio": 0.6,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 1,
+    "tMs": 33.3,
+    "frameNumber": 20,
+    "zoomRatio": 0.7,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 2,
+    "tMs": 33.3,
+    "frameNumber": 40,
+    "zoomRatio": 0.8,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 3,
+    "tMs": 33.3,
+    "frameNumber": 60,
+    "zoomRatio": 0.9,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 4,
+    "tMs": 33.3,
+    "frameNumber": 80,
+    "zoomRatio": 0.95,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 5,
+    "tMs": 33.3,
+    "frameNumber": 100,
+    "zoomRatio": 1.0,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 6,
+    "tMs": 33.3,
+    "frameNumber": 120,
+    "zoomRatio": 1.25,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 7,
+    "tMs": 33.3,
+    "frameNumber": 140,
+    "zoomRatio": 1.5,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 8,
+    "tMs": 33.3,
+    "frameNumber": 160,
+    "zoomRatio": 1.75,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 9,
+    "tMs": 33.3,
+    "frameNumber": 180,
+    "zoomRatio": 2.0,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 10,
+    "tMs": 33.3,
+    "frameNumber": 200,
+    "zoomRatio": 2.1,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 11,
+    "tMs": 33.3,
+    "frameNumber": 220,
+    "zoomRatio": 2.2,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 12,
+    "tMs": 33.3,
+    "frameNumber": 240,
+    "zoomRatio": 2.3,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 13,
+    "tMs": 33.3,
+    "frameNumber": 260,
+    "zoomRatio": 2.4,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 14,
+    "tMs": 33.3,
+    "frameNumber": 280,
+    "zoomRatio": 2.5,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 15,
+    "tMs": 33.3,
+    "frameNumber": 300,
+    "zoomRatio": 2.6,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 16,
+    "tMs": 33.3,
+    "frameNumber": 320,
+    "zoomRatio": 2.7,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 17,
+    "tMs": 33.3,
+    "frameNumber": 340,
+    "zoomRatio": 2.8,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 18,
+    "tMs": 33.3,
+    "frameNumber": 360,
+    "zoomRatio": 2.9,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 19,
+    "tMs": 33.3,
+    "frameNumber": 380,
+    "zoomRatio": 3.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 20,
+    "tMs": 33.3,
+    "frameNumber": 400,
+    "zoomRatio": 3.5,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 21,
+    "tMs": 33.3,
+    "frameNumber": 420,
+    "zoomRatio": 4.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 22,
+    "tMs": 33.3,
+    "frameNumber": 440,
+    "zoomRatio": 5.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 23,
+    "tMs": 33.3,
+    "frameNumber": 460,
+    "zoomRatio": 6.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 24,
+    "tMs": 33.3,
+    "frameNumber": 480,
+    "zoomRatio": 8.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 25,
+    "tMs": 33.3,
+    "frameNumber": 500,
+    "zoomRatio": 10.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 26,
+    "tMs": 33.3,
+    "frameNumber": 520,
+    "zoomRatio": 15.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 27,
+    "tMs": 33.3,
+    "frameNumber": 540,
+    "zoomRatio": 20.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 28,
+    "tMs": 33.3,
+    "frameNumber": 560,
+    "zoomRatio": 30.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 29,
+    "tMs": 33.3,
+    "frameNumber": 580,
+    "zoomRatio": 40.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 30,
+    "tMs": 33.3,
+    "frameNumber": 600,
+    "zoomRatio": 60.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 31,
+    "tMs": 33.3,
+    "frameNumber": 620,
+    "zoomRatio": 40.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 32,
+    "tMs": 33.3,
+    "frameNumber": 640,
+    "zoomRatio": 30.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 33,
+    "tMs": 33.3,
+    "frameNumber": 660,
+    "zoomRatio": 20.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 34,
+    "tMs": 33.3,
+    "frameNumber": 680,
+    "zoomRatio": 15.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 35,
+    "tMs": 33.3,
+    "frameNumber": 700,
+    "zoomRatio": 10.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 36,
+    "tMs": 33.3,
+    "frameNumber": 720,
+    "zoomRatio": 8.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 37,
+    "tMs": 33.3,
+    "frameNumber": 740,
+    "zoomRatio": 6.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 38,
+    "tMs": 33.3,
+    "frameNumber": 760,
+    "zoomRatio": 5.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 39,
+    "tMs": 33.3,
+    "frameNumber": 780,
+    "zoomRatio": 4.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 40,
+    "tMs": 33.3,
+    "frameNumber": 800,
+    "zoomRatio": 3.5,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 41,
+    "tMs": 33.3,
+    "frameNumber": 820,
+    "zoomRatio": 3.0,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 42,
+    "tMs": 33.3,
+    "frameNumber": 840,
+    "zoomRatio": 2.9,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 43,
+    "tMs": 33.3,
+    "frameNumber": 860,
+    "zoomRatio": 2.8,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 44,
+    "tMs": 33.3,
+    "frameNumber": 880,
+    "zoomRatio": 2.7,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 45,
+    "tMs": 33.3,
+    "frameNumber": 900,
+    "zoomRatio": 2.6,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 46,
+    "tMs": 33.3,
+    "frameNumber": 920,
+    "zoomRatio": 2.5,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 47,
+    "tMs": 33.3,
+    "frameNumber": 940,
+    "zoomRatio": 2.4,
+    "physicalId": "4",
+    "focalLengthMm": 8.86,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 48,
+    "tMs": 33.3,
+    "frameNumber": 960,
+    "zoomRatio": 2.3,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 49,
+    "tMs": 33.3,
+    "frameNumber": 980,
+    "zoomRatio": 2.2,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 50,
+    "tMs": 33.3,
+    "frameNumber": 1000,
+    "zoomRatio": 2.1,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 51,
+    "tMs": 33.3,
+    "frameNumber": 1020,
+    "zoomRatio": 2.0,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 52,
+    "tMs": 33.3,
+    "frameNumber": 1040,
+    "zoomRatio": 1.75,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 53,
+    "tMs": 33.3,
+    "frameNumber": 1060,
+    "zoomRatio": 1.5,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 54,
+    "tMs": 33.3,
+    "frameNumber": 1080,
+    "zoomRatio": 1.25,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 55,
+    "tMs": 33.3,
+    "frameNumber": 1100,
+    "zoomRatio": 1.0,
+    "physicalId": "2",
+    "focalLengthMm": 6.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 56,
+    "tMs": 33.3,
+    "frameNumber": 1120,
+    "zoomRatio": 0.95,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 57,
+    "tMs": 33.3,
+    "frameNumber": 1140,
+    "zoomRatio": 0.9,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 58,
+    "tMs": 33.3,
+    "frameNumber": 1160,
+    "zoomRatio": 0.8,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 59,
+    "tMs": 33.3,
+    "frameNumber": 1180,
+    "zoomRatio": 0.7,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   },
+   {
+    "step": 60,
+    "tMs": 33.3,
+    "frameNumber": 1200,
+    "zoomRatio": 0.6,
+    "physicalId": "3",
+    "focalLengthMm": 2.2,
+    "focusDistanceDiopters": 0.1
+   }
+  ],
+  "error": null
+ },
+ "physicalStreams": {
+  "logicalCameraId": "0",
+  "trials": [
+   {
+    "physicalIds": [
+     "2"
+    ],
+    "sizes": [
+     "640x480"
+    ],
+    "configured": true,
+    "framesPerStream": {
+     "2": 44
+    },
+    "durationMs": 1600,
+    "error": null
+   },
+   {
+    "physicalIds": [
+     "3",
+     "4"
+    ],
+    "sizes": [
+     "640x480",
+     "640x480"
+    ],
+    "configured": true,
+    "framesPerStream": {
+     "3": 40,
+     "4": 39
+    },
+    "durationMs": 1650,
+    "error": null
+   },
+   {
+    "physicalIds": [
+     "2",
+     "4"
+    ],
+    "sizes": [
+     "640x480",
+     "640x480"
+    ],
+    "configured": false,
+    "framesPerStream": {
+     "2": 0,
+     "4": 0
+    },
+    "durationMs": 120,
+    "error": "CameraOpenException: onConfigureFailed"
+   }
+  ]
+ },
+ "gyro": {
+  "present": true,
+  "name": "synthetic gyro",
+  "vendor": "x",
+  "minDelayUs": 2500,
+  "maxRangeRadS": 34.9,
+  "resolutionRadS": 0.001,
+  "fifoMaxEventCount": 300,
+  "samples": 800,
+  "measuredRateHz": 400.0,
+  "medianArrivalMinusTimestampMs": 2.1
+ },
+ "openCv": null,
+ "liteRt": null,
+ "errors": [],
+ "futureFieldThatOldParsersMustIgnore": {
+  "x": 1
+ }
+}

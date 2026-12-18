@@ -1,0 +1,69 @@
+package com.motionscout.probe
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraManager
+import android.os.Build
+import androidx.lifecycle.LifecycleOwner
+import com.motionscout.BuildConfig
+import com.motionscout.profile.DeviceCameraProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+
+/** Runs the probe sections and accumulates one [ProbeReport]. Each section is independent. */
+class ProbeRunner(private val context: Context, private val owner: LifecycleOwner, private val log: (String) -> Unit) {
+    private val cm = context.getSystemService(CameraManager::class.java)
+    var report: ProbeReport = newReport()
+        private set
+
+    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT }
+
+    suspend fun runAll(preview: SurfaceTexture?) {
+        report = newReport()
+        Section.entries.forEach { run(it, preview) }
+        log("done: all sections")
+    }
+
+    suspend fun run(section: Section, preview: SurfaceTexture?) {
+        log("start: $section")
+        try {
+            when (section) {
+                Section.CHARACTERISTICS -> report = report.copy(cameras = withContext(Dispatchers.IO) { CharacteristicsProbe(cm).run() })
+                Section.CAMERAX -> report = report.copy(cameraX = CameraXProbe(context, owner).run())
+                Section.ZOOM_SWEEP -> {
+                    val id = backLogicalId()
+                    report = report.copy(zoomSweep = ZoomSweepProbe(cm, onProgress = log).run(id, preview))
+                }
+                Section.PHYSICAL_STREAMS -> report = report.copy(physicalStreams = PhysicalStreamProbe(cm, onProgress = log).run(backLogicalId()))
+                Section.GYRO -> report = report.copy(gyro = GyroProbe(context.getSystemService(SensorManager::class.java)).run())
+                Section.OPENCV -> report = report.copy(openCv = withContext(Dispatchers.Default) { OpenCvProbe().run() })
+                Section.LITERT -> report = report.copy(liteRt = withContext(Dispatchers.Default) { LiteRtProbe(context, onProgress = log).run() })
+            }
+            log("ok: $section")
+        } catch (e: Throwable) {
+            val msg = "$section: ${e.javaClass.simpleName}: ${e.message}"
+            report = report.copy(errors = report.errors + msg)
+            log("FAILED $msg")
+        }
+    }
+
+    fun json(): String = ProbeJson.encodeToString(ProbeReport.serializer(), report)
+
+    private suspend fun backLogicalId(): String {
+        if (report.cameras == null) run(Section.CHARACTERISTICS, null)
+        return DeviceCameraProfile.pickBackLogical(report.cameras!!.cameras).id
+    }
+
+    private fun newReport() = ProbeReport(
+        createdAtUtc = Instant.now().toString(),
+        app = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.GIT_SHA),
+        device = DeviceInfo(
+            manufacturer = Build.MANUFACTURER, brand = Build.BRAND, model = Build.MODEL, device = Build.DEVICE,
+            product = Build.PRODUCT, hardware = Build.HARDWARE, socManufacturer = Build.SOC_MANUFACTURER,
+            socModel = Build.SOC_MODEL, sdkInt = Build.VERSION.SDK_INT, release = Build.VERSION.RELEASE,
+            incremental = Build.VERSION.INCREMENTAL, securityPatch = Build.VERSION.SECURITY_PATCH, fingerprint = Build.FINGERPRINT,
+        ),
+    )
+}
