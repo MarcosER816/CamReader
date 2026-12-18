@@ -44,3 +44,39 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 4. Outdoors, with people and cars: **Rec 10s** (gray ½), then **Share bundle**.
 5. **Export stats** and send the JSON. Pass: `physicalCameraFrames` is (almost) all "3"; frames on "2" only for the
    ~0.3 s after each reopen.
+
+## Phase 2 — motion segmentation (build 0.2.0-phase2; also covers the Phase 1 re-check above)
+
+**Install**
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md`.
+2. Open MotionScout. The HUD has two new lines:
+   `motion <fps> fps  skipped <n>  <HOMOGRAPHY|GYRO|NONE> <inliers>/<tracked>  blobs <n>` and
+   `motion ms <total> (lk … dis … thr …)  thr <px> px`. **Overlay on/off** toggles the overlay:
+   red tint = motion mask, cyan arrows = residual flow (×4), red box = confirmed moving object (with its flow ×8),
+   yellow box = candidate not yet confirmed (fewer than 3 frames).
+   Also check the Phase 1 items: `phys 3`, `zoom 0.60`, no ⚠ line.
+
+**M1 — Handheld slow pan, static scene** (pass: few or no red boxes)
+3. Indoors or outdoors with nothing moving. Hold the phone in your hand and pan slowly left and right for about 10 s, then up
+   and down. Count roughly how often a red box appears, and note where it was if one does.
+
+**M2 — Person walking across** (pass: one stable red box)
+4. Hold the phone as still as you can. Have someone walk across the view, 3–10 m away, from one side to the other.
+   Does one red box follow them most of the way? Does it keep the same box, or does it flicker or split?
+5. Optional: the same while you pan slowly to follow them.
+
+**M3 — Analysis rate** (pass: `motion` ≥ 20 fps)
+6. During M1 and M2, read the `motion … fps` value, and `fps camera` / `fps analysis` (these should stay near 30).
+
+**M4 — Export**
+7. Tap **Export stats**. The file is now `Download/MotionScout/motionscout_report_<time>.json`. It contains the Phase 1 numbers
+   plus `motion` (rate, skipped frames, ego-motion methods, blobs per frame, per-stage ms).
+8. Optional, useful test data: **Rec 10s** (gray ½) outdoors with people or cars, then **Share bundle**.
+
+**Paste back**
+- The report JSON from step 7.
+- M1: how often red boxes appeared during the pan (never / a few blips / often) and where.
+- M2: yes/no, one stable red box on the walker? Any splitting or flicker?
+- M3: the `motion` fps you saw.
+- The Phase 1 re-check answer: is the preview as wide as the stock camera at 0.6×?
+- Optional: the clip zip from step 8.

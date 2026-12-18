@@ -285,3 +285,79 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   targetSdk 37 (D-011), portrait lock (D-021; Android 16+ ignores it only on large screens, which the phone is not),
   HIGH_SAMPLING_RATE_SENSORS (needed for 469 Hz gyro), arm64-only (D-017), no app icon (debug build).
 - **Status:** FINAL pending the CameraX device re-check.
+
+## D-032 Phase 2 started before Phase 1 is DONE; desktop OpenCV for JVM tests
+- **Context:** Phase 1 is AWAITING DEVICE VERIFICATION (the zoom-fix re-check and a street clip). On 2026-12-18 Mark sent the
+  Phase 2 prompt and asked to start it. Rule 1 says not to start phase N+1 first.
+- **Decision:** Phase 2 started at Mark's explicit request. Phase 1 stays open. Its re-check is folded into the Phase 2 device
+  checks, so one session on the phone covers both.
+- **Desktop OpenCV for tests:** the Phase 2 proofs need OpenCV on the JVM. The Java classes come from the same Android AAR
+  (`org.opencv:opencv:4.13.0`). The Linux x86-64 natives come from `org.bytedeco:opencv:4.13.0-1.5.13:linux-x86_64` (and
+  `org.bytedeco:openblas:0.3.31-1.5.13:linux-x86_64`, which it links against). They are extracted by a Gradle `Sync` task and
+  loaded with `System.load(libopencv_java.so)`, with `LD_LIBRARY_PATH` set on the test JVM. highgui is left out (it needs
+  GTK). `TestOpenCv.load()` checks `Core.VERSION == "4.13.0"`, so the Java classes and the natives must stay the same version.
+  This is test-only: nothing from bytedeco goes into the APK.
+  Lint reports bytedeco 4.14.0-1.5.14 as newer. It is not taken, because it would no longer match the 4.13.0 Java classes (D-013).
+- **Status:** FINAL.
+
+## D-033 Gyro → camera axes and time offset (POCO F7 Ultra)
+- **How:** `PrivateClipLocalTest` runs locally on Mark's full Phase 1 clip; the images are not committed. For each of the 300
+  frame pairs it estimates the image homography (all 300 pairs had RANSAC inliers ≥ 60). It then compares that homography with
+  K·R(θ)·K⁻¹ from the integrated gyro for all 48 signed axis permutations (ultrawide, hFOV 96.9° at 320×240). The score is the
+  RMS of the four corners' distances.
+- **Result:** across all 300 pairs, the median error is 0.89 px with no compensation and **0.42 px with axes [2, 1, 3]**
+  (camera x = device y, camera y = device x, camera z = device z). The next best mapping, [2, 1, −3], gives 0.72 px. On the 111 pairs
+  with clear motion (> 1.5 px), no compensation gives 2.84 px, [2, 1, 3] 0.99 px and the next best 1.66 px.
+- **Time offset:** adding an offset to the camera mid-exposure times before integrating gives a median error of 1.77 / 1.29 /
+  1.15 / 0.99 / 0.82 / 0.81 / 0.95 px at −20 / −10 / −5 / 0 / +5 / +10 / +20 ms. **+8 ms is used** (`MotionConfig.gyroTimeOffsetNs`).
+  Likely causes are the rolling-shutter readout and gyro filter delay. With +8 ms the CI test measures 0.82 px.
+- **The error that remains** comes from translation (Mark was walking), which a rotation cannot explain. That is why the gyro
+  is only a prior for LK and a fallback when RANSAC fails, never the main estimate.
+- **Regression test:** `testdata/phone/phase1_image_homographies.txt` keeps the 300 measured homographies (derived numbers only).
+  `MotionPhoneClipTest` checks them against the real gyro in the committed image-free bundle.
+- **Status:** FINAL for the back cameras at sensor orientation 90. Another device would need recalibrating.
+
+## D-034 Motion segmentation design (Phase 2)
+- **Pipeline (`com.motionscout.motion`):**
+  - **Input:** luma resized to 320 px wide (INTER_AREA).
+  - **Corners:** GFTT, at most 400, spread over an 8×6 grid.
+  - **Tracking:** pyramidal LK (21 px window, 3 levels). If the gyro is available, its homography seeds the initial flow.
+    A forward-backward check (≤ 1 px) rejects bad tracks.
+  - **Homography:** RANSAC with a 1 px threshold. It is accepted if there are ≥ 20 inliers, the inlier ratio is ≥ 0.4, the
+    determinant is in 0.5–2 and the perspective terms are < 2e-3.
+  - **Fallback:** otherwise the gyro homography is used. With no gyro the method is NONE and no blobs are reported.
+  - **Residual flow:** DIS, current→previous, then the homography-predicted flow is subtracted.
+  - **Threshold:** max(0.6 px, median + 5·1.4826·MAD) of the residual magnitude over valid pixels.
+  - **Masks:** a photometric gate, then temporal support from the previous 2 masks, then morphology, then connected components
+    (area ≥ 40 px and ≤ 40 % of the frame).
+  - **Blobs:** greedy matching by IoU against boxes predicted with H plus the blob's own flow. A blob is reported once it has
+    been matched for 3 frames in a row.
+- **DIS preset:** ULTRAFAST with `finestScale = 1`. ULTRAFAST and FAST default to finest scale 2, which is ¼ of the work
+  resolution. That halved a 40 px square's measured flow and smeared its edges. Measured at 320×240 on the JVM: finest scale 1
+  gives a mean blob-flow error of 0.43 px in 1.3 ms; scale 0 gives 0.12 px in 4.6 ms.
+- **Photometric gate:** keep only pixels where |curr − warp(prev, H)| is above an adaptive threshold (≥ 10 grey levels),
+  dilated by 3 px. Without it, dense flow smears motion past object edges, so boxes were 5–17 px too large (IoU 0.56–0.83).
+  With it, IoU is ≥ 0.81 for every preset. IoU stays near 0.83–0.85 because the trailing edge of a moving textured square
+  differs photometrically from the background it uncovers in only part of its width. This is a known limitation; the
+  requirement is ≥ 0.8.
+- **Aperture-aware magnitude:** on Mark's clip the first version reported thin streaks on floor-tile grout lines in most
+  frames (median 2 blobs per frame with only the camera moving, 343 short tracks). Dense flow cannot measure the component
+  along a straight edge. The threshold therefore uses m² = (r·n)² + (λ2+e)/(λ1+e)·(r·t)², computed from the 5×5 structure
+  tensor without trigonometry. Corners and flat areas keep the full residual; straight edges keep only the part normal to the
+  edge.
+  - **Synthetic proofs:** unchanged.
+  - **Mark's clip:** every remaining blob is on his own legs or feet (checked by eye on the local images). That is 12
+    tracks in frames 157–300, the longest 22 frames; frames 0–156 have none. Overall, 197 of 300 frames have no blob and
+    none has more than 2.
+  - **Cost:** the threshold-stage median rises from 2.75 to 3.86 ms on the JVM.
+- **Area-change rate:** exp(slope) − 1 of a least-squares line through ln(area) over the last ≤ 6 frames (null before 3).
+  An exponential moving average was too noisy on shrinking objects.
+- **Threading:** the engine runs on its own "motion" thread and always takes the newest frame (`MotionWorker`). The camera's
+  analysis thread only hands frames over, so motion analysis can never slow the 30 fps camera pipeline. Skipped frames are
+  counted and exported, and the HUD shows the motion rate.
+- **Known limitations:**
+  - Forward-translating cameras (riding a bike) produce parallax that one homography cannot model. In the `appleton_mass_ave`
+    public clip the truck being followed is almost fixed relative to the camera and is found only in brief 3-frame tracks.
+    The handlebar and hands in `crosswalk_close_call` are, correctly, reported as moving.
+  - Objects under about 40 px² at 320×240 are not reported.
+- **Status:** FINAL pending device checks.

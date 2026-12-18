@@ -159,6 +159,17 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
 | Immersive mode: `WindowInsetsControllerCompat.hide(systemBars())`, `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` | core-ktx 1.20.0 | https://developer.android.com/develop/ui/views/layout/immersive |
 | Gyro at full rate: `SENSOR_DELAY_FASTEST` needs `HIGH_SAMPLING_RATE_SENSORS` (API 31+) | platform | https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview#sensors-rate-limiting |
 
+## Phase 2 additions (verified 2026-12-18)
+| Item | Version / API | Source |
+|---|---|---|
+| Desktop OpenCV natives for JVM tests (test only, D-032) | `org.bytedeco:opencv:4.13.0-1.5.13:linux-x86_64` (`libopencv_java.so` and modules) | https://repo1.maven.org/maven2/org/bytedeco/opencv/4.13.0-1.5.13/opencv-4.13.0-1.5.13-linux-x86_64.jar |
+| Its BLAS dependency | `org.bytedeco:openblas:0.3.31-1.5.13:linux-x86_64` | https://repo1.maven.org/maven2/org/bytedeco/openblas/0.3.31-1.5.13/openblas-0.3.31-1.5.13-linux-x86_64.jar |
+| On the device: `OpenCVLoader.initLocal()` (bundled natives of `org.opencv:opencv:4.13.0`) | OpenCV 4.13.0 Android | already used by the Phase 0 probe (D-013) |
+| `cv::goodFeaturesToTrack`, `calcOpticalFlowPyrLK` (`OPTFLOW_USE_INITIAL_FLOW`), `findHomography(RANSAC, thr, mask, maxIters, confidence)` | OpenCV 4.13.0 (compiled + tests) | https://docs.opencv.org/4.x/dc/d6b/group__video__track.html, https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html |
+| `DISOpticalFlow.create(PRESET_ULTRAFAST)` then `setFinestScale(1)`. In the source, ULTRAFAST and FAST set finest scale 2 (¼ resolution), patch stride 4 and 12 or 16 gradient-descent iterations; ULTRAFAST does no variational refinement; MEDIUM sets finest scale 1. | OpenCV 4.13.0 `modules/video/src/dis_flow.cpp`, `DISOpticalFlow::create` | https://github.com/opencv/opencv/blob/4.13.0/modules/video/src/dis_flow.cpp, https://docs.opencv.org/4.x/de/d4f/classcv_1_1DISOpticalFlow.html |
+| `connectedComponentsWithStats`, `warpPerspective`, `morphologyEx` with `BORDER_REPLICATE` | OpenCV 4.13.0 | https://docs.opencv.org/4.x/d3/dc0/group__imgproc__shape.html |
+| Rotation homography H = K·R·K⁻¹ for a purely rotating camera | standard result (conjugate rotation; Hartley & Zisserman, *Multiple View Geometry*); checked numerically by `gyroTakesOverWhenTheSceneHasTooFewFeatures` | (textbook) |
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).

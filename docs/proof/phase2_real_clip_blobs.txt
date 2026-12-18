@@ -1,0 +1,301 @@
+# Phase 2 engine on Mark's full Phase 1 clip (local only; images not committed). Per analysed frame: index, ego method, inliers/tracked, threshold px, confirmed blobs, candidates, then each confirmed blob [#id x,y wxh area flow rate] at 320x240 sensor orientation. Build aa798b5 (PrivateClipLocalTest.replayRealClip).
+1 HOMOGRAPHY inl=270/275 thr=0.94 blobs=0 cand=0
+2 HOMOGRAPHY inl=278/280 thr=0.74 blobs=0 cand=0
+3 HOMOGRAPHY inl=268/272 thr=0.77 blobs=0 cand=0
+4 HOMOGRAPHY inl=251/252 thr=0.88 blobs=0 cand=0
+5 HOMOGRAPHY inl=267/273 thr=0.86 blobs=0 cand=0
+6 HOMOGRAPHY inl=268/275 thr=0.70 blobs=0 cand=0
+7 HOMOGRAPHY inl=282/282 thr=0.60 blobs=0 cand=0
+8 HOMOGRAPHY inl=277/279 thr=0.60 blobs=0 cand=0
+9 HOMOGRAPHY inl=272/276 thr=0.83 blobs=0 cand=0
+10 HOMOGRAPHY inl=264/274 thr=0.79 blobs=0 cand=0
+11 HOMOGRAPHY inl=273/277 thr=0.74 blobs=0 cand=0
+12 HOMOGRAPHY inl=273/276 thr=0.82 blobs=0 cand=0
+13 HOMOGRAPHY inl=272/278 thr=0.67 blobs=0 cand=0
+14 HOMOGRAPHY inl=274/274 thr=0.60 blobs=0 cand=0
+15 HOMOGRAPHY inl=277/277 thr=0.60 blobs=0 cand=0
+16 HOMOGRAPHY inl=283/283 thr=0.60 blobs=0 cand=0
+17 HOMOGRAPHY inl=287/287 thr=0.60 blobs=0 cand=0
+18 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+19 HOMOGRAPHY inl=276/277 thr=0.60 blobs=0 cand=0
+20 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+21 HOMOGRAPHY inl=273/275 thr=0.60 blobs=0 cand=0
+22 HOMOGRAPHY inl=272/272 thr=0.60 blobs=0 cand=0
+23 HOMOGRAPHY inl=277/281 thr=0.60 blobs=0 cand=0
+24 HOMOGRAPHY inl=272/277 thr=0.60 blobs=0 cand=0
+25 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+26 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+27 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+28 HOMOGRAPHY inl=268/270 thr=0.60 blobs=0 cand=0
+29 HOMOGRAPHY inl=275/276 thr=0.60 blobs=0 cand=0
+30 HOMOGRAPHY inl=277/277 thr=0.60 blobs=0 cand=0
+31 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+32 HOMOGRAPHY inl=268/268 thr=0.60 blobs=0 cand=0
+33 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+34 HOMOGRAPHY inl=266/266 thr=0.60 blobs=0 cand=0
+35 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+36 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+37 HOMOGRAPHY inl=277/280 thr=0.60 blobs=0 cand=0
+38 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+39 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+40 HOMOGRAPHY inl=271/272 thr=0.60 blobs=0 cand=0
+41 HOMOGRAPHY inl=265/265 thr=0.60 blobs=0 cand=0
+42 HOMOGRAPHY inl=272/272 thr=0.60 blobs=0 cand=0
+43 HOMOGRAPHY inl=281/283 thr=0.60 blobs=0 cand=0
+44 HOMOGRAPHY inl=272/272 thr=0.60 blobs=0 cand=0
+45 HOMOGRAPHY inl=272/272 thr=0.60 blobs=0 cand=0
+46 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+47 HOMOGRAPHY inl=267/268 thr=0.60 blobs=0 cand=0
+48 HOMOGRAPHY inl=275/278 thr=0.60 blobs=0 cand=0
+49 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+50 HOMOGRAPHY inl=272/272 thr=0.60 blobs=0 cand=0
+51 HOMOGRAPHY inl=263/263 thr=0.60 blobs=0 cand=0
+52 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+53 HOMOGRAPHY inl=274/274 thr=0.60 blobs=0 cand=0
+54 HOMOGRAPHY inl=280/280 thr=0.60 blobs=0 cand=0
+55 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+56 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+57 HOMOGRAPHY inl=270/270 thr=0.60 blobs=0 cand=0
+58 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+59 HOMOGRAPHY inl=276/278 thr=0.60 blobs=0 cand=0
+60 HOMOGRAPHY inl=260/261 thr=0.65 blobs=0 cand=0
+61 HOMOGRAPHY inl=264/264 thr=0.60 blobs=0 cand=0
+62 HOMOGRAPHY inl=259/259 thr=0.60 blobs=0 cand=0
+63 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+64 HOMOGRAPHY inl=276/276 thr=0.60 blobs=0 cand=0
+65 HOMOGRAPHY inl=267/267 thr=0.60 blobs=0 cand=0
+66 HOMOGRAPHY inl=283/283 thr=0.60 blobs=0 cand=0
+67 HOMOGRAPHY inl=285/285 thr=0.60 blobs=0 cand=0
+68 HOMOGRAPHY inl=275/275 thr=0.60 blobs=0 cand=0
+69 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+70 HOMOGRAPHY inl=276/276 thr=0.60 blobs=0 cand=0
+71 HOMOGRAPHY inl=272/272 thr=0.60 blobs=0 cand=0
+72 HOMOGRAPHY inl=276/276 thr=0.60 blobs=0 cand=0
+73 HOMOGRAPHY inl=280/280 thr=0.60 blobs=0 cand=0
+74 HOMOGRAPHY inl=285/285 thr=0.60 blobs=0 cand=0
+75 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+76 HOMOGRAPHY inl=268/268 thr=0.60 blobs=0 cand=0
+77 HOMOGRAPHY inl=265/265 thr=0.60 blobs=0 cand=0
+78 HOMOGRAPHY inl=270/270 thr=0.60 blobs=0 cand=0
+79 HOMOGRAPHY inl=281/281 thr=0.60 blobs=0 cand=0
+80 HOMOGRAPHY inl=265/265 thr=0.60 blobs=0 cand=0
+81 HOMOGRAPHY inl=264/266 thr=0.60 blobs=0 cand=0
+82 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+83 HOMOGRAPHY inl=277/277 thr=0.60 blobs=0 cand=0
+84 HOMOGRAPHY inl=276/276 thr=0.60 blobs=0 cand=0
+85 HOMOGRAPHY inl=277/283 thr=0.60 blobs=0 cand=0
+86 HOMOGRAPHY inl=276/276 thr=0.60 blobs=0 cand=0
+87 HOMOGRAPHY inl=277/278 thr=0.60 blobs=0 cand=0
+88 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+89 HOMOGRAPHY inl=263/263 thr=0.60 blobs=0 cand=0
+90 HOMOGRAPHY inl=266/272 thr=0.67 blobs=0 cand=0
+91 HOMOGRAPHY inl=278/282 thr=0.60 blobs=0 cand=0
+92 HOMOGRAPHY inl=278/278 thr=0.60 blobs=0 cand=0
+93 HOMOGRAPHY inl=268/269 thr=0.60 blobs=0 cand=0
+94 HOMOGRAPHY inl=263/267 thr=0.66 blobs=0 cand=0
+95 HOMOGRAPHY inl=279/281 thr=0.60 blobs=0 cand=0
+96 HOMOGRAPHY inl=275/275 thr=0.60 blobs=0 cand=0
+97 HOMOGRAPHY inl=275/275 thr=0.60 blobs=0 cand=0
+98 HOMOGRAPHY inl=283/283 thr=0.60 blobs=0 cand=0
+99 HOMOGRAPHY inl=275/275 thr=0.60 blobs=0 cand=0
+100 HOMOGRAPHY inl=276/277 thr=0.60 blobs=0 cand=0
+101 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+102 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+103 HOMOGRAPHY inl=277/277 thr=0.60 blobs=0 cand=0
+104 HOMOGRAPHY inl=276/276 thr=0.60 blobs=0 cand=0
+105 HOMOGRAPHY inl=264/264 thr=0.60 blobs=0 cand=0
+106 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+107 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+108 HOMOGRAPHY inl=266/266 thr=0.60 blobs=0 cand=0
+109 HOMOGRAPHY inl=271/272 thr=0.60 blobs=0 cand=0
+110 HOMOGRAPHY inl=287/287 thr=0.60 blobs=0 cand=0
+111 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+112 HOMOGRAPHY inl=266/266 thr=0.60 blobs=0 cand=0
+113 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+114 HOMOGRAPHY inl=284/284 thr=0.60 blobs=0 cand=0
+115 HOMOGRAPHY inl=278/278 thr=0.60 blobs=0 cand=0
+116 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+117 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+118 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+119 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+120 HOMOGRAPHY inl=276/276 thr=0.60 blobs=0 cand=0
+121 HOMOGRAPHY inl=272/272 thr=0.60 blobs=0 cand=0
+122 HOMOGRAPHY inl=253/253 thr=0.60 blobs=0 cand=0
+123 HOMOGRAPHY inl=266/266 thr=0.60 blobs=0 cand=0
+124 HOMOGRAPHY inl=278/278 thr=0.60 blobs=0 cand=0
+125 HOMOGRAPHY inl=267/267 thr=0.60 blobs=0 cand=0
+126 HOMOGRAPHY inl=263/263 thr=0.60 blobs=0 cand=0
+127 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+128 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+129 HOMOGRAPHY inl=270/270 thr=0.60 blobs=0 cand=0
+130 HOMOGRAPHY inl=268/268 thr=0.60 blobs=0 cand=0
+131 HOMOGRAPHY inl=282/282 thr=0.60 blobs=0 cand=0
+132 HOMOGRAPHY inl=278/278 thr=0.60 blobs=0 cand=0
+133 HOMOGRAPHY inl=271/272 thr=0.60 blobs=0 cand=0
+134 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+135 HOMOGRAPHY inl=273/273 thr=0.60 blobs=0 cand=0
+136 HOMOGRAPHY inl=267/267 thr=0.60 blobs=0 cand=0
+137 HOMOGRAPHY inl=261/261 thr=0.60 blobs=0 cand=0
+138 HOMOGRAPHY inl=256/256 thr=0.60 blobs=0 cand=0
+139 HOMOGRAPHY inl=265/265 thr=0.60 blobs=0 cand=0
+140 HOMOGRAPHY inl=264/264 thr=0.60 blobs=0 cand=0
+141 HOMOGRAPHY inl=268/268 thr=0.60 blobs=0 cand=0
+142 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+143 HOMOGRAPHY inl=266/266 thr=0.60 blobs=0 cand=0
+144 HOMOGRAPHY inl=272/273 thr=0.60 blobs=0 cand=0
+145 HOMOGRAPHY inl=266/266 thr=0.60 blobs=0 cand=0
+146 HOMOGRAPHY inl=275/275 thr=0.60 blobs=0 cand=0
+147 HOMOGRAPHY inl=264/265 thr=0.60 blobs=0 cand=0
+148 HOMOGRAPHY inl=278/278 thr=0.60 blobs=0 cand=0
+149 HOMOGRAPHY inl=271/271 thr=0.60 blobs=0 cand=0
+150 HOMOGRAPHY inl=279/279 thr=0.60 blobs=0 cand=0
+151 HOMOGRAPHY inl=275/275 thr=0.60 blobs=0 cand=0
+152 HOMOGRAPHY inl=269/269 thr=0.60 blobs=0 cand=0
+153 HOMOGRAPHY inl=270/271 thr=0.60 blobs=0 cand=0
+154 HOMOGRAPHY inl=266/279 thr=0.92 blobs=0 cand=0
+155 HOMOGRAPHY inl=262/273 thr=0.68 blobs=0 cand=1
+156 HOMOGRAPHY inl=278/290 thr=0.84 blobs=0 cand=2
+157 HOMOGRAPHY inl=248/259 thr=1.11 blobs=1 cand=1 [#1 244,120 35x19 a=365 flow=(-0.8,-1.8) rate=-0.118]
+158 HOMOGRAPHY inl=250/268 thr=1.17 blobs=1 cand=0 [#2 287,55 24x15 a=123 flow=(0.7,1.3) rate=-0.242]
+159 HOMOGRAPHY inl=225/242 thr=0.93 blobs=0 cand=1
+160 HOMOGRAPHY inl=218/233 thr=1.01 blobs=0 cand=1
+161 HOMOGRAPHY inl=233/245 thr=1.36 blobs=0 cand=1
+162 HOMOGRAPHY inl=169/196 thr=1.39 blobs=0 cand=1
+163 HOMOGRAPHY inl=187/207 thr=1.22 blobs=1 cand=1 [#5 228,80 71x37 a=859 flow=(-1.5,4.3) rate=2.297]
+164 HOMOGRAPHY inl=196/218 thr=1.05 blobs=1 cand=1 [#5 232,83 50x36 a=894 flow=(-1.6,4.1) rate=1.398]
+165 HOMOGRAPHY inl=224/241 thr=1.34 blobs=1 cand=0 [#5 227,68 68x53 a=1069 flow=(-0.6,3.7) rate=0.958]
+166 HOMOGRAPHY inl=206/233 thr=1.22 blobs=1 cand=0 [#5 219,73 69x53 a=963 flow=(-0.4,3.3) rate=0.654]
+167 HOMOGRAPHY inl=224/247 thr=1.00 blobs=1 cand=0 [#5 213,74 79x61 a=876 flow=(-0.8,3.0) rate=0.255]
+168 HOMOGRAPHY inl=221/245 thr=1.26 blobs=0 cand=2
+169 HOMOGRAPHY inl=218/235 thr=1.15 blobs=0 cand=4
+170 HOMOGRAPHY inl=263/273 thr=1.03 blobs=1 cand=0 [#8 198,125 50x26 a=435 flow=(-3.6,1.5) rate=0.572]
+171 HOMOGRAPHY inl=241/253 thr=0.89 blobs=1 cand=2 [#8 203,121 34x32 a=421 flow=(-3.7,0.4) rate=0.374]
+172 HOMOGRAPHY inl=232/249 thr=1.38 blobs=1 cand=2 [#8 199,121 26x29 a=371 flow=(-3.7,-0.5) rate=0.223]
+173 HOMOGRAPHY inl=244/265 thr=0.82 blobs=2 cand=0 [#11 236,75 60x41 a=349 flow=(-1.7,-0.7) rate=1.542] [#8 189,118 50x34 a=544 flow=(-3.0,-1.6) rate=0.215]
+174 HOMOGRAPHY inl=224/252 thr=1.32 blobs=1 cand=0 [#8 185,88 86x58 a=934 flow=(-2.2,-1.9) rate=0.227]
+175 HOMOGRAPHY inl=228/249 thr=1.36 blobs=1 cand=0 [#8 187,61 129x83 a=1294 flow=(-1.8,-2.4) rate=0.265]
+176 HOMOGRAPHY inl=242/269 thr=1.02 blobs=1 cand=0 [#8 188,58 128x82 a=1606 flow=(-0.9,-3.0) rate=0.369]
+177 HOMOGRAPHY inl=244/268 thr=0.87 blobs=1 cand=0 [#8 187,53 129x82 a=1790 flow=(-0.9,-3.0) rate=0.387]
+178 HOMOGRAPHY inl=215/253 thr=1.27 blobs=1 cand=0 [#8 191,49 124x79 a=1970 flow=(-0.5,-3.3) rate=0.279]
+179 HOMOGRAPHY inl=215/242 thr=1.23 blobs=1 cand=0 [#8 188,43 128x78 a=2328 flow=(-1.5,-3.6) rate=0.185]
+180 HOMOGRAPHY inl=202/219 thr=1.44 blobs=1 cand=0 [#8 194,40 122x76 a=2543 flow=(-1.3,-4.6) rate=0.140]
+181 HOMOGRAPHY inl=210/239 thr=1.23 blobs=1 cand=1 [#8 196,28 120x83 a=2435 flow=(-1.9,-4.4) rate=0.099]
+182 HOMOGRAPHY inl=232/253 thr=1.49 blobs=1 cand=0 [#8 199,33 117x66 a=2255 flow=(1.2,-4.9) rate=0.055]
+183 HOMOGRAPHY inl=245/278 thr=1.23 blobs=1 cand=0 [#8 195,30 121x65 a=2086 flow=(2.3,-4.5) rate=0.004]
+184 HOMOGRAPHY inl=248/267 thr=1.31 blobs=1 cand=0 [#8 198,28 118x65 a=1994 flow=(3.1,-4.3) rate=-0.040]
+185 HOMOGRAPHY inl=255/273 thr=1.20 blobs=1 cand=0 [#8 208,49 97x40 a=1442 flow=(4.4,-3.8) rate=-0.096]
+186 HOMOGRAPHY inl=252/274 thr=0.84 blobs=1 cand=1 [#8 218,45 88x42 a=1359 flow=(6.2,-3.0) rate=-0.116]
+187 HOMOGRAPHY inl=250/273 thr=1.04 blobs=1 cand=1 [#8 227,32 79x52 a=1418 flow=(7.1,-1.7) rate=-0.106]
+188 HOMOGRAPHY inl=266/284 thr=0.82 blobs=1 cand=0 [#8 240,31 76x50 a=1469 flow=(7.5,-0.1) rate=-0.078]
+189 HOMOGRAPHY inl=269/281 thr=0.77 blobs=1 cand=0 [#8 250,32 65x48 a=1265 flow=(7.8,0.8) rate=-0.060]
+190 HOMOGRAPHY inl=267/278 thr=0.90 blobs=1 cand=0 [#8 256,39 59x40 a=1024 flow=(6.8,1.5) rate=-0.053]
+191 HOMOGRAPHY inl=272/286 thr=1.10 blobs=1 cand=0 [#8 265,43 50x37 a=541 flow=(3.2,0.9) rate=-0.151]
+192 HOMOGRAPHY inl=278/286 thr=1.14 blobs=0 cand=0
+193 HOMOGRAPHY inl=277/287 thr=1.24 blobs=0 cand=1
+194 HOMOGRAPHY inl=286/298 thr=1.17 blobs=0 cand=0
+195 HOMOGRAPHY inl=276/288 thr=0.96 blobs=0 cand=1
+196 HOMOGRAPHY inl=271/288 thr=1.09 blobs=0 cand=2
+197 HOMOGRAPHY inl=275/288 thr=1.01 blobs=1 cand=0 [#16 290,37 25x18 a=198 flow=(-1.3,-3.1) rate=0.483]
+198 HOMOGRAPHY inl=271/289 thr=0.90 blobs=1 cand=0 [#16 277,28 38x52 a=436 flow=(-2.6,-2.6) rate=0.645]
+199 HOMOGRAPHY inl=249/271 thr=1.01 blobs=1 cand=0 [#16 268,23 48x56 a=564 flow=(-4.8,-1.7) rate=0.601]
+200 HOMOGRAPHY inl=258/280 thr=1.25 blobs=1 cand=1 [#16 264,32 43x48 a=478 flow=(-4.7,-0.3) rate=0.450]
+201 HOMOGRAPHY inl=241/264 thr=1.17 blobs=1 cand=1 [#16 261,40 50x52 a=487 flow=(-3.6,0.9) rate=0.279]
+202 HOMOGRAPHY inl=254/270 thr=1.25 blobs=1 cand=0 [#16 254,48 56x47 a=576 flow=(-3.3,1.9) rate=0.170]
+203 HOMOGRAPHY inl=257/273 thr=1.02 blobs=1 cand=0 [#16 240,40 74x56 a=950 flow=(-3.5,3.5) rate=0.120]
+204 HOMOGRAPHY inl=262/275 thr=1.09 blobs=1 cand=0 [#16 225,32 88x64 a=1388 flow=(-3.0,4.0) rate=0.212]
+205 HOMOGRAPHY inl=254/269 thr=1.04 blobs=1 cand=0 [#16 215,27 100x70 a=1770 flow=(-3.4,4.4) rate=0.338]
+206 HOMOGRAPHY inl=260/271 thr=0.67 blobs=1 cand=0 [#16 201,35 115x66 a=2092 flow=(-2.8,4.9) rate=0.371]
+207 HOMOGRAPHY inl=250/263 thr=0.86 blobs=1 cand=0 [#16 200,40 115x64 a=2233 flow=(-2.3,5.4) rate=0.308]
+208 HOMOGRAPHY inl=239/254 thr=0.77 blobs=1 cand=0 [#16 200,45 115x67 a=2456 flow=(-1.6,5.3) rate=0.199]
+209 HOMOGRAPHY inl=234/247 thr=0.65 blobs=1 cand=0 [#16 200,49 115x69 a=2439 flow=(-1.2,5.2) rate=0.117]
+210 HOMOGRAPHY inl=244/271 thr=1.02 blobs=1 cand=0 [#16 201,53 115x68 a=2287 flow=(-1.2,4.7) rate=0.054]
+211 HOMOGRAPHY inl=252/271 thr=1.00 blobs=1 cand=1 [#16 192,57 124x67 a=1919 flow=(-0.1,4.2) rate=-0.010]
+212 HOMOGRAPHY inl=242/257 thr=1.18 blobs=1 cand=0 [#16 199,60 117x69 a=1651 flow=(0.5,3.9) rate=-0.064]
+213 HOMOGRAPHY inl=233/248 thr=1.04 blobs=1 cand=0 [#16 197,62 118x71 a=1678 flow=(1.0,3.5) rate=-0.089]
+214 HOMOGRAPHY inl=220/235 thr=1.26 blobs=1 cand=0 [#16 197,64 117x72 a=1413 flow=(1.7,2.7) rate=-0.103]
+215 HOMOGRAPHY inl=202/220 thr=1.19 blobs=1 cand=1 [#16 196,64 119x75 a=1491 flow=(1.2,2.6) rate=-0.083]
+216 HOMOGRAPHY inl=206/218 thr=0.96 blobs=1 cand=0 [#16 199,73 105x69 a=1372 flow=(0.7,2.3) rate=-0.060]
+217 HOMOGRAPHY inl=207/221 thr=1.25 blobs=1 cand=0 [#16 200,85 92x60 a=1148 flow=(1.2,2.0) rate=-0.065]
+218 HOMOGRAPHY inl=247/261 thr=1.16 blobs=1 cand=1 [#16 203,114 70x34 a=623 flow=(1.6,1.6) rate=-0.149]
+219 HOMOGRAPHY inl=239/252 thr=1.13 blobs=0 cand=0
+220 HOMOGRAPHY inl=229/230 thr=0.91 blobs=0 cand=0
+221 HOMOGRAPHY inl=247/255 thr=1.05 blobs=0 cand=0
+222 HOMOGRAPHY inl=233/242 thr=1.01 blobs=0 cand=0
+223 HOMOGRAPHY inl=223/247 thr=1.15 blobs=0 cand=0
+224 HOMOGRAPHY inl=206/219 thr=0.95 blobs=0 cand=3
+225 HOMOGRAPHY inl=217/239 thr=1.28 blobs=0 cand=2
+226 HOMOGRAPHY inl=237/255 thr=1.33 blobs=1 cand=0 [#23 203,83 98x62 a=1440 flow=(-2.0,-2.6) rate=1.844]
+227 HOMOGRAPHY inl=242/260 thr=0.88 blobs=1 cand=1 [#23 198,70 117x72 a=1469 flow=(-1.2,-3.5) rate=0.956]
+228 HOMOGRAPHY inl=236/249 thr=0.83 blobs=1 cand=0 [#23 197,65 119x71 a=1616 flow=(-1.4,-4.4) rate=0.618]
+229 HOMOGRAPHY inl=238/261 thr=0.88 blobs=1 cand=0 [#23 198,61 118x69 a=1680 flow=(-0.8,-4.7) rate=0.439]
+230 HOMOGRAPHY inl=253/273 thr=0.90 blobs=1 cand=0 [#23 201,58 115x67 a=1736 flow=(-0.9,-4.3) rate=0.102]
+231 HOMOGRAPHY inl=260/280 thr=0.94 blobs=1 cand=1 [#23 203,54 113x66 a=2006 flow=(0.6,-5.3) rate=0.065]
+232 HOMOGRAPHY inl=254/272 thr=1.12 blobs=1 cand=0 [#23 198,51 118x65 a=2331 flow=(2.5,-6.0) rate=0.089]
+233 HOMOGRAPHY inl=253/273 thr=1.42 blobs=1 cand=0 [#23 197,45 118x67 a=2638 flow=(0.5,-5.9) rate=0.108]
+234 HOMOGRAPHY inl=251/274 thr=1.34 blobs=1 cand=0 [#23 192,40 123x70 a=2411 flow=(2.2,-5.7) rate=0.096]
+235 HOMOGRAPHY inl=245/265 thr=1.41 blobs=1 cand=0 [#23 207,34 108x67 a=2064 flow=(3.1,-5.1) rate=0.045]
+236 HOMOGRAPHY inl=256/281 thr=1.30 blobs=1 cand=0 [#23 211,29 104x68 a=1966 flow=(3.5,-4.7) rate=-0.016]
+237 HOMOGRAPHY inl=270/288 thr=0.75 blobs=1 cand=0 [#23 220,22 96x75 a=1740 flow=(3.8,-3.4) rate=-0.069]
+238 HOMOGRAPHY inl=261/281 thr=0.85 blobs=1 cand=1 [#23 231,39 85x57 a=1151 flow=(3.0,-2.7) rate=-0.137]
+239 HOMOGRAPHY inl=265/277 thr=1.13 blobs=1 cand=0 [#23 256,60 55x30 a=519 flow=(1.9,-2.0) rate=-0.239]
+240 HOMOGRAPHY inl=243/256 thr=0.93 blobs=1 cand=0 [#23 277,64 32x24 a=217 flow=(1.3,-1.9) rate=-0.361]
+241 HOMOGRAPHY inl=251/258 thr=0.90 blobs=1 cand=1 [#23 300,79 11x11 a=43 flow=(0.8,-0.6) rate=-0.526]
+242 HOMOGRAPHY inl=265/275 thr=1.00 blobs=0 cand=2
+243 HOMOGRAPHY inl=285/295 thr=0.79 blobs=0 cand=2
+244 HOMOGRAPHY inl=285/293 thr=0.84 blobs=0 cand=1
+245 HOMOGRAPHY inl=289/291 thr=1.19 blobs=0 cand=0
+246 HOMOGRAPHY inl=281/288 thr=1.01 blobs=0 cand=0
+247 HOMOGRAPHY inl=282/289 thr=0.66 blobs=0 cand=0
+248 HOMOGRAPHY inl=233/245 thr=0.76 blobs=0 cand=1
+249 HOMOGRAPHY inl=207/224 thr=0.79 blobs=0 cand=3
+250 HOMOGRAPHY inl=223/233 thr=1.24 blobs=0 cand=1
+251 HOMOGRAPHY inl=232/248 thr=1.28 blobs=1 cand=1 [#34 258,56 15x19 a=176 flow=(-4.6,-0.0) rate=0.277]
+252 HOMOGRAPHY inl=227/250 thr=1.10 blobs=1 cand=2 [#34 251,46 19x28 a=281 flow=(-5.2,-0.1) rate=0.338]
+253 HOMOGRAPHY inl=235/251 thr=1.28 blobs=1 cand=0 [#34 248,32 30x44 a=452 flow=(-4.1,0.9) rate=0.401]
+254 HOMOGRAPHY inl=255/264 thr=1.28 blobs=1 cand=2 [#34 245,52 60x31 a=507 flow=(-3.1,2.2) rate=0.375]
+255 HOMOGRAPHY inl=249/265 thr=1.31 blobs=1 cand=1 [#34 236,46 72x41 a=613 flow=(-2.2,2.8) rate=0.334]
+256 HOMOGRAPHY inl=236/255 thr=0.99 blobs=1 cand=0 [#34 220,8 92x84 a=1622 flow=(-1.7,3.6) rate=0.473]
+257 HOMOGRAPHY inl=248/260 thr=1.29 blobs=1 cand=0 [#34 211,22 102x76 a=1834 flow=(-2.0,4.9) rate=0.467]
+258 HOMOGRAPHY inl=223/240 thr=1.13 blobs=1 cand=0 [#34 197,27 118x72 a=1924 flow=(-1.3,4.7) rate=0.412]
+259 HOMOGRAPHY inl=232/257 thr=0.99 blobs=1 cand=0 [#34 199,31 116x69 a=2110 flow=(-1.4,5.2) rate=0.357]
+260 HOMOGRAPHY inl=215/232 thr=1.52 blobs=1 cand=0 [#34 199,35 115x69 a=2331 flow=(0.5,5.0) rate=0.240]
+261 HOMOGRAPHY inl=219/239 thr=1.42 blobs=1 cand=0 [#34 198,39 117x73 a=2302 flow=(0.9,4.9) rate=0.076]
+262 HOMOGRAPHY inl=244/271 thr=0.96 blobs=1 cand=0 [#34 199,42 116x75 a=2331 flow=(0.5,4.8) rate=0.054]
+263 HOMOGRAPHY inl=246/274 thr=1.07 blobs=1 cand=0 [#34 190,48 125x73 a=1708 flow=(0.8,3.5) rate=-0.009]
+264 HOMOGRAPHY inl=240/264 thr=1.38 blobs=1 cand=0 [#34 200,52 116x76 a=1361 flow=(0.6,3.1) rate=-0.085]
+265 HOMOGRAPHY inl=235/253 thr=1.41 blobs=1 cand=0 [#34 208,57 108x76 a=1060 flow=(0.4,2.2) rate=-0.153]
+266 HOMOGRAPHY inl=242/255 thr=0.85 blobs=1 cand=2 [#34 241,61 75x53 a=371 flow=(1.1,0.8) rate=-0.285]
+267 HOMOGRAPHY inl=279/286 thr=0.80 blobs=0 cand=0
+268 HOMOGRAPHY inl=242/254 thr=0.85 blobs=0 cand=1
+269 HOMOGRAPHY inl=255/278 thr=0.84 blobs=0 cand=2
+270 HOMOGRAPHY inl=263/276 thr=0.79 blobs=0 cand=1
+271 HOMOGRAPHY inl=259/274 thr=0.78 blobs=0 cand=1
+272 HOMOGRAPHY inl=254/277 thr=0.72 blobs=1 cand=1 [#44 212,55 103x74 a=1417 flow=(-0.8,-3.0) rate=0.249]
+273 HOMOGRAPHY inl=241/269 thr=1.52 blobs=1 cand=0 [#44 198,51 118x78 a=1805 flow=(-0.8,-3.4) rate=0.255]
+274 HOMOGRAPHY inl=240/270 thr=1.64 blobs=1 cand=0 [#44 201,51 115x74 a=1792 flow=(-1.2,-3.3) rate=0.199]
+275 HOMOGRAPHY inl=244/272 thr=1.48 blobs=1 cand=0 [#44 207,51 109x73 a=1803 flow=(-0.7,-4.4) rate=0.154]
+276 HOMOGRAPHY inl=246/264 thr=0.95 blobs=1 cand=0 [#44 207,50 109x65 a=1860 flow=(0.6,-4.1) rate=0.094]
+277 HOMOGRAPHY inl=232/241 thr=1.14 blobs=1 cand=0 [#44 203,47 113x66 a=1834 flow=(2.3,-4.4) rate=0.040]
+278 HOMOGRAPHY inl=249/275 thr=1.07 blobs=1 cand=0 [#44 207,44 109x66 a=1703 flow=(2.4,-3.7) rate=-0.005]
+279 HOMOGRAPHY inl=244/257 thr=1.09 blobs=1 cand=1 [#44 213,41 102x65 a=1739 flow=(3.3,-3.4) rate=-0.010]
+280 HOMOGRAPHY inl=240/271 thr=1.02 blobs=1 cand=1 [#44 222,32 93x71 a=1549 flow=(3.8,-3.1) rate=-0.029]
+281 HOMOGRAPHY inl=240/257 thr=1.11 blobs=1 cand=0 [#44 231,32 85x70 a=1309 flow=(4.3,-2.7) rate=-0.062]
+282 HOMOGRAPHY inl=280/289 thr=0.98 blobs=1 cand=1 [#44 256,52 60x49 a=704 flow=(4.8,-2.3) rate=-0.150]
+283 HOMOGRAPHY inl=254/276 thr=1.02 blobs=1 cand=1 [#44 272,68 44x32 a=390 flow=(5.1,-1.6) rate=-0.254]
+284 HOMOGRAPHY inl=248/266 thr=0.96 blobs=1 cand=1 [#44 276,70 40x27 a=265 flow=(3.4,-1.2) rate=-0.333]
+285 HOMOGRAPHY inl=236/249 thr=0.93 blobs=1 cand=1 [#48 292,49 17x17 a=135 flow=(5.5,-1.3) rate=0.324]
+286 HOMOGRAPHY inl=276/281 thr=0.86 blobs=1 cand=0 [#48 295,47 20x20 a=175 flow=(5.0,-0.6) rate=0.268]
+287 HOMOGRAPHY inl=274/286 thr=0.86 blobs=1 cand=0 [#48 296,51 19x17 a=124 flow=(2.9,0.2) rate=0.119]
+288 HOMOGRAPHY inl=282/292 thr=1.00 blobs=0 cand=0
+289 HOMOGRAPHY inl=282/293 thr=0.83 blobs=0 cand=1
+290 HOMOGRAPHY inl=283/299 thr=0.87 blobs=0 cand=1
+291 HOMOGRAPHY inl=223/250 thr=0.84 blobs=1 cand=2 [#50 299,57 16x15 a=83 flow=(-0.7,-0.8) rate=0.358]
+292 HOMOGRAPHY inl=261/266 thr=0.79 blobs=0 cand=0
+293 HOMOGRAPHY inl=303/306 thr=0.69 blobs=0 cand=0
+294 HOMOGRAPHY inl=275/296 thr=0.78 blobs=0 cand=0
+295 HOMOGRAPHY inl=256/263 thr=0.95 blobs=0 cand=0
+296 HOMOGRAPHY inl=254/261 thr=0.95 blobs=0 cand=1
+297 HOMOGRAPHY inl=253/265 thr=1.01 blobs=0 cand=1
+298 HOMOGRAPHY inl=271/279 thr=0.97 blobs=1 cand=1 [#53 268,76 44x31 a=264 flow=(-1.2,1.1) rate=0.398]
+299 HOMOGRAPHY inl=284/292 thr=0.98 blobs=1 cand=1 [#53 265,75 42x29 a=272 flow=(-1.8,1.4) rate=0.268]
+300 HOMOGRAPHY inl=276/285 thr=1.16 blobs=1 cand=0 [#53 262,79 42x23 a=256 flow=(-2.7,1.4) rate=0.171]
