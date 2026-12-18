@@ -9,6 +9,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.motionscout.BuildConfig
 import com.motionscout.profile.DeviceCameraProfile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.Instant
 
@@ -31,7 +32,10 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
         try {
             when (section) {
                 Section.CHARACTERISTICS -> report = report.copy(cameras = withContext(Dispatchers.IO) { CharacteristicsProbe(cm).run() })
-                Section.CAMERAX -> report = report.copy(cameraX = CameraXProbe(context, owner).run())
+                Section.CAMERAX -> {
+                    report = report.copy(cameraX = CameraXProbe(context, owner).run())
+                    delay(1500) // CameraX closes the camera asynchronously; let it go before Camera2 opens it
+                }
                 Section.ZOOM_SWEEP -> {
                     val id = backLogicalId()
                     report = report.copy(zoomSweep = ZoomSweepProbe(cm, onProgress = log).run(id, preview))
@@ -50,6 +54,19 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
     }
 
     fun json(): String = ProbeJson.encodeToString(ProbeReport.serializer(), report)
+
+    /**
+     * Same report without the bulky parts (raw per-frame samples, raw characteristics dump), for the
+     * clipboard: Android's clipboard goes through Binder, which fails above ~1 MB.
+     */
+    fun compactJson(): String = ProbeJson.encodeToString(
+        ProbeReport.serializer(),
+        report.copy(
+            zoomSweep = report.zoomSweep?.copy(frames = emptyList()),
+            cameras = report.cameras?.copy(cameras = report.cameras!!.cameras.map { it.copy(rawCharacteristics = emptyMap()) }),
+            errors = report.errors + "COMPACT COPY: frames and rawCharacteristics omitted; the exported file has them",
+        ),
+    )
 
     private suspend fun backLogicalId(): String {
         if (report.cameras == null) run(Section.CHARACTERISTICS, null)

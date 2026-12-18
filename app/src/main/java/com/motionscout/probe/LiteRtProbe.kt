@@ -70,7 +70,7 @@ class LiteRtProbe(
             val outs = cm.createOutputBuffers()
             val writes = ArrayList<Double>(); val runsMs = ArrayList<Double>(); val reads = ArrayList<Double>(); val natives = ArrayList<Double>()
             var first: Double? = null
-            var det = FloatArray(0)
+            var all: List<FloatArray> = emptyList()
             repeat(iterations + 1) { i ->
                 var t = SystemClock.elapsedRealtimeNanos()
                 ins[0].writeFloat(input)
@@ -79,13 +79,17 @@ class LiteRtProbe(
                 cm.run(ins, outs)
                 val r = ms(t)
                 t = SystemClock.elapsedRealtimeNanos()
-                det = outs[0].readFloat()
+                all = outs.map { it.readFloat() } // read every output: that is the real per-frame cost
                 val rd = ms(t)
                 if (i == 0) first = w + r + rd else {
                     writes += w; runsMs += r; reads += rd
                     natives += cm.lastNativeInferenceDurationNanoseconds / 1e6
                 }
             }
+            // The detection tensor is MAX_DET rows of 6 (+32 mask coefficients for YOLOE); output order
+            // is not guaranteed to match Python's, so pick it by shape, not by index.
+            val det = all.firstOrNull { it.size % MAX_DET == 0 && it.size / MAX_DET in 6..64 }
+                ?: error("no detection output among sizes ${all.map { it.size }}")
             val stride = det.size / MAX_DET
             val dets = Yolo.decode(det, stride, names, 0.25f).take(10).map { it.copy(box = lb.unmap(it.box)) }
             ins.forEach { it.close() }; outs.forEach { it.close() }

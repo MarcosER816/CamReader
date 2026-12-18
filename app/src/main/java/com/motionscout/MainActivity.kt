@@ -55,6 +55,9 @@ import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+/** Characters; clipboard data travels through Binder, whose transaction buffer is ~1 MB. */
+private const val CLIPBOARD_LIMIT = 300_000
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,7 +135,16 @@ private fun ProbeScreen(activity: MainActivity) {
                         .onSuccess { savedUri = it; logLines.add(0, "saved Download/MotionScout/$name") }
                         .onFailure { logLines.add(0, "export failed: ${it.message}") }
                 }) { Text("Export JSON") }
-                OutlinedButton(enabled = !busy, onClick = { ProbeExporter.copy(context, runner.json()); logLines.add(0, "JSON copied to clipboard") }) { Text("Copy JSON") }
+                OutlinedButton(enabled = !busy, onClick = {
+                    val full = runner.json()
+                    val text = if (full.length <= CLIPBOARD_LIMIT) full else runner.compactJson()
+                    if (text.length > CLIPBOARD_LIMIT) {
+                        logLines.add(0, "JSON too large for the clipboard (${text.length} chars): use Export + Share")
+                    } else {
+                        ProbeExporter.copy(context, text)
+                        logLines.add(0, if (text === full) "JSON copied to clipboard" else "COMPACT JSON copied (no raw frames); Export has the full file")
+                    }
+                }) { Text("Copy JSON") }
                 OutlinedButton(enabled = savedUri != null, onClick = { savedUri?.let { ProbeExporter.share(context, it) } }) { Text("Share JSON") }
             }
             Card(Modifier.fillMaxWidth()) {
