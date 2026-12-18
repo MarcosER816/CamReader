@@ -1,0 +1,186 @@
+package com.motionscout.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.motionscout.BuildConfig
+import com.motionscout.camera.SurveySession
+import com.motionscout.pipeline.ClipPreset
+import com.motionscout.probe.ProbeExporter
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+private const val CLIP_SECONDS = 10
+
+/**
+ * Phase 1 survey screen: full-screen, edge-to-edge, immersive, screen kept on, portrait-locked
+ * (manifest). Preview at the survey zoom (widest FOV), debug HUD and the debug clip recorder.
+ */
+@Composable
+fun SurveyScreen(activity: ComponentActivity, onOpenProbe: () -> Unit) {
+    var granted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var asked by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; asked = true }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (granted) {
+            SurveyContent(activity, onOpenProbe)
+        } else {
+            // Rationale; after a refusal Android may stop showing the dialog, so offer app settings too.
+            val blocked = asked && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+            Column(Modifier.align(Alignment.Center).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("MotionScout needs the camera to show the survey view. Frames stay on this phone; nothing is uploaded.", color = Color.White)
+                if (!blocked) {
+                    Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Grant camera permission") }
+                } else {
+                    Button(onClick = {
+                        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+                    }) { Text("Open app settings") }
+                    OutlinedButton(onClick = {
+                        granted = ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    }) { Text("I granted it, retry") }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) {
+    val session = remember { SurveySession(activity.applicationContext) }
+    val view = LocalView.current
+    val log = remember { mutableStateListOf<String>() }
+    var hud by remember { mutableStateOf(listOf<String>()) }
+    var preset by remember { mutableStateOf(ClipPreset.COMPACT) }
+    var recording by remember { mutableStateOf(false) }
+    var clipUri by remember { mutableStateOf<Uri?>(null) }
+    fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
+
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        val ctl = WindowCompat.getInsetsController(activity.window, view)
+        ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl.hide(WindowInsetsCompat.Type.systemBars())
+        session.start()
+        onDispose {
+            session.stop()
+            session.camera.shutdown()
+            ctl.show(WindowInsetsCompat.Type.systemBars())
+            view.keepScreenOn = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            hud = hudLines(session)
+            recording = session.recorder.isRecording
+            delay(250)
+        }
+    }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            PreviewView(ctx).apply {
+                // FIT_CENTER: show the whole 4:3 survey field of view, letterboxed, never cropped.
+                scaleType = PreviewView.ScaleType.FIT_CENTER
+                session.camera.bind(activity, surfaceProvider)
+            }
+        },
+    )
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
+        Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
+            hud.forEach { Text(it, color = Color(0xFF7CFC00), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 13.sp) }
+        }
+        Box(Modifier.weight(1f))
+        Column(Modifier.background(Color(0x99000000)).padding(6.dp).fillMaxWidth()) {
+            log.forEach { Text(it, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 12.sp) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(enabled = !recording, onClick = {
+                    val ok = session.record(CLIP_SECONDS, preset) { line ->
+                        note(line)
+                        activity.runOnUiThread { clipUri = session.lastClipUri }
+                    }
+                    note(if (ok) "recording ${CLIP_SECONDS}s ${preset.label}…" else "cannot record: no frames yet or already recording")
+                }) { Text(if (recording) "Recording…" else "Rec ${CLIP_SECONDS}s") }
+                OutlinedButton(enabled = !recording, onClick = {
+                    preset = if (preset == ClipPreset.COMPACT) ClipPreset.FULL else ClipPreset.COMPACT
+                }) { Text(preset.label) }
+                FilledTonalButton(enabled = clipUri != null && !recording, onClick = {
+                    clipUri?.let { ProbeExporter.share(activity, it, "application/zip", "Share clip bundle") }
+                }) { Text("Share bundle") }
+                OutlinedButton(onClick = {
+                    runCatching { session.exportReport() }
+                        .onSuccess { note("stats saved Download/MotionScout/$it") }
+                        .onFailure { note("stats export failed: ${it.message}") }
+                }) { Text("Export stats") }
+                OutlinedButton(enabled = !recording, onClick = onOpenProbe) { Text("Probe") }
+            }
+        }
+    }
+}
+
+private fun hudLines(s: SurveySession): List<String> {
+    val st = s.stats
+    val meta = s.camera.metaCache.latest
+    val size = s.camera.analysisSize
+    val headroom = s.thermal.headroom()
+    val rec = s.recorder
+    fun f1(v: Double?) = if (v == null) "–" else String.format(Locale.US, "%.1f", v)
+    val summary = st.summary()
+    return listOfNotNull(
+        "MotionScout ${BuildConfig.VERSION_NAME} ${BuildConfig.GIT_SHA}",
+        "fps camera ${f1(st.cameraFps())}  analysis ${f1(st.analysisFps())}",
+        "latency ${f1(st.latencyMedianMs())} ms  handle ${f1(st.handleMedianMs())} ms",
+        "zoom ${meta?.zoomRatio?.let { String.format(Locale.US, "%.2f", it) } ?: "–"} (req ${s.camera.surveyZoom})  phys ${meta?.physicalCameraId ?: "–"}  f ${meta?.focalLengthMm ?: "–"} mm",
+        "analysis ${size?.let { "${it.width}x${it.height}" } ?: "–"}  meta hit ${summary.metaHitRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "–"}  gyro ${s.gyro.buffer.count()}",
+        "thermal ${s.thermal.statusName()}  headroom ${if (headroom.isNaN()) "n/a" else String.format(Locale.US, "%.2f", headroom)}",
+        if (rec.isRecording) "REC ${(rec.progress * 100).toInt()}%" else null,
+        s.camera.lastError?.let { "error: $it" },
+    )
+}

@@ -1,0 +1,131 @@
+package com.motionscout.camera
+
+import android.content.ContentValues
+import android.content.Context
+import android.hardware.SensorManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.motionscout.BuildConfig
+import com.motionscout.bundle.BundleManifest
+import com.motionscout.pipeline.ClipPreset
+import com.motionscout.pipeline.ClipRecorder
+import com.motionscout.pipeline.FrameBus
+import com.motionscout.pipeline.PipelineSummary
+import com.motionscout.pipeline.PixelFormat
+import com.motionscout.pipeline.SessionStats
+import com.motionscout.probe.ProbeJson
+import com.motionscout.profile.DeviceCameraProfile
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/** Everything the survey screen owns: camera, bus, gyro, thermal, recorder, stats. */
+class SurveySession(private val context: Context) {
+    val profile: DeviceCameraProfile = DeviceProfileProvider.get(context)
+    val bus = FrameBus()
+    val stats = SessionStats()
+    val gyro = LiveGyro(context.getSystemService(SensorManager::class.java))
+    val thermal = ThermalMonitor(context)
+    val camera = SurveyCamera(context, profile, bus, stats)
+    val recorder = ClipRecorder(gyro.buffer, metaResolver = camera.metaCache::get)
+    private val clips = ArrayList<ClipInfo>()
+    @Volatile var lastClipUri: Uri? = null; private set
+
+    init { bus.subscribe("clip-recorder", recorder::onFrame) }
+
+    fun start() { gyro.start(); thermal.start() }
+    fun stop() { recorder.stop(); gyro.stop(); thermal.stop() }
+
+    /** Records [seconds] of frames; [onDone] gets a line for the log. */
+    fun record(seconds: Int, preset: ClipPreset, onDone: (String) -> Unit): Boolean {
+        val src = camera.analysisSize ?: return false
+        val (w, h, fmt) = when (preset) {
+            ClipPreset.COMPACT -> Triple(src.width / 2, src.height / 2, PixelFormat.GRAY8)
+            ClipPreset.FULL -> Triple(src.width, src.height, PixelFormat.I420)
+        }
+        val name = "motionscout_clip_${stamp()}_${preset.name.lowercase()}_${seconds}s.zip"
+        val dir = File(context.cacheDir, "clips").apply { mkdirs() }
+        val header = BundleManifest(
+            createdAtUtc = Instant.now().toString(), appGitSha = BuildConfig.GIT_SHA, deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+            preset = preset.name, width = w, height = h, format = fmt, sourceWidth = src.width, sourceHeight = src.height,
+            zoomRatioRequested = camera.surveyZoom, cameraTimestampSourceRealtime = profile.timestampRealtime,
+        )
+        return recorder.start(File(dir, name), header, preset, seconds * 1_000_000_000L) { r ->
+            val line = try {
+                val m = r.manifest ?: error(r.error ?: "unknown error")
+                val uri = publish(r.file, name, "application/zip", "clips")
+                lastClipUri = uri
+                val info = ClipInfo(name, m.frameCount, m.droppedFrames, m.gyroCount, r.file.length(), m.width, m.height, m.format.name)
+                synchronized(clips) { clips += info }
+                "clip saved Download/MotionScout/clips/$name: ${m.frameCount} frames, ${m.droppedFrames} dropped, ${m.gyroCount} gyro, ${r.file.length() / 1024} KiB"
+            } catch (e: Exception) {
+                "clip FAILED: ${e.message}"
+            } finally {
+                r.file.delete()
+            }
+            onDone(line)
+        }
+    }
+
+    /** Phase 1 diagnostics export (pipeline numbers for the device checks). */
+    fun exportReport(): String {
+        val report = Phase1Report(
+            createdAtUtc = Instant.now().toString(), appGitSha = BuildConfig.GIT_SHA,
+            device = "${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} ${Build.VERSION.INCREMENTAL}",
+            logicalCameraId = profile.logicalCameraId, surveyZoomRequested = camera.surveyZoom,
+            expectedSurveyPhysicalId = profile.lenses.firstOrNull { it.role == com.motionscout.profile.LensRole.ULTRAWIDE }?.id,
+            analysisSize = camera.analysisSize?.let { "${it.width}x${it.height}" },
+            cameraFpsNow = stats.cameraFps(), pipeline = stats.summary(),
+            gyroSamplesBuffered = gyro.buffer.count(), thermalStatusNow = thermal.statusName(),
+            thermalStatusesSeen = thermal.seen.sorted(), thermalHeadroom10s = thermal.headroom().takeUnless { it.isNaN() },
+            clips = synchronized(clips) { clips.toList() }, lastError = camera.lastError,
+            busSubscribers = bus.subscriptions.map { "${it.name}: frames=${it.frames} errors=${it.errors}" },
+        )
+        val json = ProbeJson.encodeToString(Phase1Report.serializer(), report)
+        val name = "motionscout_phase1_${stamp()}.json"
+        val tmp = File(context.cacheDir, name).apply { writeText(json) }
+        publish(tmp, name, "application/json", "")
+        tmp.delete()
+        return name
+    }
+
+    private fun publish(src: File, name: String, mime: String, sub: String): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MotionScout" + if (sub.isEmpty()) "" else "/$sub")
+        }
+        val uri = requireNotNull(context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) { "MediaStore insert failed" }
+        context.contentResolver.openOutputStream(uri)!!.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 16) } }
+        return uri
+    }
+
+    private fun stamp() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+}
+
+@Serializable
+data class ClipInfo(val name: String, val frames: Int, val dropped: Int, val gyroSamples: Int, val bytes: Long, val width: Int, val height: Int, val format: String)
+
+@Serializable
+data class Phase1Report(
+    val createdAtUtc: String,
+    val appGitSha: String,
+    val device: String,
+    val logicalCameraId: String,
+    val surveyZoomRequested: Float,
+    val expectedSurveyPhysicalId: String?,
+    val analysisSize: String?,
+    val cameraFpsNow: Double,
+    val pipeline: PipelineSummary,
+    val gyroSamplesBuffered: Int,
+    val thermalStatusNow: String,
+    val thermalStatusesSeen: List<String>,
+    val thermalHeadroom10s: Float?,
+    val clips: List<ClipInfo>,
+    val lastError: String?,
+    val busSubscribers: List<String>,
+)

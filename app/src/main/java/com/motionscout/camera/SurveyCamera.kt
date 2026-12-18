@@ -1,0 +1,141 @@
+package com.motionscout.camera
+
+import android.content.Context
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.os.SystemClock
+import android.util.Range
+import android.util.Size
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.motionscout.pipeline.Frame
+import com.motionscout.pipeline.FrameBus
+import com.motionscout.pipeline.FrameMeta
+import com.motionscout.pipeline.FrameMetaCache
+import com.motionscout.pipeline.PixelFormat
+import com.motionscout.pipeline.PlanePacker
+import com.motionscout.pipeline.SessionStats
+import com.motionscout.profile.DeviceCameraProfile
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/**
+ * Survey camera: CameraX Preview + ImageAnalysis on the back logical camera at the survey zoom
+ * (profile.zoomRatioMin = ultrawide, Phase 0 D-003). Every analysis image becomes a [Frame] (I420,
+ * sensor orientation, SENSOR_TIMESTAMP) with its capture metadata and is published on [bus] from a
+ * single analysis thread.
+ */
+class SurveyCamera(
+    private val context: Context,
+    private val profile: DeviceCameraProfile,
+    val bus: FrameBus,
+    val stats: SessionStats,
+) {
+    val metaCache = FrameMetaCache()
+    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "analysis") }
+    private var camera: Camera? = null
+    private var provider: ProcessCameraProvider? = null
+    @Volatile var analysisSize: Size? = null; private set
+    @Volatile var lastError: String? = null; private set
+    val surveyZoom: Float get() = profile.zoomRatioMin
+
+    private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, r: TotalCaptureResult) {
+            val ts = r[CaptureResult.SENSOR_TIMESTAMP] ?: return
+            metaCache.put(
+                FrameMeta(
+                    sensorTimestampNs = ts, frameNumber = r.frameNumber, zoomRatio = r[CaptureResult.CONTROL_ZOOM_RATIO],
+                    physicalCameraId = r[CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID],
+                    focalLengthMm = r[CaptureResult.LENS_FOCAL_LENGTH], focusDistanceDiopters = r[CaptureResult.LENS_FOCUS_DISTANCE],
+                    exposureTimeNs = r[CaptureResult.SENSOR_EXPOSURE_TIME], sensitivityIso = r[CaptureResult.SENSOR_SENSITIVITY],
+                    frameDurationNs = r[CaptureResult.SENSOR_FRAME_DURATION],
+                ),
+            )
+            stats.onCaptureResult(SystemClock.elapsedRealtimeNanos())
+        }
+    }
+
+    // Camera2Interop.Extender is deprecated in CameraX 1.7.0 in favour of SessionConfig-based interop;
+    // the per-UseCase replacement has no capture-request options, so keep the Extender for now (D-027).
+    @Suppress("DEPRECATION")
+    fun bind(owner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({
+            try {
+                val p = future.get(); provider = p
+                // 4:3 = the full sensor field of view (16:9 would crop it). Analysis size from the probe's YUV list.
+                val ratio43 = AspectRatioStrategy(androidx.camera.core.AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_NONE)
+                val previewBuilder = Preview.Builder().setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio43).build())
+                val analysisBuilder = ImageAnalysis.Builder()
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder().setAspectRatioStrategy(ratio43)
+                            .setResolutionStrategy(ResolutionStrategy(ANALYSIS_SIZE, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build(),
+                    )
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                for (b in listOf(Camera2Interop.Extender(previewBuilder), Camera2Interop.Extender(analysisBuilder))) {
+                    b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(FPS, FPS))
+                    b.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+                }
+                Camera2Interop.Extender(analysisBuilder).setSessionCaptureCallback(captureCallback)
+                val preview = previewBuilder.build().also { it.surfaceProvider = surfaceProvider }
+                val analysis = analysisBuilder.build().also { it.setAnalyzer(analysisExecutor, ::analyze) }
+                p.unbindAll()
+                val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                camera = cam
+                cam.cameraControl.setZoomRatio(surveyZoom)
+                lastError = null
+            } catch (e: Exception) {
+                lastError = "${e.javaClass.simpleName}: ${e.message}"
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun unbind() {
+        provider?.unbindAll()
+        camera = null
+    }
+
+    fun shutdown() { unbind(); analysisExecutor.shutdown() }
+
+    private fun analyze(img: ImageProxy) {
+        val arrival = SystemClock.elapsedRealtimeNanos()
+        var closed = false
+        try {
+            val w = img.width; val h = img.height
+            analysisSize = Size(w, h)
+            val (y, u, v) = img.planes
+            val data = PlanePacker.toI420(
+                y.buffer, y.rowStride, y.pixelStride, u.buffer, u.rowStride, u.pixelStride,
+                v.buffer, v.rowStride, v.pixelStride, w, h,
+            )
+            val ts = img.imageInfo.timestamp
+            val frame = Frame(ts, w, h, PixelFormat.I420, data, img.imageInfo.rotationDegrees, metaCache.get(ts), arrival)
+            img.close(); closed = true
+            bus.publish(frame)
+            stats.onFrame(frame, SystemClock.elapsedRealtimeNanos() - arrival)
+        } catch (e: Throwable) {
+            lastError = "analyze: ${e.javaClass.simpleName}: ${e.message}"
+            if (!closed) img.close()
+        }
+    }
+
+    companion object {
+        /** 4:3 like the sensor, in every back camera's YUV list (probe); ≈0.3 MP keeps flow/detection cheap. */
+        val ANALYSIS_SIZE = Size(640, 480)
+        /** Fixed 30 fps: in the probe's AE range list ("30-30"); prevents low-light drops to 15 fps. */
+        const val FPS = 30
+    }
+}

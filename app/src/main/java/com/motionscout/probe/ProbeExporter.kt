@@ -28,12 +28,12 @@ object ProbeExporter {
         cm.setPrimaryClip(ClipData.newPlainText("MotionScout probe", text))
     }
 
-    fun share(context: Context, uri: Uri) {
+    fun share(context: Context, uri: Uri, mime: String = "application/json", title: String = "Share probe JSON") {
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "Share probe JSON").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

@@ -99,6 +99,27 @@ DON'T design any later phase around a capability the probe didn't confirm.
 
 GATE: DONE only after Mark's probe JSON is committed to docs/proof/phase0_probe.json and DECISIONS.md reflects it.
 
+### PHASE 1 — App shell, camera preview at widest FOV, debug HUD, clip recorder
+
+GOAL: Stable full-screen preview at the survey zoom with the frame-pipeline skeleton.
+
+TASKS
+- Compose UI: full-screen preview, edge-to-edge, keep-screen-on; handle portrait + landscape (or lock one and say which).
+- Camera permission flow; storage via MediaStore (no legacy storage permission).
+- Pipeline skeleton: ImageAnalysis (KEEP_ONLY_LATEST) at a fixed analysis resolution chosen from probe data (e.g. 640×480 or 1280×720), timestamped frames, single-threaded analysis executor, a FrameBus other modules subscribe to.
+- Debug HUD: FPS (preview & analysis), analysis latency, zoom ratio, active physical camera ID, thermal status.
+- Clip recorder (debug): record N seconds of analysis frames (grayscale or downscaled YUV) + gyro samples + capture metadata as a replayable bundle; "Share bundle" button.
+- ReplaySource that feeds a recorded bundle through the same pipeline (used by tests).
+
+PROOF (automated)
+- Unit tests: frame-timestamp ↔ gyro alignment (synthetic); replay bundle write → read round-trip is lossless.
+- CI green.
+
+DEVICE CHECKS (Mark)
+- Preview opens at the survey zoom from Phase 0; HUD shows ≥25 FPS analysis; record a 10 s clip of a street/park with people/cars and share it (becomes test data).
+
+DON'T add detection yet.
+
 ## 4. Files you must maintain
 - docs/MASTER_PROMPT.md — this file (don't change requirements without Mark's OK).
 - docs/RESEARCH.md — every technology, version, source URL.

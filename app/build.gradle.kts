@@ -18,7 +18,7 @@ android {
         minSdk = 34
         targetSdk = 36
         versionCode = 1
-        versionName = "0.0.1-phase0"
+        versionName = "0.1.0-phase1"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
@@ -56,6 +56,7 @@ dependencies {
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.view)
     implementation(libs.litert)
     implementation(libs.litert.gpu)
     implementation(libs.opencv)

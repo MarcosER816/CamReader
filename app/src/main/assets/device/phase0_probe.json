@@ -1,0 +1,2327 @@
+{
+    "schemaVersion": 1,
+    "createdAtUtc": "2026-12-18T18:11:12.506524Z",
+    "app": {
+        "versionName": "0.0.1-phase0",
+        "versionCode": 1,
+        "gitSha": "df12624f2497"
+    },
+    "device": {
+        "manufacturer": "Xiaomi",
+        "brand": "POCO",
+        "model": "24122RKC7G",
+        "device": "miro",
+        "product": "miro_global",
+        "hardware": "qcom",
+        "socManufacturer": "QTI",
+        "socModel": "SM8750",
+        "sdkInt": 37,
+        "release": "17",
+        "incremental": "OS4.0.3.0.XOMMIXM",
+        "securityPatch": "2026-10-01",
+        "fingerprint": "POCO/miro_global/miro:17/CP2A.260605.016/OS4.0.3.0.XOMMIXM:user/release-keys"
+    },
+    "cameras": {
+        "cameraIdList": [
+            "0",
+            "1"
+        ],
+        "concurrentCameraIdSets": [
+            [
+                "1"
+            ],
+            [
+                "0",
+                "1"
+            ]
+        ],
+        "cameras": [
+            {
+                "id": "0",
+                "listedInCameraIdList": true,
+                "physicalOf": [],
+                "lensFacing": "BACK",
+                "hardwareLevel": "LEVEL_3",
+                "capabilities": [
+                    "BACKWARD_COMPATIBLE",
+                    "CONSTRAINED_HIGH_SPEED_VIDEO",
+                    "RAW",
+                    "YUV_REPROCESSING",
+                    "PRIVATE_REPROCESSING",
+                    "READ_SENSOR_SETTINGS",
+                    "MANUAL_SENSOR",
+                    "BURST_CAPTURE",
+                    "MANUAL_POST_PROCESSING",
+                    "STREAM_USE_CASE",
+                    "DYNAMIC_RANGE_TEN_BIT",
+                    "COLOR_SPACE_PROFILES",
+                    "LOGICAL_MULTI_CAMERA"
+                ],
+                "physicalCameraIds": [
+                    "2",
+                    "3",
+                    "4"
+                ],
+                "logicalSensorSyncType": "APPROXIMATE",
+                "zoomRatioRange": [
+                    0.6,
+                    10.0
+                ],
+                "maxDigitalZoom": 10.0,
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "aperturesF": [
+                    1.6
+                ],
+                "sensorPhysicalSizeMm": [
+                    8.257536,
+                    6.193152
+                ],
+                "pixelArraySize": [
+                    4096,
+                    3072
+                ],
+                "activeArraySize": [
+                    0,
+                    0,
+                    4096,
+                    3072
+                ],
+                "pixelArraySizeMaxRes": null,
+                "activeArraySizeMaxRes": null,
+                "intrinsicCalibration": [
+                    2908.0981,
+                    2909.7007,
+                    2069.7236,
+                    1502.6062,
+                    0.0
+                ],
+                "distortion": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "poseTranslation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "poseRotation": [
+                    -0.707107,
+                    0.707107,
+                    0.0,
+                    0.0
+                ],
+                "poseReference": "PRIMARY_CAMERA",
+                "minFocusDistanceDiopters": 10.0,
+                "hyperfocalDistanceDiopters": 0.09425378,
+                "focusDistanceCalibration": "APPROXIMATE",
+                "opticalStabilizationModes": [
+                    "OFF",
+                    "ON"
+                ],
+                "videoStabilizationModes": [
+                    "OFF",
+                    "ON",
+                    "PREVIEW_STABILIZATION"
+                ],
+                "timestampSource": "REALTIME",
+                "sensorOrientation": 90,
+                "yuvSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "3280x2464",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "jpegSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "3280x2464",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080"
+                ],
+                "privateSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "3280x2464",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "yuvSizesMaxRes": [],
+                "jpegSizesMaxRes": [],
+                "aeFpsRanges": [
+                    "15-15",
+                    "24-24",
+                    "14-25",
+                    "25-25",
+                    "14-29",
+                    "25-29",
+                    "29-29",
+                    "14-30",
+                    "25-30",
+                    "30-30",
+                    "14-60",
+                    "15-60",
+                    "60-60"
+                ],
+                "resultKeysOfInterest": {
+                    "android.logicalMultiCamera.activePhysicalId": true,
+                    "android.control.zoomRatio": true,
+                    "android.lens.focalLength": true,
+                    "android.lens.focusDistance": true,
+                    "android.lens.intrinsicCalibration": true,
+                    "android.lens.distortion": true,
+                    "android.scaler.cropRegion": true,
+                    "android.sensor.timestamp": true,
+                    "android.sensor.rollingShutterSkew": false,
+                    "android.sensor.exposureTime": true,
+                    "android.statistics.oisDataMode": false
+                },
+                "requestKeysOfInterest": {
+                    "android.control.zoomRatio": true,
+                    "android.scaler.cropRegion": true,
+                    "android.lens.opticalStabilizationMode": true,
+                    "android.control.videoStabilizationMode": true,
+                    "android.sensor.pixelMode": false
+                },
+                "rawCharacteristics": {}
+            },
+            {
+                "id": "1",
+                "listedInCameraIdList": true,
+                "physicalOf": [],
+                "lensFacing": "FRONT",
+                "hardwareLevel": "LEVEL_3",
+                "capabilities": [
+                    "BACKWARD_COMPATIBLE",
+                    "CONSTRAINED_HIGH_SPEED_VIDEO",
+                    "RAW",
+                    "YUV_REPROCESSING",
+                    "PRIVATE_REPROCESSING",
+                    "READ_SENSOR_SETTINGS",
+                    "MANUAL_SENSOR",
+                    "BURST_CAPTURE",
+                    "MANUAL_POST_PROCESSING",
+                    "STREAM_USE_CASE",
+                    "DYNAMIC_RANGE_TEN_BIT",
+                    "COLOR_SPACE_PROFILES"
+                ],
+                "physicalCameraIds": [],
+                "logicalSensorSyncType": null,
+                "zoomRatioRange": [
+                    1.0,
+                    10.0
+                ],
+                "maxDigitalZoom": 10.0,
+                "focalLengthsMm": [
+                    2.95
+                ],
+                "aperturesF": [
+                    2.0
+                ],
+                "sensorPhysicalSizeMm": [
+                    4.1984,
+                    3.15392
+                ],
+                "pixelArraySize": [
+                    3280,
+                    2464
+                ],
+                "activeArraySize": [
+                    0,
+                    0,
+                    3280,
+                    2464
+                ],
+                "pixelArraySizeMaxRes": null,
+                "activeArraySizeMaxRes": null,
+                "intrinsicCalibration": [
+                    2306.25,
+                    2306.25,
+                    1640.0,
+                    1232.0,
+                    0.0
+                ],
+                "distortion": [
+                    -0.006859,
+                    0.01345,
+                    -0.007017,
+                    0.0,
+                    0.0
+                ],
+                "poseTranslation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "poseRotation": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                ],
+                "poseReference": "PRIMARY_CAMERA",
+                "minFocusDistanceDiopters": 0.0,
+                "hyperfocalDistanceDiopters": 0.29416832,
+                "focusDistanceCalibration": "APPROXIMATE",
+                "opticalStabilizationModes": [
+                    "OFF"
+                ],
+                "videoStabilizationModes": [
+                    "OFF",
+                    "ON",
+                    "PREVIEW_STABILIZATION"
+                ],
+                "timestampSource": "REALTIME",
+                "sensorOrientation": 270,
+                "yuvSizes": [
+                    "3280x2464",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "jpegSizes": [
+                    "3280x2464",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080"
+                ],
+                "privateSizes": [
+                    "3280x2464",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "yuvSizesMaxRes": [],
+                "jpegSizesMaxRes": [],
+                "aeFpsRanges": [
+                    "10-10",
+                    "10-15",
+                    "15-15",
+                    "24-24",
+                    "10-30",
+                    "25-30",
+                    "30-30",
+                    "60-60"
+                ],
+                "resultKeysOfInterest": {
+                    "android.logicalMultiCamera.activePhysicalId": false,
+                    "android.control.zoomRatio": true,
+                    "android.lens.focalLength": true,
+                    "android.lens.focusDistance": true,
+                    "android.lens.intrinsicCalibration": true,
+                    "android.lens.distortion": true,
+                    "android.scaler.cropRegion": true,
+                    "android.sensor.timestamp": true,
+                    "android.sensor.rollingShutterSkew": false,
+                    "android.sensor.exposureTime": true,
+                    "android.statistics.oisDataMode": false
+                },
+                "requestKeysOfInterest": {
+                    "android.control.zoomRatio": true,
+                    "android.scaler.cropRegion": true,
+                    "android.lens.opticalStabilizationMode": true,
+                    "android.control.videoStabilizationMode": true,
+                    "android.sensor.pixelMode": false
+                },
+                "rawCharacteristics": {}
+            },
+            {
+                "id": "2",
+                "listedInCameraIdList": false,
+                "physicalOf": [
+                    "0"
+                ],
+                "lensFacing": "BACK",
+                "hardwareLevel": "LEVEL_3",
+                "capabilities": [
+                    "BACKWARD_COMPATIBLE",
+                    "CONSTRAINED_HIGH_SPEED_VIDEO",
+                    "RAW",
+                    "YUV_REPROCESSING",
+                    "PRIVATE_REPROCESSING",
+                    "READ_SENSOR_SETTINGS",
+                    "MANUAL_SENSOR",
+                    "BURST_CAPTURE",
+                    "MANUAL_POST_PROCESSING",
+                    "STREAM_USE_CASE",
+                    "DYNAMIC_RANGE_TEN_BIT",
+                    "COLOR_SPACE_PROFILES"
+                ],
+                "physicalCameraIds": [],
+                "logicalSensorSyncType": null,
+                "zoomRatioRange": [
+                    1.0,
+                    10.0
+                ],
+                "maxDigitalZoom": 10.0,
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "aperturesF": [
+                    1.6
+                ],
+                "sensorPhysicalSizeMm": [
+                    8.257536,
+                    6.193152
+                ],
+                "pixelArraySize": [
+                    4096,
+                    3072
+                ],
+                "activeArraySize": [
+                    0,
+                    0,
+                    4096,
+                    3072
+                ],
+                "pixelArraySizeMaxRes": null,
+                "activeArraySizeMaxRes": null,
+                "intrinsicCalibration": [
+                    2908.0981,
+                    2909.7007,
+                    2069.7236,
+                    1502.6062,
+                    0.0
+                ],
+                "distortion": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "poseTranslation": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "poseRotation": [
+                    -0.707107,
+                    0.707107,
+                    0.0,
+                    0.0
+                ],
+                "poseReference": "PRIMARY_CAMERA",
+                "minFocusDistanceDiopters": 10.0,
+                "hyperfocalDistanceDiopters": 0.09425378,
+                "focusDistanceCalibration": "APPROXIMATE",
+                "opticalStabilizationModes": [
+                    "OFF",
+                    "ON"
+                ],
+                "videoStabilizationModes": [
+                    "OFF",
+                    "ON",
+                    "PREVIEW_STABILIZATION"
+                ],
+                "timestampSource": "REALTIME",
+                "sensorOrientation": 90,
+                "yuvSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "jpegSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "privateSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "yuvSizesMaxRes": [],
+                "jpegSizesMaxRes": [],
+                "aeFpsRanges": [
+                    "15-15",
+                    "24-24",
+                    "14-25",
+                    "25-25",
+                    "14-29",
+                    "25-29",
+                    "29-29",
+                    "14-30",
+                    "25-30",
+                    "30-30",
+                    "14-60",
+                    "15-60",
+                    "60-60"
+                ],
+                "resultKeysOfInterest": {
+                    "android.logicalMultiCamera.activePhysicalId": false,
+                    "android.control.zoomRatio": true,
+                    "android.lens.focalLength": true,
+                    "android.lens.focusDistance": true,
+                    "android.lens.intrinsicCalibration": true,
+                    "android.lens.distortion": true,
+                    "android.scaler.cropRegion": true,
+                    "android.sensor.timestamp": true,
+                    "android.sensor.rollingShutterSkew": false,
+                    "android.sensor.exposureTime": true,
+                    "android.statistics.oisDataMode": false
+                },
+                "requestKeysOfInterest": {
+                    "android.control.zoomRatio": true,
+                    "android.scaler.cropRegion": true,
+                    "android.lens.opticalStabilizationMode": true,
+                    "android.control.videoStabilizationMode": true,
+                    "android.sensor.pixelMode": false
+                },
+                "rawCharacteristics": {}
+            },
+            {
+                "id": "3",
+                "listedInCameraIdList": false,
+                "physicalOf": [
+                    "0"
+                ],
+                "lensFacing": "BACK",
+                "hardwareLevel": "LEVEL_3",
+                "capabilities": [
+                    "BACKWARD_COMPATIBLE",
+                    "CONSTRAINED_HIGH_SPEED_VIDEO",
+                    "RAW",
+                    "YUV_REPROCESSING",
+                    "PRIVATE_REPROCESSING",
+                    "READ_SENSOR_SETTINGS",
+                    "MANUAL_SENSOR",
+                    "BURST_CAPTURE",
+                    "MANUAL_POST_PROCESSING",
+                    "STREAM_USE_CASE",
+                    "DYNAMIC_RANGE_TEN_BIT",
+                    "COLOR_SPACE_PROFILES"
+                ],
+                "physicalCameraIds": [],
+                "logicalSensorSyncType": null,
+                "zoomRatioRange": [
+                    1.0,
+                    10.0
+                ],
+                "maxDigitalZoom": 10.0,
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "aperturesF": [
+                    2.2
+                ],
+                "sensorPhysicalSizeMm": [
+                    4.1984,
+                    3.15392
+                ],
+                "pixelArraySize": [
+                    3280,
+                    2464
+                ],
+                "activeArraySize": [
+                    0,
+                    0,
+                    3280,
+                    2464
+                ],
+                "pixelArraySizeMaxRes": null,
+                "activeArraySizeMaxRes": null,
+                "intrinsicCalibration": [
+                    1425.0677,
+                    1425.291,
+                    1634.437,
+                    1214.1238,
+                    0.0
+                ],
+                "distortion": [
+                    -0.006859,
+                    0.01345,
+                    -0.007017,
+                    0.0,
+                    0.0
+                ],
+                "poseTranslation": [
+                    -0.017255105,
+                    0.009092157,
+                    0.00027217352
+                ],
+                "poseRotation": [
+                    -0.7048838,
+                    0.7092871,
+                    -0.0062680016,
+                    -0.0033582977
+                ],
+                "poseReference": "PRIMARY_CAMERA",
+                "minFocusDistanceDiopters": 0.0,
+                "hyperfocalDistanceDiopters": 0.81396693,
+                "focusDistanceCalibration": "APPROXIMATE",
+                "opticalStabilizationModes": [
+                    "OFF"
+                ],
+                "videoStabilizationModes": [
+                    "OFF",
+                    "ON",
+                    "PREVIEW_STABILIZATION"
+                ],
+                "timestampSource": "REALTIME",
+                "sensorOrientation": 90,
+                "yuvSizes": [
+                    "3280x2464",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "jpegSizes": [
+                    "3280x2464",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "privateSizes": [
+                    "3280x2464",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "yuvSizesMaxRes": [],
+                "jpegSizesMaxRes": [],
+                "aeFpsRanges": [
+                    "10-10",
+                    "14-15",
+                    "15-15",
+                    "24-24",
+                    "14-30",
+                    "25-30",
+                    "30-30",
+                    "60-60"
+                ],
+                "resultKeysOfInterest": {
+                    "android.logicalMultiCamera.activePhysicalId": false,
+                    "android.control.zoomRatio": true,
+                    "android.lens.focalLength": true,
+                    "android.lens.focusDistance": true,
+                    "android.lens.intrinsicCalibration": true,
+                    "android.lens.distortion": true,
+                    "android.scaler.cropRegion": true,
+                    "android.sensor.timestamp": true,
+                    "android.sensor.rollingShutterSkew": false,
+                    "android.sensor.exposureTime": true,
+                    "android.statistics.oisDataMode": false
+                },
+                "requestKeysOfInterest": {
+                    "android.control.zoomRatio": true,
+                    "android.scaler.cropRegion": true,
+                    "android.lens.opticalStabilizationMode": true,
+                    "android.control.videoStabilizationMode": true,
+                    "android.sensor.pixelMode": false
+                },
+                "rawCharacteristics": {}
+            },
+            {
+                "id": "4",
+                "listedInCameraIdList": false,
+                "physicalOf": [
+                    "0"
+                ],
+                "lensFacing": "BACK",
+                "hardwareLevel": "LEVEL_3",
+                "capabilities": [
+                    "BACKWARD_COMPATIBLE",
+                    "CONSTRAINED_HIGH_SPEED_VIDEO",
+                    "RAW",
+                    "YUV_REPROCESSING",
+                    "PRIVATE_REPROCESSING",
+                    "READ_SENSOR_SETTINGS",
+                    "MANUAL_SENSOR",
+                    "BURST_CAPTURE",
+                    "MANUAL_POST_PROCESSING",
+                    "STREAM_USE_CASE",
+                    "DYNAMIC_RANGE_TEN_BIT",
+                    "COLOR_SPACE_PROFILES"
+                ],
+                "physicalCameraIds": [],
+                "logicalSensorSyncType": null,
+                "zoomRatioRange": [
+                    1.0,
+                    10.0
+                ],
+                "maxDigitalZoom": 10.0,
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "aperturesF": [
+                    2.0
+                ],
+                "sensorPhysicalSizeMm": [
+                    5.24288,
+                    3.93216
+                ],
+                "pixelArraySize": [
+                    4096,
+                    3072
+                ],
+                "activeArraySize": [
+                    0,
+                    0,
+                    4096,
+                    3072
+                ],
+                "pixelArraySizeMaxRes": null,
+                "activeArraySizeMaxRes": null,
+                "intrinsicCalibration": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "distortion": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "poseTranslation": [
+                    0.0018,
+                    0.001,
+                    0.0
+                ],
+                "poseRotation": [
+                    0.0,
+                    1.0,
+                    0.0,
+                    -4.371139e-08
+                ],
+                "poseReference": "PRIMARY_CAMERA",
+                "minFocusDistanceDiopters": 10.0,
+                "hyperfocalDistanceDiopters": 0.03160494,
+                "focusDistanceCalibration": "APPROXIMATE",
+                "opticalStabilizationModes": [
+                    "OFF",
+                    "ON"
+                ],
+                "videoStabilizationModes": [
+                    "OFF",
+                    "ON",
+                    "PREVIEW_STABILIZATION"
+                ],
+                "timestampSource": "REALTIME",
+                "sensorOrientation": 90,
+                "yuvSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "jpegSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "privateSizes": [
+                    "4096x3072",
+                    "4096x2304",
+                    "3072x3072",
+                    "4096x2160",
+                    "3840x2160",
+                    "4096x1844",
+                    "2880x2160",
+                    "2464x2464",
+                    "3280x1844",
+                    "3280x1476",
+                    "2592x1458",
+                    "2560x1440",
+                    "2592x1168",
+                    "1920x1440",
+                    "2400x1080",
+                    "1920x1080",
+                    "1600x1200",
+                    "1620x1080",
+                    "1440x1080",
+                    "1280x960",
+                    "1600x720",
+                    "1280x720",
+                    "960x720",
+                    "800x600",
+                    "720x480",
+                    "640x480",
+                    "352x288",
+                    "320x240",
+                    "176x144"
+                ],
+                "yuvSizesMaxRes": [],
+                "jpegSizesMaxRes": [],
+                "aeFpsRanges": [
+                    "14-15",
+                    "15-15",
+                    "24-24",
+                    "14-30",
+                    "25-30",
+                    "30-30",
+                    "60-60"
+                ],
+                "resultKeysOfInterest": {
+                    "android.logicalMultiCamera.activePhysicalId": false,
+                    "android.control.zoomRatio": true,
+                    "android.lens.focalLength": true,
+                    "android.lens.focusDistance": true,
+                    "android.lens.intrinsicCalibration": true,
+                    "android.lens.distortion": true,
+                    "android.scaler.cropRegion": true,
+                    "android.sensor.timestamp": true,
+                    "android.sensor.rollingShutterSkew": false,
+                    "android.sensor.exposureTime": true,
+                    "android.statistics.oisDataMode": false
+                },
+                "requestKeysOfInterest": {
+                    "android.control.zoomRatio": true,
+                    "android.scaler.cropRegion": true,
+                    "android.lens.opticalStabilizationMode": true,
+                    "android.control.videoStabilizationMode": true,
+                    "android.sensor.pixelMode": false
+                },
+                "rawCharacteristics": {}
+            }
+        ]
+    },
+    "cameraX": {
+        "cameras": [
+            {
+                "cameraId": "0",
+                "lensFacing": "BACK",
+                "intrinsicZoomRatio": 1.0,
+                "physicalCameraIds": [
+                    "2",
+                    "3",
+                    "4"
+                ]
+            },
+            {
+                "cameraId": "1",
+                "lensFacing": "FRONT",
+                "intrinsicZoomRatio": 1.0,
+                "physicalCameraIds": []
+            }
+        ],
+        "backZoomMin": 0.6,
+        "backZoomMax": 10.0,
+        "backCameraIdUsedByCameraX": "0",
+        "error": null
+    },
+    "zoomSweep": {
+        "cameraId": "0",
+        "previewSize": "1440x1080",
+        "analysisSize": "640x480",
+        "holdMs": 700,
+        "steps": [
+            {
+                "index": 0,
+                "requestedRatio": 0.6,
+                "direction": "UP",
+                "framesReceived": 14,
+                "firstFrameMs": 280.4,
+                "zoomAppliedMs": 280.4,
+                "physicalIdCounts": {
+                    "3": 14
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 1,
+                "requestedRatio": 0.7,
+                "direction": "UP",
+                "framesReceived": 20,
+                "firstFrameMs": 22.7,
+                "zoomAppliedMs": 237.2,
+                "physicalIdCounts": {
+                    "3": 20
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 2,
+                "requestedRatio": 0.8,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 8.4,
+                "zoomAppliedMs": 283.9,
+                "physicalIdCounts": {
+                    "3": 21
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 3,
+                "requestedRatio": 0.9,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 34.3,
+                "zoomAppliedMs": 252.1,
+                "physicalIdCounts": {
+                    "3": 21
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 4,
+                "requestedRatio": 0.95,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 7.3,
+                "zoomAppliedMs": 243.4,
+                "physicalIdCounts": {
+                    "3": 21
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 5,
+                "requestedRatio": 1.0,
+                "direction": "UP",
+                "framesReceived": 22,
+                "firstFrameMs": 25.6,
+                "zoomAppliedMs": 214.6,
+                "physicalIdCounts": {
+                    "2": 13,
+                    "3": 9
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    1.86,
+                    5.85
+                ],
+                "switchedFrom": "3",
+                "switchLatencyMs": 315.5
+            },
+            {
+                "index": 6,
+                "requestedRatio": 1.25,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 27.4,
+                "zoomAppliedMs": 236.0,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 7,
+                "requestedRatio": 1.5,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 27.5,
+                "zoomAppliedMs": 237.9,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 8,
+                "requestedRatio": 1.75,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 22.3,
+                "zoomAppliedMs": 241.8,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 9,
+                "requestedRatio": 2.0,
+                "direction": "UP",
+                "framesReceived": 20,
+                "firstFrameMs": 22.0,
+                "zoomAppliedMs": 250.3,
+                "physicalIdCounts": {
+                    "2": 20
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 10,
+                "requestedRatio": 2.1,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 14.6,
+                "zoomAppliedMs": 233.5,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 11,
+                "requestedRatio": 2.2,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 6.4,
+                "zoomAppliedMs": 224.1,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 12,
+                "requestedRatio": 2.3,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 5.1,
+                "zoomAppliedMs": 254.1,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 13,
+                "requestedRatio": 2.4,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 2.5,
+                "zoomAppliedMs": 252.5,
+                "physicalIdCounts": {
+                    "2": 10,
+                    "4": 11
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    5.85,
+                    9.0
+                ],
+                "switchedFrom": "2",
+                "switchLatencyMs": 379.4
+            },
+            {
+                "index": 14,
+                "requestedRatio": 2.5,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 24.2,
+                "zoomAppliedMs": 249.1,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 15,
+                "requestedRatio": 2.6,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 16.6,
+                "zoomAppliedMs": 231.6,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 16,
+                "requestedRatio": 2.7,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 14.3,
+                "zoomAppliedMs": 267.0,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 17,
+                "requestedRatio": 2.8,
+                "direction": "UP",
+                "framesReceived": 22,
+                "firstFrameMs": 1.8,
+                "zoomAppliedMs": 253.9,
+                "physicalIdCounts": {
+                    "4": 22
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 18,
+                "requestedRatio": 2.9,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 28.0,
+                "zoomAppliedMs": 243.0,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 19,
+                "requestedRatio": 3.0,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 26.2,
+                "zoomAppliedMs": 239.5,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 20,
+                "requestedRatio": 3.5,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 21.5,
+                "zoomAppliedMs": 236.5,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 21,
+                "requestedRatio": 4.0,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 15.0,
+                "zoomAppliedMs": 247.1,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 22,
+                "requestedRatio": 5.0,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 14.9,
+                "zoomAppliedMs": 230.2,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 23,
+                "requestedRatio": 6.0,
+                "direction": "UP",
+                "framesReceived": 22,
+                "firstFrameMs": 9.6,
+                "zoomAppliedMs": 228.8,
+                "physicalIdCounts": {
+                    "4": 22
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 24,
+                "requestedRatio": 8.0,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 33.7,
+                "zoomAppliedMs": 258.8,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 25,
+                "requestedRatio": 10.0,
+                "direction": "UP",
+                "framesReceived": 21,
+                "firstFrameMs": 26.3,
+                "zoomAppliedMs": 249.0,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 26,
+                "requestedRatio": 8.0,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 25.2,
+                "zoomAppliedMs": 243.4,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 27,
+                "requestedRatio": 6.0,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 21.4,
+                "zoomAppliedMs": 240.5,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 28,
+                "requestedRatio": 5.0,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 18.8,
+                "zoomAppliedMs": 253.9,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 29,
+                "requestedRatio": 4.0,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 17.0,
+                "zoomAppliedMs": 223.5,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 30,
+                "requestedRatio": 3.5,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 7.5,
+                "zoomAppliedMs": 258.3,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 31,
+                "requestedRatio": 3.0,
+                "direction": "DOWN",
+                "framesReceived": 22,
+                "firstFrameMs": 5.4,
+                "zoomAppliedMs": 255.6,
+                "physicalIdCounts": {
+                    "4": 22
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 32,
+                "requestedRatio": 2.9,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 23.6,
+                "zoomAppliedMs": 248.7,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 33,
+                "requestedRatio": 2.8,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 18.1,
+                "zoomAppliedMs": 243.1,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 34,
+                "requestedRatio": 2.7,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 21.4,
+                "zoomAppliedMs": 234.1,
+                "physicalIdCounts": {
+                    "4": 21
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 35,
+                "requestedRatio": 2.6,
+                "direction": "DOWN",
+                "framesReceived": 22,
+                "firstFrameMs": 22.7,
+                "zoomAppliedMs": 227.1,
+                "physicalIdCounts": {
+                    "4": 22
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 36,
+                "requestedRatio": 2.5,
+                "direction": "DOWN",
+                "framesReceived": 20,
+                "firstFrameMs": 32.7,
+                "zoomAppliedMs": 248.9,
+                "physicalIdCounts": {
+                    "4": 20
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 37,
+                "requestedRatio": 2.4,
+                "direction": "DOWN",
+                "framesReceived": 22,
+                "firstFrameMs": 1.7,
+                "zoomAppliedMs": 246.0,
+                "physicalIdCounts": {
+                    "4": 22
+                },
+                "settledPhysicalId": "4",
+                "focalLengthsMm": [
+                    9.0
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 38,
+                "requestedRatio": 2.3,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 29.0,
+                "zoomAppliedMs": 248.6,
+                "physicalIdCounts": {
+                    "2": 12,
+                    "4": 9
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85,
+                    9.0
+                ],
+                "switchedFrom": "4",
+                "switchLatencyMs": 343.6
+            },
+            {
+                "index": 39,
+                "requestedRatio": 2.2,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 31.1,
+                "zoomAppliedMs": 246.7,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 40,
+                "requestedRatio": 2.1,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 30.7,
+                "zoomAppliedMs": 245.6,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 41,
+                "requestedRatio": 2.0,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 27.5,
+                "zoomAppliedMs": 237.1,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 42,
+                "requestedRatio": 1.75,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 18.9,
+                "zoomAppliedMs": 230.7,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 43,
+                "requestedRatio": 1.5,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 19.2,
+                "zoomAppliedMs": 229.4,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 44,
+                "requestedRatio": 1.25,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 8.2,
+                "zoomAppliedMs": 226.9,
+                "physicalIdCounts": {
+                    "2": 21
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 45,
+                "requestedRatio": 1.0,
+                "direction": "DOWN",
+                "framesReceived": 22,
+                "firstFrameMs": 9.5,
+                "zoomAppliedMs": 255.2,
+                "physicalIdCounts": {
+                    "2": 22
+                },
+                "settledPhysicalId": "2",
+                "focalLengthsMm": [
+                    5.85
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 46,
+                "requestedRatio": 0.95,
+                "direction": "DOWN",
+                "framesReceived": 20,
+                "firstFrameMs": 24.7,
+                "zoomAppliedMs": 244.0,
+                "physicalIdCounts": {
+                    "2": 9,
+                    "3": 11
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86,
+                    5.85
+                ],
+                "switchedFrom": "2",
+                "switchLatencyMs": 342.0
+            },
+            {
+                "index": 47,
+                "requestedRatio": 0.9,
+                "direction": "DOWN",
+                "framesReceived": 22,
+                "firstFrameMs": 10.0,
+                "zoomAppliedMs": 264.0,
+                "physicalIdCounts": {
+                    "3": 22
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 48,
+                "requestedRatio": 0.8,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 33.3,
+                "zoomAppliedMs": 254.9,
+                "physicalIdCounts": {
+                    "3": 21
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 49,
+                "requestedRatio": 0.7,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 33.6,
+                "zoomAppliedMs": 259.9,
+                "physicalIdCounts": {
+                    "3": 21
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            },
+            {
+                "index": 50,
+                "requestedRatio": 0.6,
+                "direction": "DOWN",
+                "framesReceived": 21,
+                "firstFrameMs": 24.6,
+                "zoomAppliedMs": 257.8,
+                "physicalIdCounts": {
+                    "3": 21
+                },
+                "settledPhysicalId": "3",
+                "focalLengthsMm": [
+                    1.86
+                ],
+                "switchedFrom": null,
+                "switchLatencyMs": null
+            }
+        ],
+        "frames": [],
+        "error": null
+    },
+    "physicalStreams": {
+        "logicalCameraId": "0",
+        "trials": [
+            {
+                "physicalIds": [
+                    "2"
+                ],
+                "sizes": [
+                    "640x480"
+                ],
+                "configured": true,
+                "framesPerStream": {
+                    "2": 36
+                },
+                "durationMs": 1618,
+                "error": null
+            },
+            {
+                "physicalIds": [
+                    "3"
+                ],
+                "sizes": [
+                    "640x480"
+                ],
+                "configured": true,
+                "framesPerStream": {
+                    "3": 37
+                },
+                "durationMs": 1579,
+                "error": null
+            },
+            {
+                "physicalIds": [
+                    "4"
+                ],
+                "sizes": [
+                    "640x480"
+                ],
+                "configured": true,
+                "framesPerStream": {
+                    "4": 34
+                },
+                "durationMs": 1582,
+                "error": null
+            },
+            {
+                "physicalIds": [
+                    "2",
+                    "3"
+                ],
+                "sizes": [
+                    "640x480",
+                    "640x480"
+                ],
+                "configured": true,
+                "framesPerStream": {
+                    "2": 36,
+                    "3": 36
+                },
+                "durationMs": 1600,
+                "error": null
+            },
+            {
+                "physicalIds": [
+                    "2",
+                    "4"
+                ],
+                "sizes": [
+                    "640x480",
+                    "640x480"
+                ],
+                "configured": true,
+                "framesPerStream": {
+                    "2": 33,
+                    "4": 33
+                },
+                "durationMs": 1607,
+                "error": null
+            },
+            {
+                "physicalIds": [
+                    "3",
+                    "4"
+                ],
+                "sizes": [
+                    "640x480",
+                    "640x480"
+                ],
+                "configured": true,
+                "framesPerStream": {
+                    "3": 32,
+                    "4": 32
+                },
+                "durationMs": 1600,
+                "error": null
+            }
+        ]
+    },
+    "gyro": {
+        "present": true,
+        "name": "lsm6dsv Gyroscope Non-wakeup",
+        "vendor": "STMicro",
+        "minDelayUs": 2084,
+        "maxRangeRadS": 34.906036,
+        "resolutionRadS": 0.0012217296,
+        "fifoMaxEventCount": 10000,
+        "samples": 931,
+        "measuredRateHz": 468.737707211873,
+        "medianArrivalMinusTimestampMs": 2.962648
+    },
+    "openCv": {
+        "loaded": true,
+        "version": "4.13.0",
+        "lkHomographyMedianMs": 3.5888805,
+        "homographyTranslationPx": [
+            5.02477534483993,
+            3.022639543884369
+        ],
+        "homographyExpectedPx": [
+            5.0,
+            3.0
+        ],
+        "disUltrafast320MedianMs": 0.27171900000000004,
+        "disMedianFlowPx": [
+            2.545673966407776,
+            1.4469472169876099
+        ],
+        "disExpectedFlowPx": [
+            2.5,
+            1.5
+        ],
+        "pass": true,
+        "error": null
+    },
+    "liteRt": {
+        "availableAccelerators": [
+            "GPU",
+            "CPU"
+        ],
+        "runs": [
+            {
+                "model": "yolo26n.tflite",
+                "accelerator": "GPU",
+                "ok": true,
+                "error": null,
+                "initMs": 1936.784062,
+                "fullyAccelerated": true,
+                "iterations": 50,
+                "firstRunMs": 27.844583,
+                "medianRunMs": 0.486849,
+                "p90RunMs": 0.528281,
+                "medianWriteMs": 1.1986975,
+                "medianReadMs": 17.907291999999998,
+                "medianNativeMs": 0.3971615,
+                "topDetections": [
+                    {
+                        "label": "person",
+                        "score": 0.9140625,
+                        "box": [
+                            173.125,
+                            155.125,
+                            479.0,
+                            637.0
+                        ]
+                    },
+                    {
+                        "label": "umbrella",
+                        "score": 0.8540039,
+                        "box": [
+                            -0.75,
+                            54.1875,
+                            453.0,
+                            471.5
+                        ]
+                    }
+                ],
+                "matchesExpected": true
+            },
+            {
+                "model": "yolo26n.tflite",
+                "accelerator": "CPU",
+                "ok": true,
+                "error": null,
+                "initMs": 17.57375,
+                "fullyAccelerated": false,
+                "iterations": 50,
+                "firstRunMs": 93.71203200000001,
+                "medianRunMs": 73.6577085,
+                "p90RunMs": 73.917344,
+                "medianWriteMs": 0.255495,
+                "medianReadMs": 0.0246095,
+                "medianNativeMs": 73.6279165,
+                "topDetections": [
+                    {
+                        "label": "person",
+                        "score": 0.91372657,
+                        "box": [
+                            172.91736,
+                            155.02498,
+                            479.83276,
+                            638.4929
+                        ]
+                    },
+                    {
+                        "label": "umbrella",
+                        "score": 0.8543173,
+                        "box": [
+                            -0.7682953,
+                            54.1295,
+                            452.77582,
+                            472.38873
+                        ]
+                    }
+                ],
+                "matchesExpected": true
+            },
+            {
+                "model": "yolo26n_w8a32.tflite",
+                "accelerator": "GPU",
+                "ok": true,
+                "error": null,
+                "initMs": 283.477188,
+                "fullyAccelerated": true,
+                "iterations": 50,
+                "firstRunMs": 29.816094,
+                "medianRunMs": 0.48359399999999997,
+                "p90RunMs": 0.577604,
+                "medianWriteMs": 1.227318,
+                "medianReadMs": 17.8514585,
+                "medianNativeMs": 0.3928385,
+                "topDetections": [
+                    {
+                        "label": "person",
+                        "score": 0.9213867,
+                        "box": [
+                            173.625,
+                            153.25,
+                            480.0,
+                            638.5
+                        ]
+                    },
+                    {
+                        "label": "umbrella",
+                        "score": 0.8457031,
+                        "box": [
+                            -3.0,
+                            55.5,
+                            450.0,
+                            473.75
+                        ]
+                    }
+                ],
+                "matchesExpected": true
+            },
+            {
+                "model": "yolo26n_w8a32.tflite",
+                "accelerator": "CPU",
+                "ok": true,
+                "error": null,
+                "initMs": 7.182187,
+                "fullyAccelerated": false,
+                "iterations": 50,
+                "firstRunMs": 54.626615,
+                "medianRunMs": 35.576354,
+                "p90RunMs": 36.496875,
+                "medianWriteMs": 0.265625,
+                "medianReadMs": 0.0230735,
+                "medianNativeMs": 35.553619499999996,
+                "topDetections": [
+                    {
+                        "label": "person",
+                        "score": 0.9168583,
+                        "box": [
+                            173.58556,
+                            155.04204,
+                            479.3286,
+                            639.5294
+                        ]
+                    },
+                    {
+                        "label": "umbrella",
+                        "score": 0.8453296,
+                        "box": [
+                            -3.488617,
+                            55.040558,
+                            449.08606,
+                            473.042
+                        ]
+                    }
+                ],
+                "matchesExpected": true
+            },
+            {
+                "model": "yoloe26n_seg_custom.tflite",
+                "accelerator": "GPU",
+                "ok": true,
+                "error": null,
+                "initMs": 556.052499,
+                "fullyAccelerated": true,
+                "iterations": 50,
+                "firstRunMs": 27.78474,
+                "medianRunMs": 0.49807250000000003,
+                "p90RunMs": 0.572292,
+                "medianWriteMs": 1.1745055,
+                "medianReadMs": 20.045026,
+                "medianNativeMs": 0.3960155,
+                "topDetections": [],
+                "matchesExpected": null
+            },
+            {
+                "model": "yoloe26n_seg_custom.tflite",
+                "accelerator": "CPU",
+                "ok": true,
+                "error": null,
+                "initMs": 16.611406,
+                "fullyAccelerated": false,
+                "iterations": 50,
+                "firstRunMs": 138.686667,
+                "medianRunMs": 117.9055465,
+                "p90RunMs": 118.888073,
+                "medianWriteMs": 0.25471350000000004,
+                "medianReadMs": 0.936823,
+                "medianNativeMs": 117.8732035,
+                "topDetections": [],
+                "matchesExpected": null
+            }
+        ],
+        "error": null
+    },
+    "errors": [
+        "COMPACT COPY: frames and rawCharacteristics omitted; the exported file has them"
+    ]
+}

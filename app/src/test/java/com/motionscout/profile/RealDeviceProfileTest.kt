@@ -56,6 +56,6 @@ class RealDeviceProfileTest {
     @Test fun liteRtEndToEnd() {
         val gpu = report.liteRt!!.runs.first { it.model == "yolo26n.tflite" && it.accelerator == "GPU" }
         assertEquals(19.59, LiteRtTiming.endToEndMs(gpu)!!, 0.01)
-        assertTrue(report.liteRt!!.runs.filter { it.model.startsWith("yolo26n") }.all { it.matchesExpected == true })
+        assertTrue(report.liteRt.runs.filter { it.model.startsWith("yolo26n") }.all { it.matchesExpected == true })
     }
 }
