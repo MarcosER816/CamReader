@@ -18,7 +18,7 @@ android {
         minSdk = 34
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.1-phase1"
+        versionName = "0.1.2-phase1"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }

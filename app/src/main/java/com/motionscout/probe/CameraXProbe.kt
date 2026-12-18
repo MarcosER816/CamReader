@@ -18,6 +18,8 @@ import kotlin.coroutines.resumeWithException
  * (CameraX maps that to CONTROL_ZOOM_RATIO on API 30+).
  */
 class CameraXProbe(private val context: Context, private val owner: LifecycleOwner) {
+    // LENS_FACING_EXTERNAL is marked experimental in CameraX 1.7; the probe only reads it to label cameras.
+    @androidx.annotation.OptIn(markerClass = [androidx.camera.core.ExperimentalLensFacing::class])
     suspend fun run(): CameraXReport {
         val provider = try { awaitProvider() } catch (e: Exception) {
             return CameraXReport(emptyList(), null, null, null, "ProcessCameraProvider: ${e.message}")

@@ -215,7 +215,7 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - The 1 s window FPS is sampled once per second into the "Export stats" JSON.
 - **Status:** FINAL.
 
-## D-027 Deprecated Camera2Interop.Extender kept
+## D-027 Deprecated Camera2Interop.Extender kept — SUPERSEDED by D-031
 - **Finding:** CameraX 1.7.0 deprecates `Camera2Interop.Extender` in favour of `camera2Interop {}` /
   SessionConfig interop. The per-UseCase replacement (`UseCaseCamera2Interop`) only has output-configuration settings
   (physical id, stream use case and similar) and no capture-request options or session capture callback. Checked
@@ -262,3 +262,26 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   (3) The HUD shows a warning when the active lens is not the survey lens, plus a re-apply counter.
   (4) The stats export reports `zoomReapplies` and `offTargetZoomResults`. Covered by `ZoomGuardTest` (4); still to be verified on the device.
 - **Status:** FINAL pending device re-check.
+
+## D-031 Deprecation sweep (2026-12-18, at Mark's request)
+- **How:** checked Kotlin compiler warnings (none), Gradle `--warning-mode all` (none), Android lint, the CI run annotations
+  (none), and the Python scripts with `-W error::DeprecationWarning -W error::PendingDeprecationWarning -W error::FutureWarning`
+  (none in `validate_models.py` or `public_clips.py`; `export_models.py` not run, as it needs torch and the model weights).
+- **Changed:**
+  - `Camera2Interop.Extender` (deprecated in CameraX 1.7.0) → `SessionConfig.Builder(preview, analysis)` with
+    `.setFrameRateRange(30, 30)` and `.camera2Interop { setCaptureRequestOption(EIS off); setRepeatingCaptureCallback(...) }`,
+    bound with `bindToLifecycle(owner, selector, sessionConfig)`. Capture results now arrive on their own thread.
+    APIs checked with `javap` on the 1.7.0 AARs; it builds with no deprecation suppressed.
+    **Not yet verified on the device:** 30 fps, EIS off and the capture callback must still show up in the HUD.
+  - `android:allowBackup` (deprecated since Android 12) → `android:dataExtractionRules` excluding every domain from cloud
+    backup and device transfer.
+  - `GyroProbe` locked on a list of `Long`s, which lint flags as "value-based class, throws when targeting API 38+" → dedicated lock object.
+  - Lint errors: `@OptIn(ExperimentalLensFacing)` added where the probe reads LENS_FACING_EXTERNAL. LiteRT's tests-only
+    `disableAutoFallbackToCpu()` is suppressed with a reason: the probe must not silently time the CPU (D-006).
+    `Bitmap.createBitmap` → core-ktx `createBitmap`.
+  - GitHub Actions: checkout v6→v7, setup-java v5→v6, upload-artifact v6→v7; setup-python stays at v6. The tags were found in public
+    references and confirmed by the CI run that resolved them.
+- **Not changed (newer, but not deprecated; each already a deliberate choice):** Gradle 9.9.4 (D-012), OpenCV 5.1.0 (D-013),
+  targetSdk 37 (D-011), portrait lock (D-021; Android 16+ ignores it only on large screens, which the phone is not),
+  HIGH_SAMPLING_RATE_SENSORS (needed for 469 Hz gyro), arm64-only (D-017), no app icon (debug build).
+- **Status:** FINAL pending the CameraX device re-check.

@@ -14,9 +14,10 @@ class GyroProbe(private val sm: SensorManager, private val runMs: Long = 2000) {
         val s = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) ?: return GyroReport(present = false)
         val ts = ArrayList<Long>(2000)
         val lag = ArrayList<Double>(2000)
+        val lock = Any() // dedicated lock: never synchronize on a boxed/value-based object
         val l = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
-                synchronized(ts) {
+                synchronized(lock) {
                     ts += e.timestamp
                     lag += (SystemClock.elapsedRealtimeNanos() - e.timestamp) / 1e6
                 }
@@ -26,7 +27,7 @@ class GyroProbe(private val sm: SensorManager, private val runMs: Long = 2000) {
         sm.registerListener(l, s, SensorManager.SENSOR_DELAY_FASTEST)
         delay(runMs)
         sm.unregisterListener(l)
-        val (t, d) = synchronized(ts) { ts.toList() to lag.toList() }
+        val (t, d) = synchronized(lock) { ts.toList() to lag.toList() }
         val rate = if (t.size > 1) (t.size - 1) / ((t.last() - t.first()) / 1e9) else null
         return GyroReport(
             present = true, name = s.name, vendor = s.vendor, minDelayUs = s.minDelay,

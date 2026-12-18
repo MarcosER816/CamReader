@@ -55,6 +55,9 @@ class LiteRtProbe(
         return LiteRtReport(accels, runs)
     }
 
+    // disableAutoFallbackToCpu() is marked "tests only" in LiteRT 2.5.0. The probe is a measurement harness and must
+    // fail instead of silently timing the CPU when asked for the GPU (D-006), so it uses it on purpose.
+    @android.annotation.SuppressLint("RestrictedApi")
     private fun runOne(
         env: Environment, model: String, acc: Accelerator, input: FloatArray, lb: Letterbox,
         names: List<String>, expected: List<Detection>?,
@@ -113,7 +116,7 @@ class LiteRtProbe(
     private fun loadSample(name: String): Pair<FloatArray, Letterbox> {
         val src = context.assets.open("samples/$name").use { BitmapFactory.decodeStream(it) }
         val lb = Letterbox.of(src.width, src.height)
-        val dst = Bitmap.createBitmap(lb.size, lb.size, Bitmap.Config.ARGB_8888)
+        val dst = androidx.core.graphics.createBitmap(lb.size, lb.size)
         Canvas(dst).apply {
             drawColor(Color.rgb(Letterbox.PAD_VALUE, Letterbox.PAD_VALUE, Letterbox.PAD_VALUE))
             drawBitmap(src, null, Rect(lb.padX, lb.padY, lb.padX + lb.newW, lb.padY + lb.newH), Paint(Paint.FILTER_BITMAP_FLAG))

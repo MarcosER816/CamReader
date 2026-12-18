@@ -8,13 +8,14 @@ import android.hardware.camera2.TotalCaptureResult
 import android.os.SystemClock
 import android.util.Range
 import android.util.Size
-import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.SessionConfig
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
@@ -54,6 +55,8 @@ class SurveyCamera(
     val surveyZoom: Float get() = profile.zoomRatioMin
     val zoomGuard = ZoomGuard(profile.zoomRatioMin)
     private val mainExecutor = ContextCompat.getMainExecutor(context)
+    /** Capture results arrive here, off the main and analysis threads. */
+    private val callbackExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "capture-results") }
 
     private fun applySurveyZoom() { camera?.cameraControl?.setZoomRatio(surveyZoom) }
 
@@ -75,9 +78,6 @@ class SurveyCamera(
         }
     }
 
-    // Camera2Interop.Extender is deprecated in CameraX 1.7.0 in favour of SessionConfig-based interop;
-    // the per-UseCase replacement has no capture-request options, so keep the Extender for now (D-027).
-    @Suppress("DEPRECATION")
     fun bind(owner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
@@ -85,23 +85,27 @@ class SurveyCamera(
                 val p = future.get(); provider = p
                 // 4:3 = the full sensor field of view (16:9 would crop it). Analysis size from the probe's YUV list.
                 val ratio43 = AspectRatioStrategy(androidx.camera.core.AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_NONE)
-                val previewBuilder = Preview.Builder().setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio43).build())
-                val analysisBuilder = ImageAnalysis.Builder()
+                val preview = Preview.Builder().setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio43).build())
+                    .build().also { it.surfaceProvider = surfaceProvider }
+                val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(
                         ResolutionSelector.Builder().setAspectRatioStrategy(ratio43)
                             .setResolutionStrategy(ResolutionStrategy(ANALYSIS_SIZE, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build(),
                     )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
-                for (b in listOf(Camera2Interop.Extender(previewBuilder), Camera2Interop.Extender(analysisBuilder))) {
-                    b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(FPS, FPS))
-                    b.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
-                }
-                Camera2Interop.Extender(analysisBuilder).setSessionCaptureCallback(captureCallback)
-                val preview = previewBuilder.build().also { it.surfaceProvider = surfaceProvider }
-                val analysis = analysisBuilder.build().also { it.setAnalyzer(analysisExecutor, ::analyze) }
+                    .build().also { it.setAnalyzer(analysisExecutor, ::analyze) }
+                // Session-level configuration (CameraX 1.7 SessionConfig, replaces the deprecated Camera2Interop.Extender, D-027):
+                // fixed 30 fps, EIS off, and the repeating-request callback that feeds FrameMetaCache / ZoomGuard / HUD.
+                val session = SessionConfig.Builder(preview, analysis)
+                    .setFrameRateRange(Range(FPS, FPS))
+                    .camera2Interop {
+                        setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+                        setRepeatingCaptureCallback(callbackExecutor, captureCallback)
+                    }
+                    .build()
                 p.unbindAll()
-                val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, session)
                 camera = cam
                 cam.cameraControl.setZoomRatio(surveyZoom)
                 // CameraX resets zoom to 1.0 whenever the camera closes (app in background, Share sheet, screen off).
@@ -124,7 +128,7 @@ class SurveyCamera(
         camera = null
     }
 
-    fun shutdown() { unbind(); analysisExecutor.shutdown() }
+    fun shutdown() { unbind(); analysisExecutor.shutdown(); callbackExecutor.shutdown() }
 
     private fun analyze(img: ImageProxy) {
         val arrival = SystemClock.elapsedRealtimeNanos()
