@@ -120,6 +120,33 @@ DEVICE CHECKS (Mark)
 
 DON'T add detection yet.
 
+### PHASE 2 — Ego-motion-compensated optical flow & moving-object segmentation
+
+GOAL: From consecutive frames, output moving-object blobs (mask, bbox, mean residual flow), robust to handheld use.
+
+TASKS
+1. Ego-motion: features on a grid (FAST/GFTT), pyramidal LK tracking, homography with RANSAC (background model). Fuse gyro rotation as prior/fallback when inliers are few (sky/water).
+2. Dense residual flow: DIS flow on a downscaled frame (e.g. 320×240), minus homography-predicted flow → residual flow.
+3. Motion mask: adaptive threshold on residual magnitude (per-frame noise floor), temporal consistency over 2–3 frames, morphology, connected components → blobs with min-area filter.
+4. Per-blob features: bbox, centroid, mean residual flow vector, area, area change rate (first approaching/receding cue).
+5. Debug overlay: mask tint + flow arrows + blob boxes. Per-stage performance counters.
+
+PROOF (automated)
+- Synthetic frame tests (JVM + OpenCV): textured background moved by a known homography + a square moving differently →
+  - homography error < 1 px RMS on background corners;
+  - moving blob IoU ≥ 0.8 vs ground truth;
+  - ZERO blobs when only the camera moves;
+  - a square growing 5%/frame reports positive area-change rate.
+- Replay test on Mark's clip: runs end-to-end without crash; log blobs per frame.
+- Timing test on replay: per-stage ms (informational).
+
+DEVICE CHECKS (Mark)
+- Handheld slow pan over a static scene → few/no blobs. Person walking across → one stable blob. Analysis ≥20 FPS.
+
+IF IT FAILS, TRY: lower DIS resolution / ULTRAFAST preset; dense flow every other frame; hot loop in C++ via JNI; gyro-only compensation when RANSAC inlier ratio is low.
+
+Don't stop until done; then give me the device checklist.
+
 ## 4. Files you must maintain
 - docs/MASTER_PROMPT.md — this file (don't change requirements without Mark's OK).
 - docs/RESEARCH.md — every technology, version, source URL.

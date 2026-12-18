@@ -17,8 +17,8 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.2-phase1"
+        versionCode = 2
+        versionName = "0.2.0-phase2"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
@@ -45,6 +45,8 @@ android {
     testOptions { unitTests.isReturnDefaultValues = false }
 }
 
+val opencvTestNatives = configurations.create("opencvTestNatives")
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -63,4 +65,29 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
+
+    // Linux x86_64 OpenCV 4.13.0 natives so JVM unit tests can run the real vision code (the Android AAR has only
+    // Android .so files). Java classes come from the AAR; only the native libraries are taken from these jars.
+    opencvTestNatives(variantOf(libs.bytedeco.opencv.linux) { classifier("linux-x86_64") }) { isTransitive = false }
+    opencvTestNatives(variantOf(libs.bytedeco.openblas.linux) { classifier("linux-x86_64") }) { isTransitive = false }
+}
+
+// Extract the .so files into one directory. They carry build-machine RUNPATHs, so the test JVM gets LD_LIBRARY_PATH.
+val extractOpencvTestNatives = tasks.register<Sync>("extractOpencvTestNatives") {
+    from(opencvTestNatives.elements.map { files -> files.map { zipTree(it.asFile) } }) {
+        include("**/*.so", "**/*.so.*")
+        exclude("**/*highgui*") // GUI module needs GTK; not used
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("opencv-test-natives"))
+}
+
+tasks.withType<Test>().configureEach {
+    val dir = extractOpencvTestNatives.map { it.destinationDir }
+    dependsOn(extractOpencvTestNatives)
+    doFirst {
+        environment("LD_LIBRARY_PATH", dir.get().absolutePath)
+        systemProperty("opencv.java.lib", dir.get().resolve("libopencv_java.so").absolutePath)
+    }
 }

@@ -1,0 +1,60 @@
+package com.motionscout.ui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.motionscout.motion.MotionResult
+import com.motionscout.motion.OverlayGeometry
+import kotlin.math.hypot
+
+private val MaskTint = 0x66FF3030
+private val Confirmed = Color(0xFFFF3B30)
+private val Candidate = Color(0x99FFD60A)
+private val Arrow = Color(0xFF00E5FF)
+
+/** Phase 2 debug overlay: motion-mask tint, residual-flow arrows (×4), confirmed (red) and candidate (yellow) boxes. */
+@Composable
+fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
+    val maskImage: ImageBitmap? = remember(result) {
+        result?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
+            val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, 1f, 1f)
+            Bitmap.createBitmap(g.uprightMask(r.mask, MaskTint), g.uprightWidth, g.uprightHeight, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+    }
+    Canvas(modifier) {
+        val r = result ?: return@Canvas
+        val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, size.width, size.height)
+        maskImage?.let {
+            drawImage(it, srcOffset = IntOffset.Zero, srcSize = IntSize(it.width, it.height),
+                dstOffset = IntOffset(g.left.toInt(), g.top.toInt()),
+                dstSize = IntSize((g.uprightWidth * g.scale).toInt(), (g.uprightHeight * g.scale).toInt()))
+        }
+        val a = r.arrows
+        var i = 0
+        while (i + 3 < a.size) {
+            val (x, y) = g.toView(a[i], a[i + 1]); val (dx, dy) = g.vectorToView(a[i + 2] * 4f, a[i + 3] * 4f)
+            if (hypot(dx, dy) > 1f) drawLine(Arrow, Offset(x, y), Offset(x + dx, y + dy), strokeWidth = 3f)
+            i += 4
+        }
+        fun box(x: Int, y: Int, w: Int, h: Int, c: Color, width: Float) {
+            val b = g.boxToView(x, y, w, h)
+            drawRect(c, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), style = Stroke(width))
+        }
+        r.candidates.forEach { box(it.x, it.y, it.w, it.h, Candidate, 2f) }
+        r.blobs.forEach { b ->
+            box(b.x, b.y, b.w, b.h, Confirmed, 5f)
+            val (cx, cy) = g.toView(b.cx.toFloat(), b.cy.toFloat()); val (dx, dy) = g.vectorToView(b.flowDx.toFloat() * 8f, b.flowDy.toFloat() * 8f)
+            drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
+        }
+    }
+}

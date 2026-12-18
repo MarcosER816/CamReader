@@ -9,6 +9,10 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.motionscout.BuildConfig
 import com.motionscout.bundle.BundleManifest
+import com.motionscout.motion.MotionEngine
+import com.motionscout.motion.MotionSummary
+import com.motionscout.motion.MotionWorker
+import com.motionscout.pipeline.GyroAlignment
 import com.motionscout.pipeline.ClipPreset
 import com.motionscout.pipeline.ClipRecorder
 import com.motionscout.pipeline.FrameBus
@@ -37,10 +41,27 @@ class SurveySession(private val context: Context) {
 
     val expectedSurveyLens: String? = profile.lenses.firstOrNull { it.role == com.motionscout.profile.LensRole.ULTRAWIDE }?.id
 
-    init { bus.subscribe("clip-recorder", recorder::onFrame) }
+    /** Phase 2: ego-motion-compensated motion segmentation, on its own thread (null if OpenCV failed to load). */
+    val motion: MotionWorker? = if (org.opencv.android.OpenCVLoader.initLocal()) MotionWorker(
+        MotionEngine(
+            hFovFor = { f -> f.meta?.physicalCameraId?.let { id -> profile.lenses.firstOrNull { it.id == id }?.hFovDeg } },
+            gyro = { t0, t1 ->
+                // Integrate the live gyro over the frame interval (small margin so interpolation has samples on both sides).
+                val samples = gyro.buffer.range(t0 - GYRO_MARGIN_NS, t1 + GYRO_MARGIN_NS)
+                if (samples.size < 2) null else GyroAlignment(samples).integrate(t0, t1)
+            },
+        ),
+    ) else null
+    val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null
+
+    init {
+        bus.subscribe("clip-recorder", recorder::onFrame)
+        motion?.let { m -> bus.subscribe("motion", m::submit) }
+    }
 
     fun start() { gyro.start(); thermal.start() }
     fun stop() { recorder.stop(); gyro.stop(); thermal.stop() }
+    fun shutdown() { motion?.shutdown() }
 
     /** Records [seconds] of frames; [onDone] gets a line for the log. */
     fun record(seconds: Int, preset: ClipPreset, onDone: (String) -> Unit): Boolean {
@@ -73,7 +94,7 @@ class SurveySession(private val context: Context) {
         }
     }
 
-    /** Phase 1 diagnostics export (pipeline numbers for the device checks). */
+    /** Diagnostics export: Phase 1 pipeline numbers plus Phase 2 motion analysis (for the device checks). */
     fun exportReport(): String {
         val report = Phase1Report(
             createdAtUtc = Instant.now().toString(), appGitSha = BuildConfig.GIT_SHA,
@@ -87,9 +108,16 @@ class SurveySession(private val context: Context) {
             clips = synchronized(clips) { clips.toList() }, lastError = camera.lastError,
             zoomReapplies = camera.zoomGuard.reapplies, offTargetZoomResults = camera.zoomGuard.offTargetResults,
             busSubscribers = bus.subscriptions.map { "${it.name}: frames=${it.frames} errors=${it.errors}" },
+            motion = motion?.let { m ->
+                MotionReport(
+                    fpsNow = m.fps(), processed = m.processed, skipped = m.skipped, errors = m.errors, lastError = m.lastError,
+                    summary = m.summary(),
+                )
+            },
+            motionLoadError = motionLoadError,
         )
         val json = ProbeJson.encodeToString(Phase1Report.serializer(), report)
-        val name = "motionscout_phase1_${stamp()}.json"
+        val name = "motionscout_report_${stamp()}.json"
         val tmp = File(context.cacheDir, name).apply { writeText(json) }
         publish(tmp, name, "application/json", "")
         tmp.delete()
@@ -106,6 +134,8 @@ class SurveySession(private val context: Context) {
         context.contentResolver.openOutputStream(uri)!!.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 16) } }
         return uri
     }
+
+    private companion object { const val GYRO_MARGIN_NS = 20_000_000L }
 
     private fun stamp() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
 }
@@ -135,4 +165,20 @@ data class Phase1Report(
     val zoomReapplies: Int = 0,
     /** Capture results whose zoom ratio was not the survey zoom. */
     val offTargetZoomResults: Long = 0,
+    /** Phase 2 motion analysis (null if OpenCV did not load). */
+    val motion: MotionReport? = null,
+    val motionLoadError: String? = null,
+)
+
+@Serializable
+data class MotionReport(
+    /** Frames analysed per second at export time (motion runs on its own thread, on the newest frame). */
+    val fpsNow: Double,
+    val processed: Long,
+    /** Frames that arrived while the engine was busy and were skipped. */
+    val skipped: Long,
+    val errors: Long,
+    val lastError: String?,
+    /** Ego-motion methods, blobs per frame and per-stage ms (median/p95) over the last ≤1800 analysed frames. */
+    val summary: MotionSummary,
 )

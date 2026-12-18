@@ -1,0 +1,92 @@
+package com.motionscout.motion
+
+import com.motionscout.bundle.BundleReader
+import com.motionscout.pipeline.Frame
+import com.motionscout.pipeline.GyroAlignment
+import com.motionscout.testing.TestOpenCv
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.sqrt
+
+/**
+ * Runs only where Mark's full clip (with images) is available locally: MOTIONSCOUT_PRIVATE_CLIP=<path to zip>.
+ * The images are not in the repository (privacy, see PHASE_1 proof). Writes derived numbers only.
+ */
+class PrivateClipLocalTest {
+    private val path = System.getenv("MOTIONSCOUT_PRIVATE_CLIP")
+
+    private fun frames(): Pair<List<Frame>, GyroAlignment> = BundleReader(File(path!!)).use { r -> r.frames().toList() to GyroAlignment(r.gyro()) }
+
+    /** For each frame pair with a confident image homography, how well does each gyro axis mapping predict it? */
+    @Test fun calibrateGyroAxes() {
+        assumeTrue("MOTIONSCOUT_PRIVATE_CLIP not set", path != null)
+        TestOpenCv.load()
+        val (fs, gyro) = frames()
+        val k = Intrinsics.fromHfov(320, 240, ULTRAWIDE_HFOV)
+        val est = EgoMotionEstimator(MotionConfig())
+        val corners = listOf(0.0 to 0.0, 319.0 to 0.0, 0.0 to 239.0, 319.0 to 239.0)
+        val pairs = ArrayList<Triple<DoubleArray, DoubleArray, Int>>() // image H, gyro theta, index
+        val m0 = org.opencv.core.Mat(240, 320, org.opencv.core.CvType.CV_8U); val m1 = org.opencv.core.Mat(240, 320, org.opencv.core.CvType.CV_8U)
+        for (i in 1 until fs.size) {
+            m0.put(0, 0, fs[i - 1].data); m1.put(0, 0, fs[i].data)
+            val e = est.estimate(m0, m1, null, StageTimer())
+            if (e.method != EgoMethod.HOMOGRAPHY || e.inliers < 60) continue
+            val theta = gyro.integrate(fs[i - 1].midExposureNs, fs[i].midExposureNs) ?: continue
+            pairs += Triple(EgoMotionEstimator.toList(e.h).toDoubleArray(), theta, i)
+        }
+        fun err(h1: DoubleArray, h2: DoubleArray) = sqrt(corners.sumOf { (x, y) ->
+            val (a, b) = BlobAssociator.apply(h1, x, y); val (c, d) = BlobAssociator.apply(h2, x, y); (a - c) * (a - c) + (b - d) * (b - d) } / 4)
+        val identity = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+        val ranking = GyroAxes.all().map { ax ->
+            val errs = pairs.map { (h, th, _) -> val g = DoubleArray(9); ax.homography(th, k).get(0, 0, g); err(h, g) }.sorted()
+            ax.map to errs[errs.size / 2]
+        }.sortedBy { it.second }
+        println("pairs used: ${pairs.size} of ${fs.size - 1}")
+        println("median corner error with no compensation (identity): ${"%.2f".format(pairs.map { err(it.first, identity) }.sorted()[pairs.size / 2])} px")
+        ranking.take(6).forEach { println("axes ${it.first}: median corner error ${"%.2f".format(it.second)} px") }
+        // Pairs with clear motion only (no-compensation error > 1.5 px): the mapping must win there too.
+        val big = pairs.filter { err(it.first, identity) > 1.5 }
+        val bigRank = GyroAxes.all().map { ax ->
+            val errs = big.map { (h, th, _) -> val g = DoubleArray(9); ax.homography(th, k).get(0, 0, g); err(h, g) }.sorted()
+            ax.map to errs[errs.size / 2]
+        }.sortedBy { it.second }
+        println("pairs with motion > 1.5 px: ${big.size}; median no-compensation error ${"%.2f".format(big.map { err(it.first, identity) }.sorted()[big.size / 2])} px")
+        bigRank.take(4).forEach { println("  axes ${it.first}: median ${"%.2f".format(it.second)} px") }
+        // Camera/gyro time offset with the best mapping (rolling shutter, filter delay).
+        val best = GyroAxes(bigRank[0].first)
+        for (offMs in listOf(-20, -10, -5, 0, 5, 10, 20)) {
+            val errs = big.map { (h, _, i) ->
+                val th = gyro.integrate(fs[i - 1].midExposureNs + offMs * 1_000_000L, fs[i].midExposureNs + offMs * 1_000_000L) ?: return@map Double.NaN
+                val g = DoubleArray(9); best.homography(th, k).get(0, 0, g); err(h, g) }.filter { !it.isNaN() }.sorted()
+            println("  offset ${offMs} ms: median ${"%.2f".format(errs[errs.size / 2])} px")
+        }
+        // Derived numbers only (no images): image homography + gyro rotation per pair, for a CI regression test.
+        val out = File(System.getenv("MOTIONSCOUT_FIXTURE_OUT") ?: return)
+        out.writeText("# frame index i, then the image homography frame i-1 -> i (row-major, 320x240 work resolution), from Mark's Phase 1 clip.\n" +
+            pairs.joinToString("\n", postfix = "\n") { (h, _, i) -> "$i ${h.joinToString(" ") { "%.9g".format(it) }}" })
+        println("wrote ${out.path}")
+    }
+
+    /** End-to-end replay of the real clip (images included): blobs per frame and per-stage timing. */
+    @Test fun replayRealClip() {
+        assumeTrue("MOTIONSCOUT_PRIVATE_CLIP not set", path != null)
+        TestOpenCv.load()
+        val (fs, gyro) = frames()
+        val engine = MotionEngine(hFovFor = { ULTRAWIDE_HFOV }, gyro = { a, b -> gyro.integrate(a, b) })
+        val bus = com.motionscout.pipeline.FrameBus()
+        val log = StringBuilder()
+        var idx = -1
+        bus.subscribe("motion") { f -> idx++; engine.process(f)?.let { r ->
+            log.append("$idx ${r.ego.method} inl=${r.ego.inliers}/${r.ego.tracked} thr=${"%.2f".format(r.thresholdPx)} blobs=${r.blobs.size} cand=${r.candidates.size}")
+            r.blobs.forEach { b -> log.append(" [#${b.id} ${b.x},${b.y} ${b.w}x${b.h} a=${b.area} flow=(${"%.1f".format(b.flowDx)},${"%.1f".format(b.flowDy)}) rate=${b.areaRate?.let { "%.3f".format(it) }}]") }
+            log.append("\n") } }
+        BundleReader(File(path!!)).use { com.motionscout.pipeline.ReplaySource(it, bus).run() }
+        val s = engine.stats.summary()
+        println("frames=${s.frames} ego=${s.egoMethods} blobsPerFrame=${s.blobsPerFrame}")
+        s.stageMs.forEach { (k, v) -> println("stage $k: median ${"%.2f".format(v.median)} ms p95 ${"%.2f".format(v.p95)} ms") }
+        System.getenv("MOTIONSCOUT_LOG_OUT")?.let { File(it).writeText(log.toString()); println("log -> $it") }
+    }
+
+    companion object { const val ULTRAWIDE_HFOV = 96.9 }
+}

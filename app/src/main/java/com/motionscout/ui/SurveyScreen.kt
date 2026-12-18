@@ -54,8 +54,8 @@ import java.util.Locale
 private const val CLIP_SECONDS = 10
 
 /**
- * Phase 1 survey screen: full-screen, edge-to-edge, immersive, screen kept on, portrait-locked
- * (manifest). Preview at the survey zoom (widest FOV), debug HUD and the debug clip recorder.
+ * Survey screen: full-screen, edge-to-edge, immersive, screen kept on, portrait-locked (manifest). Preview at the
+ * survey zoom (widest FOV), debug HUD, the debug clip recorder and (Phase 2) the motion overlay.
  */
 @Composable
 fun SurveyScreen(activity: ComponentActivity, onOpenProbe: () -> Unit) {
@@ -98,6 +98,8 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     var preset by remember { mutableStateOf(ClipPreset.COMPACT) }
     var recording by remember { mutableStateOf(false) }
     var clipUri by remember { mutableStateOf<Uri?>(null) }
+    var overlay by remember { mutableStateOf(true) }
+    var motionResult by remember { mutableStateOf<com.motionscout.motion.MotionResult?>(null) }
     fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
 
     DisposableEffect(Unit) {
@@ -109,9 +111,16 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
         onDispose {
             session.stop()
             session.camera.shutdown()
+            session.shutdown()
             ctl.show(WindowInsetsCompat.Type.systemBars())
             view.keepScreenOn = false
         }
+    }
+
+    LaunchedEffect(overlay) {
+        // Overlay refresh ~15 Hz from the motion thread's newest result (the overlay is a debug view).
+        while (overlay) { motionResult = session.motion?.latest; delay(66) }
+        motionResult = null
     }
 
     LaunchedEffect(Unit) {
@@ -132,6 +141,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             }
         },
     )
+    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize())
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
@@ -159,6 +169,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                         .onSuccess { note("stats saved Download/MotionScout/$it") }
                         .onFailure { note("stats export failed: ${it.message}") }
                 }) { Text("Export stats") }
+                OutlinedButton(onClick = { overlay = !overlay }) { Text(if (overlay) "Overlay on" else "Overlay off") }
                 OutlinedButton(enabled = !recording, onClick = onOpenProbe) { Text("Probe") }
             }
         }
@@ -182,6 +193,15 @@ private fun hudLines(s: SurveySession): List<String> {
         "analysis ${size?.let { "${it.width}x${it.height}" } ?: "–"}  meta hit ${summary.metaHitRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "–"}  gyro ${s.gyro.buffer.count()}",
         "thermal ${s.thermal.statusName()}  headroom ${if (headroom.isNaN()) "n/a" else String.format(Locale.US, "%.2f", headroom)}",
         "zoom re-applied ${s.camera.zoomGuard.reapplies}x",
+        s.motion?.let { m ->
+            val r = m.latest
+            "motion ${f1(m.fps())} fps  skipped ${m.skipped}  ${r?.ego?.method ?: "–"} ${r?.ego?.let { "${it.inliers}/${it.tracked}" } ?: ""}  blobs ${r?.blobs?.size ?: "–"}"
+        } ?: "motion OFF: ${s.motionLoadError}",
+        s.motion?.latest?.let { r ->
+            val ms = r.stageMs
+            "motion ms ${f1(ms["total"])} (lk ${f1(ms["lk"])} dis ${f1(ms["dis"])} thr ${f1(ms["threshold"])})  thr ${String.format(Locale.US, "%.2f", r.thresholdPx)} px"
+        },
+        s.motion?.lastError?.let { "motion error: $it" },
         if (rec.isRecording) "REC ${(rec.progress * 100).toInt()}%" else null,
         s.camera.lastError?.let { "error: $it" },
     )

@@ -9,6 +9,9 @@ coreKtx = "1.20.0"
 camerax = "1.7.0"
 litert = "2.5.0"
 opencv = "4.13.0"
+# Desktop OpenCV natives for JVM unit tests only (same OpenCV 4.13.0 as the app); see D-032.
+bytedecoOpencv = "4.13.0-1.5.13"
+bytedecoOpenblas = "0.3.31-1.5.13"
 serialization = "1.13.0"
 junit = "4.13.2"
 
@@ -27,6 +30,8 @@ camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref =
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
 opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
+bytedeco-opencv-linux = { module = "org.bytedeco:opencv", version.ref = "bytedecoOpencv" }
+bytedeco-openblas-linux = { module = "org.bytedeco:openblas", version.ref = "bytedecoOpenblas" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
