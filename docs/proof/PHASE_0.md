@@ -76,3 +76,8 @@ not tested by this job.
 - On-device numbers (LiteRT GPU/CPU median, OpenCV LK/DIS ms, switch latency): **PENDING** — none are claimed until the JSON arrives.
 
 ## Later CI runs on this branch
+- `7092bda` (docs + `upload-artifact@v6`): https://github.com/MarcosER816/CamReader/actions/runs/50354972878 — success.
+- `0b6dd44` (probe hardening: detection output chosen by shape, CameraX release delay, compact clipboard JSON):
+  https://github.com/MarcosER816/CamReader/actions/runs/50355172651 — both jobs success, 24/24 unit tests,
+  models 3 × 5 passed. **This run's APK is the one to install:**
+  https://github.com/MarcosER816/CamReader/actions/runs/50355172651/artifacts/17253385550
