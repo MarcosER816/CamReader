@@ -46,7 +46,7 @@ TOTAL tests: 54
     low light (mean at 30 % ± 1.5), motion blur (horizontal detail −30 % or more), 1 % dead/hot pixels, and 10 % dropped
     frames with ±2 ms jitter.
 - The bundles were written by the Python converter and read by the Kotlin reader, which also proves the two agree on the format.
-- Local run: 57/57 tests pass (54 + 3). CI run: see below.
+- CI run 50368933089 (commit `d5a8cd6`): green, `PublicClipsTest.xml tests=3 skipped=0 failures=0 errors=0`, `TOTAL tests: 57`.
 
 ## Offline replay path
 `ReplaySource(BundleReader(file), bus)` publishes a recorded bundle on the same `FrameBus` the live camera uses.
