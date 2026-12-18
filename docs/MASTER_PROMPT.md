@@ -63,6 +63,42 @@ Known risk: many Xiaomi/POCO builds don't expose ultrawide/tele to third-party a
 
 Each phase lists: Goal → Tasks → Proof (automated) → Device checks (Mark) → If it fails, try → Don't.
 
+### PHASE 0 — Research & device feasibility probe
+
+GOAL: Turn every assumption in Section 2 into a verified fact for THIS phone, and produce a go/no-go per feature.
+
+TASKS
+1. Web research (official sources first). Fill docs/RESEARCH.md — for each: what it is, exact version, Gradle/pip coordinates, license, source URLs, 2-line "how we'll use it":
+   CameraX + Camera2Interop zoom/lens switching; Camera2 multi-camera API; OpenCV Android Maven artifact (DIS + LK + findHomography in Java/Kotlin bindings?); LiteRT Android + GPU delegate (+ status of Qualcomm NPU); Ultralytics YOLO26 LiteRT export; YOLOE-26 export to LiteRT with custom vocabulary; a LiteRT sky/water segmentation option; a LiteRT re-ID/embedding model; OC-SORT and ByteTrack papers/reference code; pinhole distance estimation; scale-change time-to-contact.
+2. Android project skeleton (enough to run the probe) + GitHub Actions workflow producing the APK artifact.
+3. Camera Probe diagnostics screen that dumps to JSON (and shows on screen):
+   - getCameraIdList(), each camera's LENS_FACING, REQUEST_AVAILABLE_CAPABILITIES (LOGICAL_MULTI_CAMERA?), getPhysicalCameraIds(), hardware level;
+   - CONTROL_ZOOM_RATIO_RANGE of the back logical camera (min < 1.0 ⇒ ultrawide reachable);
+   - focal lengths, sensor physical size, pixel array size, intrinsics/distortion if present, min focus distance, focus distance calibration type;
+   - supported YUV_420_888 and JPEG output sizes (is full 50 MP exposed?);
+   - live test: sweep zoom ratio min→max in steps; per step log LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, actual focal length in the capture result, and switch latency (ms from request to first frame from the new physical camera);
+   - concurrent camera support (getConcurrentCameraIds) — can a wide stream stay open while tele streams? Record the answer;
+   - LiteRT smoke test: load YOLO26n .tflite, 50 inferences on GPU and on CPU, report median latency.
+4. docs/DECISIONS.md: camera API choice, survey zoom, optical max zoom ratio, whether lens switching is automatic, detection models, segmentation choice, re-ID choice, plan for each "not available" result.
+
+PROOF (automated)
+- CI green; APK artifact produced.
+- Unit test parsing a sample probe JSON into a DeviceCameraProfile data class (later phases use this, never hardcoded numbers).
+- Python CI job that exports/loads the chosen .tflite model(s) and runs them on 5 sample COCO images, asserting expected classes (verifies the exact file the app ships).
+
+DEVICE CHECKS (Mark)
+- Install APK → Camera Probe → "Export JSON" → paste it back.
+- Report: did the preview visibly switch to ultrawide at min zoom and to telephoto near 2.5×?
+
+IF IT FAILS, TRY
+- No ultrawide via zoom ratio → raw Camera2 on the logical camera with CONTROL_ZOOM_RATIO; then setPhysicalCameraId. Still no → survey at 1.0× main, record the limitation.
+- No telephoto → optical max = 1.0× main; "zoom" = sensor crop on the 50 MP main.
+- YOLOE won't export/run → fine-tune plan; ship YOLO26n first.
+
+DON'T design any later phase around a capability the probe didn't confirm.
+
+GATE: DONE only after Mark's probe JSON is committed to docs/proof/phase0_probe.json and DECISIONS.md reflects it.
+
 ## 4. Files you must maintain
 - docs/MASTER_PROMPT.md — this file (don't change requirements without Mark's OK).
 - docs/RESEARCH.md — every technology, version, source URL.

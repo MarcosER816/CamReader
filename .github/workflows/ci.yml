@@ -35,12 +35,12 @@ jobs:
               tot += int(m.group(1))
           print("TOTAL tests:", tot)
           PY
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: motionscout-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: unit-test-results
@@ -58,7 +58,7 @@ jobs:
       - run: pip install -r models/requirements-validate.txt
       - name: Run models on COCO images and assert classes
         run: python -I models/validate_models.py --report build/model_validation.json
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: model-validation-report

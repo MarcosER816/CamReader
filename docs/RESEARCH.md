@@ -1,0 +1,156 @@
+# RESEARCH — technologies, versions, sources
+
+Checked on 2026-12-18. "Verified" means checked against the artifact itself (Maven/PyPI metadata,
+the published AAR/JAR inspected with `javap`, or the model actually exported and run here), not
+only against a web page. Anything not verified is marked **UNVERIFIED**.
+
+## Build toolchain
+
+| Item | Version / coordinates | Licence | Verified how | Source |
+|---|---|---|---|---|
+| Android Gradle Plugin | `com.android.application` **9.5.3** | Apache-2.0 | Google Maven metadata (latest stable); compat table: Gradle ≥ 9.6.0, JDK 17, max API 37, built-in Kotlin | https://developer.android.com/build/releases/agp-9-5-0-release-notes |
+| Gradle wrapper | **9.6.1** (distribution SHA-256 pinned in `gradle-wrapper.properties`) | Apache-2.0 | services.gradle.org version list + .sha256 | https://services.gradle.org/versions/all |
+| Kotlin (KGP / compiler) | **2.5.0** (via `org.jetbrains.kotlin.plugin.compose` / `.serialization`) | Apache-2.0 | Maven Central; build log shows `kotlin-compiler-embeddable 2.5.0` | https://developer.android.com/build/migrate-to-built-in-kotlin |
+| Compose BOM | `androidx.compose:compose-bom:2026.12.00` | Apache-2.0 | Google Maven; its AAR metadata **requires compileSdk ≥ 37.1** (found by `checkAarMetadata`) | https://developer.android.com/jetpack/compose/bom |
+| compileSdk / targetSdk / minSdk | 37.1 / 36 / 34 | — | SDK repository listing (`platforms;android-37.1`) | https://dl.google.com/android/repository/repository2-3.xml |
+| kotlinx-serialization-json | **1.13.0** | Apache-2.0 | Maven Central | https://github.com/Kotlin/kotlinx.serialization |
+
+How we use it: AGP 9 compiles Kotlin itself (no `kotlin-android` plugin); the declared compose and
+serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP is 2.2.10).
+
+## Camera
+
+### CameraX + Camera2Interop
+- **Coordinates:** `androidx.camera:camera-core|camera-camera2|camera-lifecycle:1.7.0` (latest stable; 1.8.0-alpha01 exists). Apache-2.0.
+- **Verified APIs (javap on the 1.7.0 AARs):** `CameraControl.setZoomRatio(float)`, `CameraInfo.getZoomState()` (min/max ratio),
+  `CameraInfo.getIntrinsicZoomRatio()`, `CameraInfo.getPhysicalCameraInfos()`, `CameraSelector.Builder.setPhysicalCameraId()`,
+  `Camera2Interop.Extender.setPhysicalCameraId()/setSessionCaptureCallback()/setCaptureRequestOption()`, and the Kotlin
+  extension `CameraInfo.cameraId` / `.cameraCharacteristics` in `Camera2InteropEx` (`Camera2CameraInfo` is deprecated in 1.7).
+- **Docs:** zoom: https://developer.android.com/media/camera/camerax/configuration (setZoomRatio must be within ZoomState min..max).
+- **How we'll use it:** Preview + ImageAnalysis + ImageCapture; `setZoomRatio()` for lens changes on the logical camera
+  (CameraX maps it to `CONTROL_ZOOM_RATIO` on API 30+); the session capture callback reads per-frame metadata.
+
+### Camera2 multi-camera
+- Platform API (no artifact). Keys: `CONTROL_ZOOM_RATIO` / `CONTROL_ZOOM_RATIO_RANGE` (API 30),
+  `LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID` (API 29), `OutputConfiguration.setPhysicalCameraId()` (API 28),
+  `CameraManager.getConcurrentCameraIds()` (API 30), `SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION` and
+  `SENSOR_PIXEL_MODE` (API 31) for 50 MP "maximum resolution" streams.
+- **Docs:** https://developer.android.com/media/camera/camera2/multi-camera (physical streams via
+  `OutputConfiguration.setPhysicalCameraId`), https://developer.android.com/reference/android/hardware/camera2/CaptureRequest#CONTROL_ZOOM_RATIO,
+  https://developer.android.com/reference/android/hardware/camera2/CaptureResult#LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID
+- **How we'll use it:** the Phase 0 probe uses raw Camera2 for exact per-frame metadata and timing; it is also the fallback
+  if CameraX does not expose the full zoom range. Physical ids are only those returned by `getPhysicalCameraIds()`.
+
+### Device facts (public specs, to be confirmed by the probe)
+| Lens | Public spec | Probe result |
+|---|---|---|
+| Main | 50 MP, 24 mm eq., f/1.6, 1/1.55", OIS | **PENDING device JSON** |
+| Telephoto | 50 MP, 60 mm eq. (2.5×), f/2.0, 1/2.76", OIS, ~10 cm close focus | **PENDING** |
+| Ultrawide | 32 MP, 15 mm eq., 120°, f/2.2, 1/3.42" | **PENDING** |
+| Third-party access to UW/tele | unknown on HyperOS | **PENDING** |
+
+## Optical flow & geometry — OpenCV
+- **Coordinates:** `org.opencv:opencv:4.13.0` (Maven Central; AAR with `jni/arm64-v8a/libopencv_java4.so`, 24 MB). Apache-2.0 (POM).
+- **Verified (javap on the AAR):** `org.opencv.video.DISOpticalFlow.create(PRESET_ULTRAFAST|FAST|MEDIUM)` + `calc()`,
+  `org.opencv.video.Video.calcOpticalFlowPyrLK(...)`, `org.opencv.calib3d.Calib3d.findHomography(..., RANSAC, ...)`,
+  `Imgproc.goodFeaturesToTrack`, `Imgproc.connectedComponentsWithStats`, `OpenCVLoader.initLocal()`.
+- 5.1.0 also exists; there `findHomography` moved to `org.opencv.geometry.Geometry` (and `calib3d` → `calib`). See D-013.
+- All shipped native libs (OpenCV, LiteRT) have 16 KB-aligned LOAD segments (`readelf`: 0x4000).
+- **Docs:** https://opencv.org/ , https://central.sonatype.com/artifact/org.opencv/opencv ,
+  https://docs.opencv.org/4.x/de/d4f/classcv_1_1DISOpticalFlow.html
+- **How we'll use it:** LK on a feature grid + RANSAC homography = camera ego-motion; DIS ULTRAFAST on a ~320 px frame,
+  warped by the homography, = residual (independent) motion. The on-device probe checks both on a synthetic shift.
+
+## Inference — LiteRT
+- **Coordinates:** `com.google.ai.edge.litert:litert:2.5.0` + `com.google.ai.edge.litert:litert-gpu:2.5.0` (Google Maven). Apache-2.0 (POM).
+  `litert` pulls `litert-api` (Kotlin API + `liblitert_jni.so`); `litert-gpu` bundles `libLiteRtClGlAccelerator.so`.
+- **Verified API (javap):** `CompiledModel.create(AssetManager, path, CompiledModel.Options(Accelerator.GPU|CPU|NPU), Environment)`,
+  `Options.disableAutoFallbackToCpu()`, `createInputBuffers()/createOutputBuffers()`, `run(in, out)`,
+  `isFullyAccelerated()`, `getLastNativeInferenceDurationNanoseconds()`, `TensorBuffer.writeFloat/readFloat`,
+  `Environment.getAvailableAccelerators()`. The legacy `org.tensorflow.lite.Interpreter` is still in the AAR.
+- **Docs:** https://ai.google.dev/edge/litert/android (CompiledModel quick start), https://ai.google.dev/edge/litert/next/gpu
+  (add `litert-gpu`; GPU runs FP32 models in FP16 by default per Ultralytics' LiteRT page).
+- **Manifest:** apps targeting API 31+ must declare vendor native libs they load:
+  `<uses-native-library android:name="libOpenCL.so" android:required="false"/>` —
+  https://developer.android.com/guide/topics/manifest/uses-native-library-element
+- **Qualcomm NPU status:** LiteRT supports Qualcomm AI Engine Direct (QNN) through CompiledModel, AOT or on-device
+  compilation; **Snapdragon 8 Elite (SM8750) is on the supported-SoC list**; needs Qualcomm runtime libraries
+  (delivered as Play feature modules / fetch script) — https://ai.google.dev/edge/litert/next/qualcomm ,
+  https://ai.google.dev/edge/litert/next/npu . Not used in Phase 0 (see D-006).
+- **How we'll use it:** CompiledModel on GPU, CPU as fallback; the probe benchmarks both (50 runs, median, p90)
+  and checks GPU/CPU detections against the Python result for the same image.
+
+## Detection — Ultralytics YOLO26n (LiteRT)
+- **Package:** `ultralytics==8.4.247` (PyPI), **AGPL-3.0** (also written into the model metadata). Export extras:
+  `pip install "ultralytics[export-litert]"` → `litert-torch 0.11.1`, `ai-edge-litert 2.4.1`, `torch 2.14.1+cpu`.
+- **Export (done here, Linux x86-64):** `YOLO("yolo26n.pt").export(format="litert", nms=False)` → `yolo26n.tflite` 9.9 MB;
+  `quantize="w8a32"` → 2.8 MB. Input `(1,3,640,640)` float32 RGB **NCHW** 0..1; output `(1,1000,6)` rows
+  `x1,y1,x2,y2,score,class` in input pixels (NMS-free head). Class names in an appended `metadata.json`.
+- **Docs:** https://docs.ultralytics.com/integrations/litert (format="tflite" is now a deprecated alias of "litert").
+- **Validation:** `models/validate_models.py` runs the committed files with `ai-edge-litert` on 5 COCO images; CI job green.
+- **How we'll use it:** primary detector for the COCO classes in the brief (person, car, bicycle, motorcycle, bus, truck,
+  dog, cat, bird, airplane, boat, horse…), run on crops/regions flagged by the motion stage.
+- **Licence note:** AGPL-3.0 — fine for a personal, non-distributed app whose source is this repo; matters if ever distributed.
+
+## Open vocabulary — YOLOE-26
+- **Checkpoint:** `yoloe-26n-seg.pt` (text/visual prompt; `-pf` variants are prompt-free and reject `set_classes`).
+  `set_classes([...])` downloads `mobileclip2_b.ts` (242 MB) **only at export time**; classes are baked into the exported weights.
+- **Export (done here):** `YOLOE(...).set_classes(["drone","helicopter","fish","trailer","floating plant"]); export(format="litert", nms=False)`
+  → 11.2 MB, outputs `(1,1000,38)` (box, score, class, 32 mask coeffs) + `(1,32,160,160)` mask prototypes.
+- **Finding:** with a broad 20-word vocabulary YOLOE-26n mislabelled a COCO dog as "cat" (0.77) and an elephant as "horse";
+  identical in PyTorch, so it's the model not the export. YOLOE-26s did not fix the dog. → D-007.
+- **Docs:** https://docs.ultralytics.com/models/yoloe , paper https://arxiv.org/abs/2602.00168 (YOLOE-26).
+
+## Scene context (sky / water / ground)
+- **Option A (chosen to evaluate):** Ultralytics YOLO26 semantic segmentation pretrained on ADE20K (`yolo26n-sem` ADE20K
+  checkpoint; docs report ~38.8 mIoU for nano at 640). ADE20K ids from `ultralytics/cfg/datasets/ade20k.yaml` (8.4.247):
+  building 1, **sky 2**, tree 4, road 6, grass 9, earth 13, mountain 16, **water 21**, field 29, **sea 26**, sand 46,
+  **river 60**, **lake 128**. LiteRT export supports the semantic task; output is per-class scores `(1,150,H,W)`
+  (argmax is ours) — large, so run small and slow (~1 Hz). **Not exported or measured yet.**
+  https://docs.ultralytics.com/tasks/semantic , https://docs.ultralytics.com/datasets/semantic/ade20k
+- **Option B:** YOLOE prompts "sky"/"water" (instance masks via the 160×160 prototypes).
+- **Option C (fallback):** heuristic — colour + image position + low texture + gyro horizon.
+
+## Re-ID / appearance embedding
+- **Candidate:** MediaPipe Image Embedder `mobilenet_v3_small.tflite` (MobileNet-V3 small, ImageNet, 224×224, float32,
+  1024-D; Pixel 6 benchmark 3.94 ms CPU). URL reachable:
+  https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite —
+  docs https://ai.google.dev/edge/mediapipe/solutions/vision/image_embedder . **Licence: UNVERIFIED** (the page does not state it).
+- **Alternative:** OSNet (torchreid, MIT) — persons only; or the YOLO26n-cls backbone features (AGPL, same as detector).
+- **How we'll use it:** one embedding per track crop; cosine similarity + class + spatio-temporal gate for "already captured?".
+
+## Tracking
+- **OC-SORT:** Cao et al., "Observation-Centric SORT", arXiv https://arxiv.org/abs/2203.14360 ; code https://github.com/noahcao/OC_SORT
+  (README states MIT for OC-SORT, filterpy and ByteTrack).
+- **ByteTrack:** Zhang et al., arXiv https://arxiv.org/abs/2110.06864 ; code https://github.com/ifzhang/ByteTrack .
+  Licence taken from OC-SORT's README (MIT); ByteTrack's own LICENSE file **UNVERIFIED** (github.com pages are blocked
+  from the build sandbox). We re-implement from the papers in Kotlin; no code is copied.
+- **How we'll use it:** Kalman box tracker with state (cx, cy, scale, aspect + velocities, incl. scale velocity); predicted
+  boxes are warped by the ego-motion homography before association; ByteTrack's two-stage (high/low score) association;
+  OC-SORT's observation-centric re-update after occlusion.
+
+## Geometry formulas
+- **Pinhole distance:** `Z = f_px · H_real / h_px`, `f_px = f_mm · W_px / W_sensor_mm` (or `f_x` from
+  `LENS_INTRINSIC_CALIBRATION` when published). Needs a real-size prior per class (e.g. person height), so distance error
+  ≈ prior spread. Hartley & Zisserman, *Multiple View Geometry*, 2nd ed., ch. 6;
+  https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics#LENS_INTRINSIC_CALIBRATION
+- **Time-to-contact from scale:** `τ = s / (ds/dt)` where s is the apparent size (e.g. √box area); valid for an object
+  approaching along the line of sight at constant speed, no distance needed. Lee 1976, "A theory of visual control of
+  braking based on information about time-to-collision", *Perception* 5:437–459; Horn, Fang, Masaki 2007,
+  "Time to Contact Relative to a Planar Surface", IEEE IV.
+- **Angular → metric lateral speed:** `v ≈ ω · Z` with ω from image-plane flow divided by `f_px` (after ego-motion removal).
+
+## Sensors
+- Gyroscope via `SensorManager` (`TYPE_GYROSCOPE`); rates above 200 Hz need `HIGH_SAMPLING_RATE_SENSORS` on Android 12+.
+  Camera timestamps share the gyro clock only if `SENSOR_INFO_TIMESTAMP_SOURCE == REALTIME` (probe records both).
+  https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics#SENSOR_INFO_TIMESTAMP_SOURCE
+
+## CI
+- `actions/checkout@v6`, `actions/setup-java@v5` (Temurin 21, Gradle cache), `actions/setup-python@v6`, `actions/upload-artifact@v6` (v5 ran but warned: Node 20 deprecated).
+  Latest tags could not be read from github.com in the sandbox; these majors are confirmed by the CI run itself (see proof).
+- Python validation deps: `ai-edge-litert==2.4.1`, `numpy==2.5.5`, `pillow==13.0.0`.
+
+## Test data
+- Ultralytics `coco8.zip` (https://github.com/ultralytics/assets/releases/download/v0.0.0/coco8.zip, SHA-256
+  `54c67fe9…28c9`): 8 COCO images + YOLO labels. Bundled sample `000000000036.jpg` (person + umbrella) comes from it;
+  the zip ships a GPL-3.0 LICENSE; COCO images carry their own Flickr licences. Personal use only.
