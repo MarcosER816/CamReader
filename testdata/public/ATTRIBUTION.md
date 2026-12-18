@@ -7,6 +7,11 @@ Changes made to every clip (so the licences' "indicate changes" terms are met): 
 to 30 fps, scaled and centre-cropped to 320×240 (4:3), converted to 8-bit grayscale, re-encoded as a MotionScout clip bundle
 (`app/src/main/java/com/motionscout/bundle/ClipBundle.kt`, version 1) by `tools/public_clips.py`. The audio was dropped.
 
+Each clip exists twice, from the same excerpt:
+- `<id>.zip`: grayscale 320×240 clip bundle (motion / pipeline tests, readable by the app's `BundleReader`).
+- `color/<id>.mp4`: colour 640×480 (4:3 centre crop, like the phone's analysis stream), 30 fps, 120 frames, H.264
+  CRF 16, no audio. For detection and object search, which need colour.
+
 Each excerpt keeps its source's licence. The CC BY-SA excerpts are shared under the same licence.
 
 | Bundle | Source | Author | Date | Licence | Excerpt | Source SHA-1 |

@@ -70,6 +70,15 @@ def frames(p, start, dur):
     return [raw[i * W * H:(i + 1) * W * H] for i in range(n)]
 
 
+def color_excerpt(p, start, dur, out):
+    """Colour 640x480 (4:3 centre crop) 30 fps excerpt of the same segment, H.264 CRF 16 yuv420p, no audio.
+    For detection / object search, which needs colour; decode with ffmpeg, OpenCV or MediaCodec."""
+    vf = "fps=30,scale=640:480:force_original_aspect_ratio=increase:flags=area,crop=640:480,format=yuv420p"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", p, "-ss", str(start), "-t", str(dur), "-an", "-vf", vf,
+                    "-c:v", "libx264", "-preset", "veryslow", "-crf", "16", "-threads", "1", "-bitexact",
+                    "-map_metadata", "-1", "-movflags", "+faststart", out], check=True)
+
+
 def zinfo(name):
     zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
     zi.compress_type = zipfile.ZIP_DEFLATED
@@ -109,8 +118,12 @@ def convert(cache, clips, sheet):
             sys.exit(f"{c['id']}: only {len(fs)} frames")
         out = os.path.join(PUB, c["id"] + ".zip")
         write_bundle(out, c, fs, srcw, srch)
+        os.makedirs(os.path.join(PUB, "color"), exist_ok=True)
+        cout = os.path.join(PUB, "color", c["id"] + ".mp4")
+        color_excerpt(p, c["startS"], c["durationS"], cout)
         lock["clips"][c["id"]] = {"sourceSha1": sha1(p), "bundleSha256": sha(out), "frames": len(fs),
-                                  "bytes": os.path.getsize(out)}
+                                  "bytes": os.path.getsize(out), "colorMp4Sha256": sha(cout),
+                                  "colorMp4Bytes": os.path.getsize(cout)}
         print(c["id"], len(fs), "frames", os.path.getsize(out) // 1024, "KiB")
         if sheet:
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(c["startS"]), "-i", p, "-t", str(c["durationS"]),

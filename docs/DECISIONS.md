@@ -234,6 +234,9 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - **Format:** 4 s each, 30 fps, 320×240 GRAY8, centre-cropped to 4:3, as clip bundles v1. That is 120 frames and ≈6.5 MB per clip,
   26 MB in total, under `testdata/public/`. `tools/public_clips.py` (ffmpeg) produces byte-identical bundles on every run;
   `sources.lock.json` pins their SHA-256. Attribution and the changes made are in `testdata/public/ATTRIBUTION.md`.
+- **Colour copies for object search:** `testdata/public/color/<id>.mp4`, the same 4 s segments as colour 640×480 4:3 at
+  30 fps, H.264 CRF 16, 6.5 MB in total, hashes pinned. Raw I420 colour bundles would have been ≈30 MB each, too heavy for git.
+  Later phases decode these MP4s (ffmpeg or OpenCV in Python CI, MediaCodec on the device) for detection tests.
 - **Noise:** generated deterministically in tests by `FrameAugment` rather than committed: sensor noise, low light,
   motion blur, dead/hot pixels, dropped frames and timestamp jitter.
 - **Limits:** these clips have no gyro, no camera metadata and synthetic timestamps. The lenses and stabilisation

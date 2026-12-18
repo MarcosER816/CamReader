@@ -72,6 +72,10 @@ class PublicClipsTest {
                 assertFalse(m.cameraTimestampSourceRealtime)
                 assertTrue(m.notes.contains(c.s("author")) && m.notes.contains(c.s("license")) && m.notes.contains("not from the phone"))
             }
+            // Colour 640x480 excerpt of the same segment (for detection / object search), pinned by hash.
+            val mp4 = File(dir, "color/$id.mp4")
+            val mp4Sha = MessageDigest.getInstance("SHA-256").digest(mp4.readBytes()).joinToString("") { "%02x".format(it) }
+            assertEquals("$id colour mp4 sha256", l.s("colorMp4Sha256"), mp4Sha)
             for (k in listOf("title", "author", "license", "page")) assertTrue("$id $k in ATTRIBUTION.md", attribution.contains(c.s(k)))
         }
     }
