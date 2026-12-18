@@ -1,0 +1,25 @@
+# Public test clips — attribution
+
+These clips are short excerpts of openly licensed videos from the Internet Archive, used as replay test data for MotionScout.
+They are **not** phone footage: no gyro, no camera metadata, synthetic 30 fps timestamps.
+
+Changes made to every clip (so the licences' "indicate changes" terms are met): cut to the excerpt given below, resampled
+to 30 fps, scaled and centre-cropped to 320×240 (4:3), converted to 8-bit grayscale, re-encoded as a MotionScout clip bundle
+(`app/src/main/java/com/motionscout/bundle/ClipBundle.kt`, version 1) by `tools/public_clips.py`. The audio was dropped.
+
+Each excerpt keeps its source's licence. The CC BY-SA excerpts are shared under the same licence.
+
+| Bundle | Source | Author | Date | Licence | Excerpt | Source SHA-1 |
+|---|---|---|---|---|---|---|
+| `crosswalk_close_call.zip` | [A close call in an Arlington Heights Crosswalk](https://archive.org/details/close-call-driver-crosswalk-arlington-heights) | Steve Revilak | 2025-03-10 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 7.0–11.0 s | `b3251117f933cf44f182a3b6f33cc3469fb02eaa` |
+| `alewife_intersection.zip` | [new-signal-at-alewife-brook-parkway-and-broadway](https://archive.org/details/new-signal-at-alewife-brook-parkway-and-broadway) | Steve Revilak | 2025-06-22 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 22.0–26.0 s | `71994e00e92d20c824075a1f7d9ad53db8ed6afb` |
+| `red_light_cyclist.zip` | [Car Blows Red Light at Mass Ave and Highland](https://archive.org/details/car-blows-red-light-at-mass-ave-and-highland) | Steve Revilak | 2021-07-28 | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | 39.5–43.5 s | `11a45e3491b3cf60f2c9b92416d1554f741feff7` |
+| `appleton_mass_ave.zip` | [Traffic at Appleton Street and Mass Ave](https://archive.org/details/appleton-mass-ave-traffic) | Steve Revilak | 2020-05-27 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 12.0–16.0 s | `dd4dd859fc773b6d2dcfb9b2c998160e46446b6f` |
+
+What is in each excerpt:
+- `crosswalk_close_call`: Pedestrians in a crosswalk and a driver who does not stop (Arlington Heights, MA).
+- `alewife_intersection`: Busy signalised intersection, Somerville MA: cars turning and crossing.
+- `red_light_cyclist`: Cyclist's view at a red light: cross traffic, a car running the light.
+- `appleton_mass_ave`: Traffic at Appleton St and Massachusetts Ave, Arlington MA, from a moving bicycle.
+
+No endorsement by the authors is implied.

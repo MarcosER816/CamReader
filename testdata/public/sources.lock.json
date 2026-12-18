@@ -1,0 +1,30 @@
+{
+  "tool": "tools/public_clips.py",
+  "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+  "clips": {
+    "crosswalk_close_call": {
+      "sourceSha1": "b3251117f933cf44f182a3b6f33cc3469fb02eaa",
+      "bundleSha256": "cecd93ed3cff60aaadfc92d10162f1f5e4f20d58aac67a8383fc55dd35e54f35",
+      "frames": 120,
+      "bytes": 7143400
+    },
+    "alewife_intersection": {
+      "sourceSha1": "71994e00e92d20c824075a1f7d9ad53db8ed6afb",
+      "bundleSha256": "4cbcf167a45d9e513902351097eeb168bb3db1486d21b3288c4e10ead0904c0f",
+      "frames": 120,
+      "bytes": 6658113
+    },
+    "red_light_cyclist": {
+      "sourceSha1": "11a45e3491b3cf60f2c9b92416d1554f741feff7",
+      "bundleSha256": "e732d298bac0b54886bf353b43d1d6d68a384361cb2016b4e0158b8b67ff2bee",
+      "frames": 120,
+      "bytes": 6760563
+    },
+    "appleton_mass_ave": {
+      "sourceSha1": "dd4dd859fc773b6d2dcfb9b2c998160e46446b6f",
+      "bundleSha256": "9e629e93c6a9057356e1a7c9be041102af452b02dda4454d2a6a12b3f7a35a63",
+      "frames": 120,
+      "bytes": 5721938
+    }
+  }
+}

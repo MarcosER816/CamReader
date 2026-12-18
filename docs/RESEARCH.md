@@ -159,7 +159,14 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
 | Immersive mode: `WindowInsetsControllerCompat.hide(systemBars())`, `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` | core-ktx 1.20.0 | https://developer.android.com/develop/ui/views/layout/immersive |
 | Gyro at full rate: `SENSOR_DELAY_FASTEST` needs `HIGH_SAMPLING_RATE_SENSORS` (API 31+) | platform | https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview#sensors-rate-limiting |
 
-## CI
+## Public test footage (verified 2026-12-18)
+- Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
+  Used for the four clips in `testdata/public/sources.json` (see D-028).
+- Wikimedia Commons file pages state their licences (for example the Shibuya Crossing video is CC BY-SA 4.0), but the API and
+  upload.wikimedia.org returned HTTP 429 to this sandbox, so Commons was not used.
+- MOT17 (https://motchallenge.net/data/MOT17) has ground-truth boxes, but its terms were not confirmed. Not used; it may be
+  considered for scoring in a later phase after its licence has been read.
+
 - `actions/checkout@v6`, `actions/setup-java@v5` (Temurin 21, Gradle cache), `actions/setup-python@v6`, `actions/upload-artifact@v6` (v5 ran but warned: Node 20 deprecated).
   Latest tags could not be read from github.com in the sandbox; these majors are confirmed by the CI run itself (see proof).
 - Python validation deps: `ai-edge-litert==2.4.1`, `numpy==2.5.5`, `pillow==13.0.0`.

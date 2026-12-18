@@ -223,3 +223,19 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - **Decision:** keep the Extender with `@Suppress("DEPRECATION")` in one place (`SurveyCamera.bind`). Move to
   SessionConfig when a later phase restructures binding.
 - **Status:** FINAL for Phase 1.
+
+## D-028 Public street clips as extra replay test data
+- **Why:** Mark asked for automatic checks on real footage with people, cars and noise, in addition to his phone clip.
+- **Source:** four openly licensed excerpts from the Internet Archive, all by Steve Revilak: a crosswalk with pedestrians and a car,
+  a signalised intersection, a red-light runner and a cyclist's view of traffic. Licences: CC BY-SA 4.0 ×2, CC BY 4.0,
+  Public Domain Mark. Each download is checked against the SHA-1 the Archive publishes.
+  Wikimedia Commons was tried first but returned HTTP 429 to this sandbox repeatedly. I respected that limit
+  and switched source instead of routing around it.
+- **Format:** 4 s each, 30 fps, 320×240 GRAY8, centre-cropped to 4:3, as clip bundles v1. That is 120 frames and ≈6.5 MB per clip,
+  26 MB in total, under `testdata/public/`. `tools/public_clips.py` (ffmpeg) produces byte-identical bundles on every run;
+  `sources.lock.json` pins their SHA-256. Attribution and the changes made are in `testdata/public/ATTRIBUTION.md`.
+- **Noise:** generated deterministically in tests by `FrameAugment` rather than committed: sensor noise, low light,
+  motion blur, dead/hot pixels, dropped frames and timestamp jitter.
+- **Limits:** these clips have no gyro, no camera metadata and synthetic timestamps. The lenses and stabilisation
+  differ from the POCO's. They **do not replace** the Phase 1 device checks or Mark's phone clip.
+- **Status:** FINAL.

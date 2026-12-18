@@ -37,6 +37,17 @@ TOTAL tests: 54
 | Pipeline pieces | `PipelineBasicsTest` (7) | Plane packing with row padding and interleaved chroma (pixelStride 2). Rounded 2×2 downscale. COMPACT/FULL presets. FrameBus keeps working when a subscriber throws, and unsubscribe works. FPS meter. Metadata LRU. SessionStats summary (hit rate, latency, per-physical-camera counts). |
 | Device profile asset | `DeviceAssetTest` (1) | `assets/device/phase0_probe.json` is byte-identical to `docs/proof/phase0_probe.json`. It parses to logical camera 0, minimum zoom 0.6, ultrawide = physical camera 3. |
 
+## Extra: public street footage (added at Mark's request, D-028)
+- `PublicClipsTest` (3 tests) uses four licensed real street clips (people, cars, cyclists; 2 from a still camera, 2 from a moving one).
+  - It checks each bundle's SHA-256 against the lock file and the attribution.
+  - It replays each clip through the FrameBus: 120 frames, 33.33 ms steps, every frame textured (std > 20), no frozen
+    frames, median frame-to-frame change > 1 grey level.
+  - It replays five degraded copies of every clip: sensor noise (measured σ = 8 ± 0.4 on mid-grey pixels, mean 0 ± 0.1),
+    low light (mean at 30 % ± 1.5), motion blur (horizontal detail −30 % or more), 1 % dead/hot pixels, and 10 % dropped
+    frames with ±2 ms jitter.
+- The bundles were written by the Python converter and read by the Kotlin reader, which also proves the two agree on the format.
+- Local run: 57/57 tests pass (54 + 3). CI run: see below.
+
 ## Offline replay path
 `ReplaySource(BundleReader(file), bus)` publishes a recorded bundle on the same `FrameBus` the live camera uses.
 Later phases subscribe their modules to the bus and test against the clip Mark records here.

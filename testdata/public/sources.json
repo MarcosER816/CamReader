@@ -1,0 +1,73 @@
+{
+  "comment": "Openly licensed street videos (Internet Archive) used as replay test data. Bundles: 320x240 GRAY8, 30 fps, centre-cropped to 4:3, no gyro, synthetic timestamps, no camera metadata. Not phone footage. Attribution: ATTRIBUTION.md. Built by tools/public_clips.py.",
+  "clips": [
+    {
+      "id": "crosswalk_close_call",
+      "title": "A close call in an Arlington Heights Crosswalk",
+      "page": "https://archive.org/details/close-call-driver-crosswalk-arlington-heights",
+      "url": "https://archive.org/download/close-call-driver-crosswalk-arlington-heights/close-call-driver-crosswalk-heights-20250310.mp4",
+      "author": "Steve Revilak",
+      "date": "2025-03-10",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "content": "Pedestrians in a crosswalk and a driver who does not stop (Arlington Heights, MA)",
+      "sourceSha1": "b3251117f933cf44f182a3b6f33cc3469fb02eaa",
+      "sourceBytes": 77068517,
+      "sourceWidth": 1920,
+      "sourceHeight": 1440,
+      "startS": 7.0,
+      "durationS": 4.0
+    },
+    {
+      "id": "alewife_intersection",
+      "title": "new-signal-at-alewife-brook-parkway-and-broadway",
+      "page": "https://archive.org/details/new-signal-at-alewife-brook-parkway-and-broadway",
+      "url": "https://archive.org/download/new-signal-at-alewife-brook-parkway-and-broadway/new-signal-at-alewife-brook-parkway-and-broadway-20250622.ia.mp4",
+      "author": "Steve Revilak",
+      "date": "2025-06-22",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "content": "Busy signalised intersection, Somerville MA: cars turning and crossing",
+      "sourceSha1": "71994e00e92d20c824075a1f7d9ad53db8ed6afb",
+      "sourceBytes": 7880101,
+      "sourceWidth": 640,
+      "sourceHeight": 480,
+      "startS": 22.0,
+      "durationS": 4.0
+    },
+    {
+      "id": "red_light_cyclist",
+      "title": "Car Blows Red Light at Mass Ave and Highland",
+      "page": "https://archive.org/details/car-blows-red-light-at-mass-ave-and-highland",
+      "url": "https://archive.org/download/car-blows-red-light-at-mass-ave-and-highland/car-blows-red-light-at-mass-ave-and-highland.ia.mp4",
+      "author": "Steve Revilak",
+      "date": "2021-07-28",
+      "license": "Public Domain Mark 1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "content": "Cyclist's view at a red light: cross traffic, a car running the light",
+      "sourceSha1": "11a45e3491b3cf60f2c9b92416d1554f741feff7",
+      "sourceBytes": 5771165,
+      "sourceWidth": 640,
+      "sourceHeight": 480,
+      "startS": 39.5,
+      "durationS": 4.0
+    },
+    {
+      "id": "appleton_mass_ave",
+      "title": "Traffic at Appleton Street and Mass Ave",
+      "page": "https://archive.org/details/appleton-mass-ave-traffic",
+      "url": "https://archive.org/download/appleton-mass-ave-traffic/appleton-mass-ave-traffic.mp4",
+      "author": "Steve Revilak",
+      "date": "2020-05-27",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "content": "Traffic at Appleton St and Massachusetts Ave, Arlington MA, from a moving bicycle",
+      "sourceSha1": "dd4dd859fc773b6d2dcfb9b2c998160e46446b6f",
+      "sourceBytes": 3418437,
+      "sourceWidth": 853,
+      "sourceHeight": 480,
+      "startS": 12.0,
+      "durationS": 4.0
+    }
+  ]
+}
