@@ -35,6 +35,8 @@ class SurveySession(private val context: Context) {
     private val clips = ArrayList<ClipInfo>()
     @Volatile var lastClipUri: Uri? = null; private set
 
+    val expectedSurveyLens: String? = profile.lenses.firstOrNull { it.role == com.motionscout.profile.LensRole.ULTRAWIDE }?.id
+
     init { bus.subscribe("clip-recorder", recorder::onFrame) }
 
     fun start() { gyro.start(); thermal.start() }
@@ -77,12 +79,13 @@ class SurveySession(private val context: Context) {
             createdAtUtc = Instant.now().toString(), appGitSha = BuildConfig.GIT_SHA,
             device = "${Build.MANUFACTURER} ${Build.MODEL} Android ${Build.VERSION.RELEASE} ${Build.VERSION.INCREMENTAL}",
             logicalCameraId = profile.logicalCameraId, surveyZoomRequested = camera.surveyZoom,
-            expectedSurveyPhysicalId = profile.lenses.firstOrNull { it.role == com.motionscout.profile.LensRole.ULTRAWIDE }?.id,
+            expectedSurveyPhysicalId = expectedSurveyLens,
             analysisSize = camera.analysisSize?.let { "${it.width}x${it.height}" },
             cameraFpsNow = stats.cameraFps(), pipeline = stats.summary(),
             gyroSamplesBuffered = gyro.buffer.count(), thermalStatusNow = thermal.statusName(),
             thermalStatusesSeen = thermal.seen.sorted(), thermalHeadroom10s = thermal.headroom().takeUnless { it.isNaN() },
             clips = synchronized(clips) { clips.toList() }, lastError = camera.lastError,
+            zoomReapplies = camera.zoomGuard.reapplies, offTargetZoomResults = camera.zoomGuard.offTargetResults,
             busSubscribers = bus.subscriptions.map { "${it.name}: frames=${it.frames} errors=${it.errors}" },
         )
         val json = ProbeJson.encodeToString(Phase1Report.serializer(), report)
@@ -128,4 +131,8 @@ data class Phase1Report(
     val clips: List<ClipInfo>,
     val lastError: String?,
     val busSubscribers: List<String>,
+    /** Times the survey zoom was requested again (camera reopened, or results off target for 0.5 s). */
+    val zoomReapplies: Int = 0,
+    /** Capture results whose zoom ratio was not the survey zoom. */
+    val offTargetZoomResults: Long = 0,
 )

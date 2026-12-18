@@ -35,3 +35,12 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 - The full stats JSON from step 9.
 - Yes/no: is the preview the same wide view as the stock camera at 0.6×? Any stutter, freeze or error line in the HUD?
 - The zip from step 8 (attached or uploaded).
+
+### Phase 1 re-check (build 0.1.1-phase1, zoom fix D-030)
+1. Install the new `app-debug.apk` (CI artifact `motionscout-debug-apk` from the latest green run on the branch).
+2. Open MotionScout. The HUD should say `phys 3`, `zoom 0.60` and show no ⚠ line. Is the preview as wide as the stock camera at 0.6×?
+3. Leave the app (Home button) for 5 s and come back. Within about a second the HUD should be back at `phys 3`;
+   `zoom re-applied` goes up by 1.
+4. Outdoors, with people and cars: **Rec 10s** (gray ½), then **Share bundle**.
+5. **Export stats** and send the JSON. Pass: `physicalCameraFrames` is (almost) all "3"; frames on "2" only for the
+   ~0.3 s after each reopen.

@@ -74,9 +74,16 @@ Measured from the clip, by me (manifest, frames.bin, meta.jsonl, gyro.bin):
 | Latency (sensor start-of-exposure → analyzer) | median 93.7 ms, p95 100.2 ms, max 117.0 ms | recorded |
 | Exposure | 20.0 ms, ISO 1,058–1,509 (indoor, dim) | recorded |
 | C3 scene | indoors (floor, furniture, walking feet), **not** a street or park with people and cars | ❌ not yet |
-| C1 "same wide view as the stock 0.6×" | not yet answered | ⏳ |
-| C4 stats JSON | not received | ⏳ |
+| C1 "same wide view as the stock 0.6×" | Mark: "It looks like 1x" | ❌ → bug D-030 |
+| C4 stats JSON | received: [phase1_stats_run1.json](phase1_stats_run1.json) | ✅ (see below) |
 
+- **Stats export (run 1):**
+  - 3,481 frames; 3,482 capture results; metadata hit rate 99.94 %.
+  - Analysis FPS per second: median 30.02, p95 30.27, min 0 (camera closed), max 66.5 (burst on reopen).
+  - Latency: median 86.1 ms, p95 98.7 ms. Handle time: median 16.6 ms, p95 25.6 ms.
+  - Thermal NONE throughout, headroom 0.44. Last error none; clip recorder 0 errors.
+  - **Frames per physical camera: 2 → 924, 3 → 2,555.** The survey zoom was lost after the camera reopened (D-030),
+    which explains the "looks like 1x".
 - **Privacy:** the clip shows the inside of a home, so it is **not** committed. `testdata/phone/phase1_clip_no_images.zip` keeps
   its timestamps, arrival times, rotation, metadata and gyro unchanged, with every frame replaced by 2×2 zeros.
 - **`PhoneClipTest` (2 tests) on that file:** 301 frames at 33.333 ± 0.01 ms; zoom 0.6, lens 3 and focal length 1.86 on every frame;

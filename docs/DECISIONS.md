@@ -250,3 +250,15 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - **Decision:** the box tolerance goes from 2 px to 6 px (≈1 % of the 640 px image). Score tolerance stays at 0.02 and labels
   must still match exactly. A real model change still fails.
 - **Status:** FINAL.
+
+## D-030 Survey zoom must be set again whenever the camera reopens
+- **Finding (Mark's device check, 2026-12-18):** in the first stats export (`docs/proof/phase1_stats_run1.json`), 924 of 3,481
+  frames were on physical camera **2 (main, 1×)** and 2,555 on 3 (ultrawide). The analysis FPS samples include 0 (camera closed)
+  and 66.5 (burst on reopen). Mark saw the preview at "1x". His clip, recorded earlier, was on lens 3 for all 301 frames.
+- **Cause (most likely, consistent with the data):** CameraX resets zoom to its default (1.0) when the camera closes, for example
+  when the app goes to the background for the Share sheet. Phase 1 called `setZoomRatio(0.6)` only once, after binding.
+- **Fix:** (1) call `setZoomRatio(surveyZoom)` on every `CameraState.OPEN`. (2) `ZoomGuard` watches each capture result's
+  CONTROL_ZOOM_RATIO and asks again once 15 consecutive results (0.5 s) are off target, at most once per second.
+  (3) The HUD shows a warning when the active lens is not the survey lens, plus a re-apply counter.
+  (4) The stats export reports `zoomReapplies` and `offTargetZoomResults`. Covered by `ZoomGuardTest` (4); still to be verified on the device.
+- **Status:** FINAL pending device re-check.

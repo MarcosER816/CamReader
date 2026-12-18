@@ -11,6 +11,7 @@ import android.util.Size
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -27,6 +28,7 @@ import com.motionscout.pipeline.FrameMetaCache
 import com.motionscout.pipeline.PixelFormat
 import com.motionscout.pipeline.PlanePacker
 import com.motionscout.pipeline.SessionStats
+import com.motionscout.pipeline.ZoomGuard
 import com.motionscout.profile.DeviceCameraProfile
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -50,6 +52,10 @@ class SurveyCamera(
     @Volatile var analysisSize: Size? = null; private set
     @Volatile var lastError: String? = null; private set
     val surveyZoom: Float get() = profile.zoomRatioMin
+    val zoomGuard = ZoomGuard(profile.zoomRatioMin)
+    private val mainExecutor = ContextCompat.getMainExecutor(context)
+
+    private fun applySurveyZoom() { camera?.cameraControl?.setZoomRatio(surveyZoom) }
 
     private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, r: TotalCaptureResult) {
@@ -63,7 +69,9 @@ class SurveyCamera(
                     frameDurationNs = r[CaptureResult.SENSOR_FRAME_DURATION],
                 ),
             )
-            stats.onCaptureResult(SystemClock.elapsedRealtimeNanos())
+            val now = SystemClock.elapsedRealtimeNanos()
+            stats.onCaptureResult(now)
+            if (zoomGuard.onResult(r[CaptureResult.CONTROL_ZOOM_RATIO], now)) mainExecutor.execute(::applySurveyZoom)
         }
     }
 
@@ -96,6 +104,14 @@ class SurveyCamera(
                 val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                 camera = cam
                 cam.cameraControl.setZoomRatio(surveyZoom)
+                // CameraX resets zoom to 1.0 whenever the camera closes (app in background, Share sheet, screen off).
+                // Set it again on every reopen; ZoomGuard catches any other drift.
+                cam.cameraInfo.cameraState.observe(owner) { st ->
+                    if (st.type == CameraState.Type.OPEN) {
+                        zoomGuard.onCameraOpened(SystemClock.elapsedRealtimeNanos())
+                        applySurveyZoom()
+                    }
+                }
                 lastError = null
             } catch (e: Exception) {
                 lastError = "${e.javaClass.simpleName}: ${e.message}"

@@ -177,9 +177,11 @@ private fun hudLines(s: SurveySession): List<String> {
         "MotionScout ${BuildConfig.VERSION_NAME} ${BuildConfig.GIT_SHA}",
         "fps camera ${f1(st.cameraFps())}  analysis ${f1(st.analysisFps())}",
         "latency ${f1(st.latencyMedianMs())} ms  handle ${f1(st.handleMedianMs())} ms",
+        meta?.physicalCameraId?.takeIf { it != s.expectedSurveyLens }?.let { "⚠ lens $it active, survey lens is ${s.expectedSurveyLens}: re-applying ${s.camera.surveyZoom}x" },
         "zoom ${meta?.zoomRatio?.let { String.format(Locale.US, "%.2f", it) } ?: "–"} (req ${s.camera.surveyZoom})  phys ${meta?.physicalCameraId ?: "–"}  f ${meta?.focalLengthMm ?: "–"} mm",
         "analysis ${size?.let { "${it.width}x${it.height}" } ?: "–"}  meta hit ${summary.metaHitRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "–"}  gyro ${s.gyro.buffer.count()}",
         "thermal ${s.thermal.statusName()}  headroom ${if (headroom.isNaN()) "n/a" else String.format(Locale.US, "%.2f", headroom)}",
+        "zoom re-applied ${s.camera.zoomGuard.reapplies}x",
         if (rec.isRecording) "REC ${(rec.progress * 100).toInt()}%" else null,
         s.camera.lastError?.let { "error: $it" },
     )

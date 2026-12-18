@@ -1,0 +1,62 @@
+{
+    "createdAtUtc": "2026-12-18T21:24:04.278839Z",
+    "appGitSha": "37bd686fc78a",
+    "device": "Xiaomi 24122RKC7G Android 17 OS4.0.3.0.XOMMIXM",
+    "logicalCameraId": "0",
+    "surveyZoomRequested": 0.6,
+    "expectedSurveyPhysicalId": "3",
+    "analysisSize": "640x480",
+    "cameraFpsNow": 29.848052816010064,
+    "pipeline": {
+        "frames": 3481,
+        "captureResults": 3482,
+        "metaHitRate": 0.9994254524561907,
+        "analysisFpsPerSecond": {
+            "n": 116,
+            "min": 0.0,
+            "median": 30.01636576894916,
+            "p95": 30.265098626929877,
+            "max": 66.53590586872639
+        },
+        "pipelineLatencyMs": {
+            "n": 1800,
+            "min": 64.144158,
+            "median": 86.113201,
+            "p95": 98.687175,
+            "max": 143.24449
+        },
+        "handleMs": {
+            "n": 1800,
+            "min": 4.370312,
+            "median": 16.6189065,
+            "p95": 25.634375,
+            "max": 37.668281
+        },
+        "physicalCameraFrames": {
+            "2": 924,
+            "3": 2555
+        }
+    },
+    "gyroSamplesBuffered": 16384,
+    "thermalStatusNow": "NONE",
+    "thermalStatusesSeen": [
+        "NONE"
+    ],
+    "thermalHeadroom10s": 0.4406667,
+    "clips": [
+        {
+            "name": "motionscout_clip_20261218_150938_compact_10s.zip",
+            "frames": 301,
+            "dropped": 0,
+            "gyroSamples": 4738,
+            "bytes": 15470899,
+            "width": 320,
+            "height": 240,
+            "format": "GRAY8"
+        }
+    ],
+    "lastError": null,
+    "busSubscribers": [
+        "clip-recorder: frames=3481 errors=0"
+    ]
+}
