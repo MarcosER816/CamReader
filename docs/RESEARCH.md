@@ -41,13 +41,14 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
 - **How we'll use it:** the Phase 0 probe uses raw Camera2 for exact per-frame metadata and timing; it is also the fallback
   if CameraX does not expose the full zoom range. Physical ids are only those returned by `getPhysicalCameraIds()`.
 
-### Device facts (public specs, to be confirmed by the probe)
-| Lens | Public spec | Probe result |
+### Device facts — confirmed by Mark's probe (docs/proof/phase0_probe.json)
+| Lens (physical id) | Public spec | Probe result (public Camera2 API) |
 |---|---|---|
-| Main | 50 MP, 24 mm eq., f/1.6, 1/1.55", OIS | **PENDING device JSON** |
-| Telephoto | 50 MP, 60 mm eq. (2.5×), f/2.0, 1/2.76", OIS, ~10 cm close focus | **PENDING** |
-| Ultrawide | 32 MP, 15 mm eq., 120°, f/2.2, 1/3.42" | **PENDING** |
-| Third-party access to UW/tele | unknown on HyperOS | **PENDING** |
+| Main (`2`) | 50 MP, 24 mm eq., f/1.6, 1/1.55", OIS | f=5.85 mm, f/1.6, sensor 8.26×6.19 mm, **4096×3072 max**, OIS, hFOV 70.4°, min focus 0.1 m, intrinsics published |
+| Telephoto (`4`) | 50 MP, 60 mm eq. (2.5×), f/2.0, OIS | f=9.0 mm, f/2.0, 5.24×3.93 mm, **4096×3072 max**, OIS, hFOV 32.5° (≈2.42× → 58 mm eq.), min focus 0.1 m, no intrinsics |
+| Ultrawide (`3`) | 32 MP, 15 mm eq., 120°, f/2.2 | f=1.86 mm, f/2.2, 4.20×3.15 mm, **3280×2464 max**, no OIS, hFOV 96.9° (0.625×), fixed focus |
+| Logical back (`0`) | — | LOGICAL_MULTI_CAMERA, LEVEL_3, zoom 0.6–10.0; auto lens switch at 1.0× and 2.4× (down: 2.3×, 0.95×); REALTIME timestamps |
+| Third-party access | unknown on HyperOS | **all three lenses reachable** via `CONTROL_ZOOM_RATIO` and via physical streams; 50 MP modes **not** exposed |
 
 ## Optical flow & geometry — OpenCV
 - **Coordinates:** `org.opencv:opencv:4.13.0` (Maven Central; AAR with `jni/arm64-v8a/libopencv_java4.so`, 24 MB). Apache-2.0 (POM).

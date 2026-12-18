@@ -29,7 +29,7 @@ object ProfileSummary {
         r.liteRt?.let { lr ->
             out += "LiteRT accelerators: ${lr.availableAccelerators}${lr.error?.let { " ERR $it" } ?: ""}"
             lr.runs.forEach { run ->
-                out += if (run.ok) "  ${run.model} ${run.accelerator}: median ${"%.1f".format(run.medianRunMs)} ms (p90 ${"%.1f".format(run.p90RunMs)}), full accel=${run.fullyAccelerated}, matches Python=${run.matchesExpected}"
+                out += if (run.ok) "  ${run.model} ${run.accelerator}: ${"%.1f".format(LiteRtTiming.endToEndMs(run))} ms/frame (write+run+read), full accel=${run.fullyAccelerated}, matches Python=${run.matchesExpected}"
                 else "  ${run.model} ${run.accelerator}: FAILED ${run.error}"
             }
         }
@@ -38,4 +38,11 @@ object ProfileSummary {
     }
 
     private fun yn(b: Boolean?) = when (b) { true -> "YES"; false -> "NO"; null -> "not measured" }
+}
+
+object LiteRtTiming {
+    /** Per-frame cost; probes from before medianTotalMs existed fall back to the sum of the medians. */
+    fun endToEndMs(r: com.motionscout.probe.LiteRtRun): Double? =
+        r.medianTotalMs ?: if (r.medianWriteMs != null && r.medianRunMs != null && r.medianReadMs != null)
+            r.medianWriteMs + r.medianRunMs + r.medianReadMs else null
 }

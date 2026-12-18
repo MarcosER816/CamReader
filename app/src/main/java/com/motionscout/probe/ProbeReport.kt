@@ -246,6 +246,11 @@ data class LiteRtRun(
     val medianWriteMs: Double? = null,
     val medianReadMs: Double? = null,
     val medianNativeMs: Double? = null,
+    /**
+     * Median of write + run + read per iteration: the real per-frame cost. On GPU, run() returns
+     * before the inference finishes and read() waits for it, so medianRunMs alone is misleading.
+     */
+    val medianTotalMs: Double? = null,
     val topDetections: List<Detection> = emptyList(),
     /** Null when the model has no expectation file (e.g. YOLOE: no drones in the sample). */
     val matchesExpected: Boolean? = null,

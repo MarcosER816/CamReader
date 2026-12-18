@@ -68,7 +68,7 @@ class LiteRtProbe(
             val full = runCatching { cm.isFullyAccelerated() }.getOrNull()
             val ins = cm.createInputBuffers()
             val outs = cm.createOutputBuffers()
-            val writes = ArrayList<Double>(); val runsMs = ArrayList<Double>(); val reads = ArrayList<Double>(); val natives = ArrayList<Double>()
+            val writes = ArrayList<Double>(); val runsMs = ArrayList<Double>(); val reads = ArrayList<Double>(); val natives = ArrayList<Double>(); val totals = ArrayList<Double>()
             var first: Double? = null
             var all: List<FloatArray> = emptyList()
             repeat(iterations + 1) { i ->
@@ -82,7 +82,7 @@ class LiteRtProbe(
                 all = outs.map { it.readFloat() } // read every output: that is the real per-frame cost
                 val rd = ms(t)
                 if (i == 0) first = w + r + rd else {
-                    writes += w; runsMs += r; reads += rd
+                    writes += w; runsMs += r; reads += rd; totals += w + r + rd
                     natives += cm.lastNativeInferenceDurationNanoseconds / 1e6
                 }
             }
@@ -99,6 +99,7 @@ class LiteRtProbe(
                 medianRunMs = Stats.median(runsMs), p90RunMs = Stats.percentile(runsMs, 90.0),
                 medianWriteMs = Stats.median(writes), medianReadMs = Stats.median(reads),
                 medianNativeMs = Stats.median(natives.filter { it > 0 }),
+                medianTotalMs = Stats.median(totals),
                 topDetections = dets,
                 matchesExpected = expected?.let { Yolo.matches(it, dets) },
             )

@@ -1,6 +1,6 @@
 # PROOF — Phase 0
 
-Status: **AWAITING DEVICE VERIFICATION** (automated proofs pass; device checks not yet done).
+Status: **DONE** — automated proofs pass, device checks done by Mark on 2026-12-18, probe committed.
 
 ## CI
 - Run that validated the Phase 0 code (commit `b43016f`):
@@ -66,14 +66,28 @@ Note on YOLOE: an earlier 20-word vocabulary **failed** this check (dog → "cat
 PyTorch). The vocabulary was narrowed to the non-COCO classes; see DECISIONS D-007. Its recall on real drones etc. is
 not tested by this job.
 
-## Device checks (Mark)
-**Not done yet.** Checklist: [../DEVICE_CHECKS.md](../DEVICE_CHECKS.md).
-- Probe JSON → `docs/proof/phase0_probe.json`: **PENDING**
-- Q1 ultrawide visible at min zoom: **PENDING**
-- Q2 visible switch to telephoto near 2.5×: **PENDING**
-- Q3 crashes / FAILED lines: **PENDING**
-- Q4 HyperOS / Android version: **PENDING**
-- On-device numbers (LiteRT GPU/CPU median, OpenCV LK/DIS ms, switch latency): **PENDING** — none are claimed until the JSON arrives.
+## Device checks (Mark, 2026-12-18)
+APK from commit `df12624` installed on the POCO F7 Ultra (`24122RKC7G`, SM8750, HyperOS OS4.0.3.0.XOMMIXM, Android 17 / SDK 37).
+- Probe JSON → [`phase0_probe.json`](phase0_probe.json): **committed**. It is the clipboard "compact" copy that Mark pasted
+  (per-frame `frames` and `rawCharacteristics` omitted by design; every summary field present). It is also a unit-test
+  fixture (`RealDeviceProfileTest`, 5 tests, pass).
+- **Q1** ultrawide visible at min zoom: **yes** (probe: physical `3`, 1.86 mm, at 0.6–0.95×).
+- **Q2** visible switch to telephoto near 2.5×: **yes** (probe: switch at 2.4×, physical `4`, 9.0 mm).
+- **Q3** crashes / FAILED lines: **none**; probe `errors` holds only the compact-copy note.
+- **Q4** HyperOS 4.0.3.0, Android 17.
+
+Measured on the device (from the JSON):
+| Item | Result |
+|---|---|
+| Zoom range (CameraX and Camera2) | 0.6–10.0 on logical `0` |
+| Lens switch latency (request → first frame from new lens) | 315.5, 379.4, 343.6, 342.0 ms |
+| Zoom-ratio apply latency (no lens change) | 215–284 ms |
+| Max still size | 4096×3072 (no max-resolution mode) |
+| Two physical streams at once | all pairs OK, incl. ultrawide+tele (~20 fps each at 640×480) |
+| Gyro | lsm6dsv, 469 Hz, delivery lag 3.0 ms; camera timestamps REALTIME |
+| OpenCV 4.13.0 | pass; LK+homography 3.6 ms (est. shift 5.02, 3.02 vs 5, 3); DIS ULTRAFAST 320×240 0.27 ms |
+| LiteRT per frame (write+run+read) | YOLO26n GPU 19.6 ms, CPU 73.9 ms; w8a32 GPU 19.6, CPU 35.9; YOLOE GPU 21.7, CPU 119.1 |
+| GPU vs Python detections | all YOLO26n runs match (person 0.914, umbrella 0.854) |
 
 ## Later CI runs on this branch
 - `7092bda` (docs + `upload-artifact@v6`): https://github.com/MarcosER816/CamReader/actions/runs/50354972878 — success.

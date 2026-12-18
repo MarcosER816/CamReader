@@ -1,64 +1,58 @@
 # DECISIONS
 
-Format: decision · why · rejected alternatives · status. "PROVISIONAL — pending probe" means the
-decision is the plan, but the device JSON (docs/proof/phase0_probe.json) decides it. After Mark's
-JSON arrives, each provisional entry is updated to FINAL with the measured numbers.
+Format: decision · why · rejected alternatives · status. Camera facts come from Mark's probe
+(docs/proof/phase0_probe.json, POCO F7 Ultra, HyperOS OS4.0.3.0, Android 17, 2026-12-18).
 
 ## D-001 Branching
-- **Decision:** all work happens on `claude/laughing-dirac-w066ex`; phases are separated by commits (and a tag per DONE phase).
+- **Decision:** all work happens on `claude/laughing-dirac-w066ex`; phases are separated by commits; STATUS.md records the commit at which each phase became DONE (tags aren't pushed: the session may push this branch only).
 - **Why:** the build session may push to that branch only. MASTER_PROMPT rule 8 asks for one branch per phase; this is the
   closest allowed. Mark can ask for per-phase branches if he wants them.
 - **Status:** FINAL unless Mark objects.
 
 ## D-002 Camera API
-- **Decision:** CameraX 1.7.0 (Preview + ImageAnalysis + ImageCapture, Camera2Interop for per-frame metadata) for the
-  app pipeline; raw Camera2 for the Phase 0 probe and as the fallback pipeline.
-- **Why:** CameraX `setZoomRatio()` maps to `CONTROL_ZOOM_RATIO` on the logical camera, which is exactly the lens-switch
-  mechanism we need, with far less lifecycle code. The probe uses raw Camera2 because it needs exact per-frame
-  `LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID` and timing.
-- **Decision rule once the JSON arrives:** if CameraX's back camera is the same logical id as Camera2's and its
-  `backZoomMin` equals Camera2's `CONTROL_ZOOM_RATIO_RANGE` min (< 1.0), use CameraX. If CameraX picks a different id or
-  clamps the range, use Camera2 for the survey/capture session.
-- **Rejected:** Camera2 everywhere (more code, no benefit if CameraX exposes the range); vendor SDKs / hidden Xiaomi APIs
-  (forbidden by rule 7).
-- **Status:** PROVISIONAL — pending probe.
+- **Decision:** CameraX 1.7.0 for the app pipeline (Preview + ImageAnalysis + ImageCapture, Camera2Interop for per-frame
+  metadata). Raw Camera2 stays for the probe, and for a two-physical-stream session if CameraX can't build one (D-019).
+- **Evidence (probe):** CameraX's DEFAULT_BACK_CAMERA is logical id `0`, the same camera Camera2 uses, and it exposes the
+  full zoom range 0.6–10.0 (`cameraX.backZoomMin/Max`), identical to `CONTROL_ZOOM_RATIO_RANGE`.
+- **Rejected:** Camera2 everywhere (no benefit now); hidden Xiaomi APIs (rule 7; not needed — everything is public).
+- **Status:** FINAL.
 
 ## D-003 Survey zoom
-- **Decision:** survey at `DeviceCameraProfile.zoomRatioMin` **only if** the sweep shows the ultrawide physical camera
-  active at that ratio (`ultrawideReachableViaZoom == true`). Otherwise 1.0× main.
-- **Not available plan:** (1) Camera2 + `CONTROL_ZOOM_RATIO` (the probe already uses this path); (2) a physical stream
-  from the ultrawide via `OutputConfiguration.setPhysicalCameraId()` (probe trial "single physical stream" tells us
-  if it works); (3) survey at 1.0× main, recorded in STATUS known limitations.
-- **Status:** PROVISIONAL — pending probe.
+- **Decision:** survey at `zoomRatioMin` = **0.6×** on logical camera `0`; the ultrawide (physical `3`) is active there.
+- **Evidence:** sweep steps 0.6–0.95 all report active physical id `3`, focal length 1.86 mm; Mark saw the wider view (Q1 yes).
+  Ultrawide horizontal FOV from focal length/sensor width = 96.9° (the 120° spec is the diagonal-ish marketing figure);
+  zoom-equivalent 0.625 (≈15 mm vs 24 mm main) — consistent.
+- **Limits:** ultrawide is 3280×2464 (8 MP readout) and **fixed focus** (min focus distance 0 diopters).
+- **Status:** FINAL.
 
 ## D-004 Optical max zoom ratio
-- **Decision:** `DeviceCameraProfile.opticalMaxZoomRatio` — the zoom ratio at which the sweep first saw the telephoto
-  physical camera become active (sweeping up). Never the hardcoded 2.5. Without a tele, 1.0.
-- **Why:** the HAL decides when it switches to the tele; below that ratio it is digitally cropping the main sensor, so
-  the switch-in ratio is the smallest ratio that actually uses tele optics. The computed value
-  `tan(hFOV_main/2)/tan(hFOV_tele/2)` from focal length/sensor size is kept as a cross-check.
-- **Not available plan:** optical max = 1.0× main; "zoom" = crop on the main sensor, using the maximum-resolution
-  stream (`SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION`) if the probe shows `ULTRA_HIGH_RESOLUTION_SENSOR` and a
-  max-res JPEG/YUV size.
-- **Status:** PROVISIONAL — pending probe.
+- **Decision:** `opticalMaxZoomRatio` = **2.4×** (observed switch-in to the telephoto, physical `4`, sweeping up).
+- **Evidence:** at 2.3× the main lens is active, at 2.4× the tele (focal 9.0 mm); computed tele zoom-equivalent from
+  focal length/sensor = 2.42× (≈58 mm), so the HAL switches as soon as the tele can frame the shot. Mark saw the jump (Q2 yes).
+  Above 2.4× everything up to 10× is digital crop on the tele.
+- **Rule kept:** code reads the value from `DeviceCameraProfile`, never a literal.
+- **Status:** FINAL.
 
-## D-005 Is lens switching automatic?
-- **Decision:** treated as automatic only if the zoom sweep shows the active physical id changing with the zoom ratio
-  (switch-in ratios + latency recorded per step). Capture timing (Phase "capture") will use the measured median/max
-  switch latency, not a guess.
-- **Not available plan:** if `CONTROL_ZOOM_RATIO` never changes the physical camera, but physical streams work, switch
-  lenses by reconfiguring the session with a physical stream (slower; latency to be measured then). Physical ids used
-  are only those advertised by `getPhysicalCameraIds()` (public API, allowed by rule 7).
-- **Status:** PROVISIONAL — pending probe.
+## D-005 Lens switching is automatic
+- **Decision:** yes — `CONTROL_ZOOM_RATIO` on logical camera `0` switches physical cameras by itself.
+- **Thresholds (probe):** up: ultrawide→main at 1.0×, main→tele at 2.4×; down: tele→main at 2.3×, main→ultrawide at 0.95×
+  (hysteresis ≈ 0.05–0.1).
+- **Latency:** request→first frame from the new lens 315.5 / 379.4 / 343.6 / 342.0 ms (median 342.8, max 379.4).
+  Even without a lens change, a new zoom ratio first appears in results 215–284 ms after the request (≈7–8 frames of
+  pipeline depth at 30 fps). The capture planner must budget **~400 ms** from "zoom" to the first usable frame.
+- **Status:** FINAL. (Faster alternative in D-019.)
 
 ## D-006 Detection model and accelerator
-- **Decision:** YOLO26n, LiteRT, NMS-free head (`nms=False`), FP32 file on the GPU accelerator (the GPU runs it in FP16);
-  `w8a32` (INT8 weights, 2.8 MB) kept as the CPU candidate. Pick per accelerator from the on-device benchmark.
-- **Why:** NMS-free output (1000×6 rows) needs no NMS code on the phone; both files pass the COCO check in CI.
-- **NPU:** deferred. LiteRT's Qualcomm path lists SM8750 as supported, but needs Qualcomm runtime libraries delivered
-  outside Maven; revisit only if the GPU latency is not good enough.
-- **Rejected:** full INT8 (`quantize=8`) — the export disables the NMS-free head for INT8.
-- **Status:** model choice FINAL (CI-validated); accelerator PROVISIONAL — pending on-device benchmark.
+- **Decision:** YOLO26n FP32 on the **GPU** accelerator for live detection; `w8a32` on CPU is the fallback; NPU deferred.
+- **Evidence (50 runs, sample image, per-frame write+run+read medians):**
+  YOLO26n FP32 GPU **19.6 ms** · w8a32 GPU 19.6 ms · FP32 CPU 73.9 ms · w8a32 CPU 35.9 ms ·
+  YOLOE-26n GPU 21.7 ms · YOLOE-26n CPU 119.1 ms. All GPU runs fully accelerated; all YOLO26n GPU/CPU outputs match the
+  Python reference (person 0.914, umbrella 0.854).
+- **Measurement note:** on GPU `run()` returns in ~0.5 ms; the wait for the result lands in the output read (~18 ms).
+  Only the sum is meaningful; the probe now records `medianTotalMs` per iteration.
+- **GPU first-time init:** 1.94 s (shader compile), later models 0.28–0.56 s → load models once at startup.
+- **NPU:** not needed at 20 ms/frame; revisit if the full pipeline misses its frame budget.
+- **Status:** FINAL.
 
 ## D-007 Open-vocabulary classes (drone, helicopter, fish, trailer, floating plant)
 - **Decision:** YOLOE-26n-seg exported with **only** the five non-COCO words; YOLO26n handles all COCO classes.
@@ -94,10 +88,10 @@ JSON arrives, each provisional entry is updated to FINAL with the measured numbe
 - **Status:** FINAL (design).
 
 ## D-011 SDK levels
-- **Decision:** minSdk 34, targetSdk 36 (Android 16 = the phone), compileSdk 37.1.
-- **Why:** minSdk 34 is LiteRT's Qualcomm NPU requirement and below the phone's 36, so an unexpected OS version
-  doesn't block install; compileSdk 37.1 is required by Compose BOM 2026.12.00 (AAR metadata); targetSdk 36 keeps
-  Android 16 runtime behaviour, matching the device.
+- **Decision:** minSdk 34, targetSdk 36, compileSdk 37.1.
+- **Probe:** the phone runs **Android 17 (SDK 37)**, HyperOS OS4.0.3.0 — not Android 16 as the master prompt says.
+  targetSdk 36 keeps Android-16 behaviour on it (worked: no crash, all sections OK). Raising targetSdk to 37 is a
+  separate, later change (would need re-checking camera/permission behaviour changes in Android 17).
 - **Status:** FINAL.
 
 ## D-012 Build toolchain
@@ -133,3 +127,30 @@ JSON arrives, each provisional entry is updated to FINAL with the measured numbe
 - **Decision:** accept for now: unminified debug dex (~40 MB), OpenCV (24 MB), models (24 MB). Sideloaded only.
 - **Later:** R8 on a release build if size becomes a problem.
 - **Status:** FINAL for Phase 0.
+
+## D-018 No 50 MP stills for third-party apps
+- **Finding:** every back camera exposes at most **4096×3072 (12.6 MP)** JPEG/YUV (main, tele), 3280×2464 on the
+  ultrawide. No `ULTRA_HIGH_RESOLUTION_SENSOR` capability, no maximum-resolution stream map, `SENSOR_PIXEL_MODE` not
+  settable. The 50 MP sensors are only reachable binned.
+- **Decision:** "high-resolution still" = 4096×3072 from the active lens; virtual zoom crops that. Recorded as a known
+  limitation. (No private APIs — rule 7.)
+- **Status:** FINAL.
+
+## D-019 Two lenses can stream at once (design option, needs Mark's decision later)
+- **Finding:** on logical camera `0`, sessions with two physical streams configured and delivered ~20–23 fps each for
+  every pair: main+ultrawide, main+tele, **ultrawide+tele** (640×480 each). `getConcurrentCameraIds` = [[1],[0,1]]
+  (front+back logical), separate from this.
+- **Implication:** survey could run on the ultrawide while the tele streams continuously, removing the ~340 ms lens
+  switch from the capture path. Not adopted yet: the master prompt specifies zoom-ratio switching; the capture phase
+  will compare both and ask Mark. Not yet tested: a full-size (4096×3072) still from one physical camera while the other streams.
+- **Status:** OPEN (option recorded).
+
+## D-020 Camera geometry inputs
+- **Facts:** main f=5.85 mm, sensor 8.258×6.193 mm, 4096×3072, published intrinsics f_x=2908.1, f_y=2909.7,
+  c=(2069.7, 1502.6) px, zero distortion; ultrawide f=1.86 mm, 4.198×3.154 mm, f_x=1425.1, distortion
+  [-0.006859, 0.01345, -0.007017]; tele f=9.0 mm, 5.243×3.932 mm, **intrinsics not published (zeros)**,
+  min focus 0.1 m. Main lens: 2·atan(4096/2/2908.1)=70.3° vs 70.4° from focal/sensor — they agree.
+- **Decision:** use published intrinsics where non-zero, else f_px = f_mm · width_px / sensor_width_mm.
+- Timestamps are `REALTIME` on all cameras (same clock as the gyro; gyro measured 469 Hz, delivery lag 3.0 ms median).
+- **Status:** FINAL.
+
