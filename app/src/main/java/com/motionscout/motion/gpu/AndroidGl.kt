@@ -84,6 +84,27 @@ class AndroidGl : Gl {
         GLES31.glUnmapBuffer(GLES31.GL_SHADER_STORAGE_BUFFER)
     }
 
+    override fun textureArrayR8ui(width: Int, height: Int, layers: Int): Int {
+        val t = IntArray(1); GLES31.glGenTextures(1, t, 0)
+        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D_ARRAY, t[0])
+        GLES31.glTexStorage3D(GLES31.GL_TEXTURE_2D_ARRAY, 1, GLES31.GL_R8UI, width, height, layers)
+        for ((p, v) in listOf(GLES31.GL_TEXTURE_MIN_FILTER to GLES31.GL_NEAREST, GLES31.GL_TEXTURE_MAG_FILTER to GLES31.GL_NEAREST,
+            GLES31.GL_TEXTURE_WRAP_S to GLES31.GL_CLAMP_TO_EDGE, GLES31.GL_TEXTURE_WRAP_T to GLES31.GL_CLAMP_TO_EDGE)) GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D_ARRAY, p, v)
+        checkError("textureArrayR8ui(${width}x$height x $layers)")
+        return t[0]
+    }
+
+    override fun copyBufferToLayer(texture: Int, buffer: Int, offsetBytes: Int, width: Int, height: Int, layer: Int) {
+        GLES31.glBindBuffer(GLES31.GL_PIXEL_UNPACK_BUFFER, buffer)
+        GLES31.glPixelStorei(GLES31.GL_UNPACK_ALIGNMENT, 4)
+        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D_ARRAY, texture)
+        GLES31.glTexSubImage3D(GLES31.GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_BYTE, offsetBytes)
+        GLES31.glBindBuffer(GLES31.GL_PIXEL_UNPACK_BUFFER, 0)
+    }
+
+    override fun bindTextureArray(unit: Int, texture: Int) { GLES31.glActiveTexture(GLES31.GL_TEXTURE0 + unit); GLES31.glBindTexture(GLES31.GL_TEXTURE_2D_ARRAY, texture) }
+    override fun barrierForCopy() = GLES31.glMemoryBarrier(GLES31.GL_PIXEL_BUFFER_BARRIER_BIT)
+    override fun deleteTexture(texture: Int) = GLES31.glDeleteTextures(1, intArrayOf(texture), 0)
     override fun finish() = GLES31.glFinish()
     override fun deleteBuffer(buffer: Int) = GLES31.glDeleteBuffers(1, intArrayOf(buffer), 0)
     override fun deleteProgram(program: Int) = GLES31.glDeleteProgram(program)

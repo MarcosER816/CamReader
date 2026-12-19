@@ -254,3 +254,40 @@ blobs. The CPU benchmarks (640 and 1280) are unchanged by the fixed blob order.
 | CPU side: regions | ≈ 2 ms (full-frame scan) | 0.18 ms (list of changed pixels) |
 
 Full suite: 91 tests, 0 failures, 2 skipped (local-only clip tests), lint clean. CI run 50436906112 green on `40b3595` (GpuChangeTest 4 tests and SparseRegionsTest ran, 0 skipped); APK artifact `motionscout-debug-apk` of that run.
+
+## Round 6: old frames as a texture array read with `textureGather` (D-039; version `0.2.5-phase2`)
+### Exactness (Mesa llvmpipe; real output, local run 2026-12-19)
+```
+GPU: gpu: llvmpipe (LLVM 20.1.2, 256 bits) | OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5, prep fused, warp buffer
+changed px: CPU 5150, union 5150, differing 0 (0.000 % of union)
+blobs: CPU 121, GPU 121, CPU blobs with a GPU blob within 1 work px: 121; frames with an identical blob list (same order): 38 of 38
+GPU: gpu: llvmpipe ..., prep fused, warp texture
+changed px: CPU 5150, union 5150, differing 0 (0.000 % of union)
+blobs: CPU 121, GPU 121, CPU blobs with a GPU blob within 1 work px: 121; frames with an identical blob list (same order): 38 of 38
+GPU: gpu: llvmpipe ..., prep three_pass, warp buffer
+changed px: CPU 5150, union 5150, differing 0 (0.000 % of union)
+blobs: CPU 121, GPU 121, ...; frames with an identical blob list (same order): 38 of 38
+GPU: gpu: llvmpipe ..., prep three_pass, warp texture
+changed px: CPU 5150, union 5150, differing 0 (0.000 % of union)
+blobs: CPU 121, GPU 121, ...; frames with an identical blob list (same order): 38 of 38
+gpu: llvmpipe ..., prep three_pass, warp buffer: 44 % of the view changed: 118422 changed px (list holds 76800): full-mask path, same mask and blobs as the CPU
+gpu: llvmpipe ..., prep three_pass, warp texture: 44 % of the view changed: 118422 changed px (list holds 76800): full-mask path, same mask and blobs as the CPU
+self-test: ... prep three_pass, warp buffer ... warpTimesMs={BUFFER=14.655653, TEXTURE=19.171201}, warpCheck=texture = buffer (75996 of 1228800 px changed in the check), pass=true
+```
+First-frame check, shown to work: with two gather taps swapped on purpose (one local run, not committed), the check
+said `texture differs from buffer: 227 px, statistics differ; using buffer`, the stage reported
+`warp buffer (texture check failed)` and its mask still matched the CPU (1 px differs, as before).
+
+### Time on Mesa (software GPU; texture sampling is done in software there, so this says nothing about the Adreno 830)
+| | warp buffer | warp texture |
+|---|---|---|
+| first-frame timing, warp passes (+ copy for texture), median | 14.7 ms | 19.2 ms |
+| GPU change step, summed over 40 frames, prep three_pass | 892 ms | 1025 ms |
+| GPU change step, summed over 40 frames, prep fused | 1434 ms | 1544 ms |
+
+So Mesa keeps the buffer variant. On the phone the HUD line `change stage:` says which variant the Adreno chose. The
+probe's `gpu change` JSON has both timings (`warpTimesMs`) and the check (`warpCheck`).
+
+Full suite: 91 tests, 0 failures, 2 skipped (local-only clip tests); GpuChangeTest 4 tests (now covering all prep × warp
+pairs) and SparseRegionsTest ran, 0 skipped; lint 0 errors (10 warnings, all about versions or the manifest, none in
+the GPU code). CI run: PENDING.

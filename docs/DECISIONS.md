@@ -583,3 +583,43 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     if the change stage is the slower branch; the phone's `change.wait` will tell.
   - *Profile on the phone:* the probe section `gpu change` now reports the time of each pass (`gpuPassesMs`), the CPU-side
     parts (`gpuStagesMs`), the prep choice and the device limits.
+
+## D-039 Old frames as a texture array, read with `textureGather` (Phase 2, Mark: "do the textures with textureGather too")
+- **What:** a second way for the statistics and final passes to read the old frames. Each warped pixel needs the 2×2
+  neighbours of a sub-pixel position in an old frame. The buffer variant (D-037) loads them as 4 separate reads from
+  the ring storage buffer (each read unpacks 1 byte from a 4-byte word). The texture variant keeps the 9 ring frames
+  also as an R8UI 2-D texture array (1280×960 × 9 layers, NEAREST, clamped) and gets all 4 with one `textureGather`,
+  through the GPU's texture cache, which is laid out in 2-D. After the prep pass the new blurred frame is copied
+  from the ring buffer into its layer on the GPU (`glTexSubImage3D` from a pixel-unpack buffer, after
+  `PIXEL_BUFFER_BARRIER_BIT`; ES 3.1 §7.11.2). The current frame is read with `texelFetch`.
+- **Same result, by construction and by test.**
+  - Gather order: the spec returns the texels in the order (i0,j1), (i1,j1), (i1,j0), (i0,j0) (§8.13, figure 8.4).
+  - Position: the gather is centred on the corner (sx+1, sy+1), half-way between texels, so it picks texels sx and
+    sx+1 with a margin of half a texel against rounding.
+  - Edges: taps outside the frame are set to 0 in the shader. ES 3.1 has no border colour, and OpenCV's
+    BORDER_CONSTANT is 0.
+  - Arithmetic: the same fixed-point weights as the buffer variant.
+  - Tests: CPU = GPU for all 4 variant pairs (prep fused or three_pass × warp buffer or texture), and in the
+    full-mask test with both warps.
+- **Chosen per device, and checked on the device.** As with prep (D-038), the first frame times both variants:
+  2 warm-up rounds, then 5 rounds, median. The texture variant's time includes its copy. The faster variant is kept.
+  Before trusting the texture variant, the detector also runs both variants once on a synthetic scene and compares
+  them bit for bit: noise and tolerance per tile, count and full mask. The scene is smooth with light noise; the newest
+  frame has a +50 block, under a 3.37 / −2.61 px warp with a 0.002 rad roll. If they differ, the buffer variant is used
+  and the HUD says `(texture check failed)`.
+  - The check works: on Mesa, with two gather taps swapped on purpose (one run, not committed), it reported
+    "texture differs from buffer: 227 px, statistics differ; using buffer". It then fell back, and the mask still
+    matched the CPU.
+- **Measured on Mesa llvmpipe (software GPU, NOT the phone): the texture variant is slower there**, as expected,
+  because llvmpipe does texture sampling in software.
+  - Warp passes with the copy, median: buffer 14.7 ms, texture 19.2 ms.
+  - The GPU step, summed over 40 frames: buffer 892 ms, texture 1025 ms (three_pass prep).
+  - So on Mesa the buffer variant is chosen. Whether the texture variant wins on the Adreno 830 can only be seen on
+    the phone: the HUD line `change stage:` names the chosen warp. The probe's `gpu change` JSON gives both times
+    (`warpTimesMs`) and the check (`warpCheck`).
+- **Limits:** ES 3.1 guarantees MAX_TEXTURE_SIZE ≥ 2048, MAX_ARRAY_TEXTURE_LAYERS ≥ 256 and
+  MAX_COMPUTE_TEXTURE_IMAGE_UNITS ≥ 16 (tables 20.40, 20.45). This uses 1280×960, 9 layers and 1 unit. The storage
+  bindings stay at 0–3.
+- **Cost**, only when the texture variant is chosen: 11 MB of GPU memory for the texture array, next to the ring buffer
+  it mirrors, and one 1.2 MB copy on the GPU per frame. If the buffer variant wins, the texture is freed after the
+  first frame.

@@ -44,7 +44,8 @@ class GpuChangeTest {
     /** Same frames and homographies into both detectors; compare masks, noise, tolerance and blobs frame by frame. */
     @Test fun gpuMaskMatchesCpu() {
         gpu!!.close()
-        for (prep in GpuChangeDetector.Prep.entries) maskMatchesCpu(GpuChangeDetector(MotionConfig(), LwjglGl.tryThread().first!!, prepChoice = prep))
+        for (prep in GpuChangeDetector.Prep.entries) for (warp in GpuChangeDetector.Warp.entries)
+            maskMatchesCpu(GpuChangeDetector(MotionConfig(), LwjglGl.tryThread().first!!, prepChoice = prep, warpChoice = warp))
     }
 
     private fun maskMatchesCpu(gpuDet: GpuChangeDetector) {
@@ -107,9 +108,14 @@ class GpuChangeTest {
 
     /** More changed pixels than the list holds (a 44 % of the view changes at once): the GPU reads the full mask instead. */
     @Test fun gpuFullMaskFallbackMatchesCpu() {
+        gpu!!.close()
+        for (warp in GpuChangeDetector.Warp.entries) fullMaskMatchesCpu(GpuChangeDetector(MotionConfig(), LwjglGl.tryThread().first!!, warpChoice = warp))
+    }
+
+    private fun fullMaskMatchesCpu(gpuDet: GpuChangeDetector) {
         val w = 1280; val h = 960; val scale = w / 320.0
         val cfg = MotionConfig()
-        val cpu = ChangeDetector(cfg); val gpuDet = GpuChangeDetector(cfg, gpu!!)
+        val cpu = ChangeDetector(cfg)
         val a = SyntheticScene.texture(11, w, h, 1.0)
         val b = a.clone(); SyntheticScene.texture(12, w, h, 1.0).submat(150, 750, 200, 1100).copyTo(b.submat(150, 750, 200, 1100))
         val id = ChangeDetector.scaled(Mat.eye(3, 3, CvType.CV_64F), 1.0 / scale); val timer = StageTimer()
@@ -122,7 +128,7 @@ class GpuChangeTest {
             assertTrue("frame $i: masks differ on $diff px", diff <= 0.001 * changed + 2)
             assertEquals("frame $i blobs", bc.map { listOf(it.x, it.y, it.w, it.h, it.area) }, bg.map { listOf(it.x, it.y, it.w, it.h, it.area) })
         }
-        println("44 % of the view changed: $changed changed px (list holds ${gpuDet.cap}): full-mask path, same mask and blobs as the CPU")
+        println("${gpuDet.backend}: 44 % of the view changed: $changed changed px (list holds ${gpuDet.cap}): full-mask path, same mask and blobs as the CPU")
         gpuDet.close()
         assertTrue("the cut must overflow the list ($changed ≤ ${w * h / 16})", changed > w * h / 16)
     }
@@ -133,6 +139,7 @@ class GpuChangeTest {
         val r = com.motionscout.motion.gpu.GpuSelfTest.run({ LwjglGl() })
         println("self-test: $r")
         assertTrue(r.toString(), r.pass && r.error == null)
+        assertTrue("texture warps must equal buffer warps: ${r.warpCheck}", r.warpCheck!!.startsWith("texture = buffer"))
     }
 
     /** The whole engine with the GPU stage finds the same small objects as with the CPU stage, at 1280×960. */

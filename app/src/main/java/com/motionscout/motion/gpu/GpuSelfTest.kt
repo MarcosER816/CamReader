@@ -40,6 +40,11 @@ data class GpuSelfTestReport(
     /** Prep variant this GPU chose, and the timing it chose by (ms, median). */
     val prepMode: String? = null,
     val prepTimesMs: Map<String, Double> = emptyMap(),
+    /** Warp variant this GPU chose ("BUFFER" loads or "TEXTURE" textureGather), and the timing it chose by (ms, median). */
+    val warpMode: String? = null,
+    val warpTimesMs: Map<String, Double> = emptyMap(),
+    /** Whether texture warps gave exactly the buffer result on this GPU (checked at the first frame; if not, buffer warps are used). */
+    val warpCheck: String? = null,
     val pass: Boolean = false,
     val error: String? = null,
 )
@@ -57,7 +62,7 @@ object GpuSelfTest {
             return GpuSelfTestReport(error = "GPU start: ${e.javaClass.simpleName}: ${e.message}")
         }
         val cpu = ChangeDetector(cfg)
-        val prof = try { GpuChangeDetector(cfg, GlThread("gpu-selftest-profile", makeGl), profile = true) } catch (e: Throwable) { null }
+        var prof: GpuChangeDetector? = null // made after the first frame, with the variants [gpu] chose
         return try {
             Core.setRNGSeed(7)
             val tex = Mat(h + 300, w + 400, CvType.CV_8U)
@@ -92,6 +97,9 @@ object GpuSelfTest {
                 t0 = System.nanoTime()
                 val blobsG = gpu.detect(img, hWork, scale, gt, true)
                 val tg = (System.nanoTime() - t0) / 1e6
+                if (i == 0) prof = try {
+                    GpuChangeDetector(cfg, GlThread("gpu-selftest-profile", makeGl), profile = true, prepChoice = gpu.prepMode, warpChoice = gpu.warpMode)
+                } catch (e: Throwable) { null }
                 val pt = StageTimer(); prof?.detect(img, hWork, scale, pt, true)
                 if (i >= 10) {
                     for (k in listOf("change.upload", "change.gpu", "change.cc")) gt.ms[k]?.let { stages.getOrPut(k) { ArrayList() } += it }
@@ -109,7 +117,7 @@ object GpuSelfTest {
             val pass = cpuPx > 500 && diffPx <= 0.01 * unionPx && bm >= 0.97 * bc && kotlin.math.abs(bg - bc) <= 0.03 * bc + 1
             GpuSelfTestReport(gpu.backend.removePrefix("gpu: "), w, h, frames, cpuPx, unionPx, diffPx, bc, bg, bm, Stats.median(cpuMs), Stats.median(gpuMs),
                 stages.mapValues { Stats.median(it.value) ?: 0.0 }.toSortedMap(), passes.mapValues { Stats.median(it.value) ?: 0.0 }.toSortedMap(), gpu.limits,
-                gpu.prepMode.name, LinkedHashMap(gpu.prepTimesMs), pass)
+                gpu.prepMode.name, LinkedHashMap(gpu.prepTimesMs), gpu.warpMode.name, LinkedHashMap(gpu.warpTimesMs), gpu.warpCheck, pass)
         } catch (e: Throwable) {
             GpuSelfTestReport(renderer = gpu.backend.removePrefix("gpu: "), error = "${e.javaClass.simpleName}: ${e.message}")
         } finally {

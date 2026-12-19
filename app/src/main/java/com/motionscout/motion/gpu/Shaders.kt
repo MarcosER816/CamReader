@@ -168,17 +168,29 @@ void main() {
 }
 """
 
-    /** Warp of frame t−k into frame t (OpenCV warpPerspective, INTER_LINEAR, BORDER_CONSTANT 0) and the valid quad. */
-    private fun warp(nk: Int) = """
+    /** The ring: storage buffer at [binding] (buffer warps) or a texture array (texture warps). */
+    private fun ringDecl(tex: Boolean, binding: Int) =
+        if (tex) "uniform highp usampler2DArray uRing;" else "layout(std430, binding = $binding) readonly buffer Ring { uint ring[]; };"
+
+    /**
+     * Warp of frame t−k into frame t (OpenCV warpPerspective, INTER_LINEAR, BORDER_CONSTANT 0) and the valid quad.
+     * [tex]: the four bilinear taps come from one textureGather on the ring texture array instead of four buffer loads
+     * (D-039); the values and arithmetic are the same.
+     */
+    private fun warp(nk: Int, tex: Boolean) = """
 uniform int uSlot[$nk];
 uniform int uActive[$nk];
 uniform float uHinv[${9 * nk}];
 uniform float uQuad[${8 * nk}];
+""" + (if (!tex) """
 int px(uint b, int x, int y) {
     if (x < 0 || y < 0 || x >= uW || y >= uH) return 0;
     uint i = uint(y * uW + x); return int((ring[b + (i >> 2)] >> ((i & 3u) * 8u)) & 255u);
 }
 int cur(int x, int y) { return px(uint(uCur) * uint(uW * uH / 4), x, y); }
+""" else """
+int cur(int x, int y) { return int(texelFetch(uRing, ivec3(x, y, uCur), 0).r); }
+""") + """
 int warpAt(int b, int x, int y) {
     int o = 9 * b; float fx = float(x); float fy = float(y);
     float X0 = uHinv[o] * fx + uHinv[o + 1] * fy + uHinv[o + 2];
@@ -187,9 +199,20 @@ int warpAt(int b, int x, int y) {
     W = W != 0.0 ? 32.0 / W : 0.0;
     int X = int(roundEven(clamp(X0 * W, -1.0e9, 1.0e9))); int Y = int(roundEven(clamp(Y0 * W, -1.0e9, 1.0e9)));
     int sx = X >> 5; int sy = Y >> 5; int ax = X & 31; int ay = Y & 31;
+""" + (if (!tex) """
     uint base = uint(uSlot[b]) * uint(uW * uH / 4);
-    int r = px(base, sx, sy) * ((32 - ax) * (32 - ay)) + px(base, sx + 1, sy) * (ax * (32 - ay))
-          + px(base, sx, sy + 1) * ((32 - ax) * ay) + px(base, sx + 1, sy + 1) * (ax * ay);
+    int v00 = px(base, sx, sy); int v01 = px(base, sx + 1, sy); int v10 = px(base, sx, sy + 1); int v11 = px(base, sx + 1, sy + 1);
+""" else """
+    if (sx < -1 || sy < -1 || sx >= uW || sy >= uH) return 0; // all four taps outside the frame
+    // One gather of the 2×2 texels around the corner (sx+1, sy+1). Order (GLSL spec): x = (i0, j1), y = (i1, j1),
+    // z = (i1, j0), w = (i0, j0). The texture clamps at its edges, so taps outside the frame are zeroed here
+    // (BORDER_CONSTANT 0; ES 3.1 has no border-colour mode).
+    uvec4 q = textureGather(uRing, vec3((float(sx) + 1.0) / float(uW), (float(sy) + 1.0) / float(uH), float(uSlot[b])), 0);
+    bool inX0 = sx >= 0; bool inX1 = sx + 1 < uW; bool inY0 = sy >= 0; bool inY1 = sy + 1 < uH;
+    int v00 = inX0 && inY0 ? int(q.w) : 0; int v01 = inX1 && inY0 ? int(q.z) : 0;
+    int v10 = inX0 && inY1 ? int(q.x) : 0; int v11 = inX1 && inY1 ? int(q.y) : 0;
+""") + """
+    int r = v00 * ((32 - ax) * (32 - ay)) + v01 * (ax * (32 - ay)) + v10 * ((32 - ax) * ay) + v11 * (ax * ay);
     return clamp((r * 32 + 16384) >> 15, 0, 255); // weights × 32 = OpenCV's 15-bit fixed point, exact here
 }
 bool inQuad(int b, int x, int y) {
@@ -209,20 +232,20 @@ bool inQuad(int b, int x, int y) {
      * One workgroup per (tile, baseline): histogram of D, and per G level the count and ΣD² of valid pixels.
      * The histogram is accumulated into the stats buffer, which [params] clears again after use.
      */
-    fun sample(nk: Int, tx: Int, ty: Int) = HEAD + """
+    fun sample(nk: Int, tx: Int, ty: Int, tex: Boolean = false) = HEAD + """
 #define TX $tx
 #define TY $ty
 #define T ${tx * ty}
 #define STRIDE ${256 + 2 * tx * ty * 256}
 layout(local_size_x = 128) in;
-layout(std430, binding = 0) readonly buffer Ring { uint ring[]; };
+${ringDecl(tex, 0)}
 layout(std430, binding = 1) readonly buffer G8 { uint g8[]; };
 layout(std430, binding = 2) buffer Stat { uint stat[]; };
 $FRAME
 uniform int uF;
 uniform int uSW;
 uniform int uSH;
-${warp(nk)}
+${warp(nk, tex)}
 #define LOWD 8
 shared uint hist[256];
 shared uint cnt[256];
@@ -308,7 +331,7 @@ void main() {
      * Lazy: a pair's second baseline is only tested if the first said yes, and the cheap noise-only bound D ≤ round(K·s − ½)
      * is tested before interpolating ε (ε·G ≥ 0, so it can only raise the threshold).
      */
-    fun final(cfg: MotionConfig, nk: Int, tx: Int, ty: Int, ks: List<Int>): String {
+    fun final(cfg: MotionConfig, nk: Int, tx: Int, ty: Int, ks: List<Int>, tex: Boolean = false): String {
         val pairs = cfg.changePairs.joinToString(" || ") { (a, b) -> "(ch(${ks.indexOf(a)}, x, y) && ch(${ks.indexOf(b)}, x, y))" }.ifEmpty { "false" }
         return HEAD + """
 #define TX $tx
@@ -316,14 +339,14 @@ void main() {
 #define T ${tx * ty}
 #define NK $nk
 layout(local_size_x = 16, local_size_y = 8) in;
-layout(std430, binding = 0) readonly buffer Ring { uint ring[]; };
+${ringDecl(tex, 0)}
 layout(std430, binding = 1) readonly buffer G8 { uint g8[]; };
 ${parBlock(nk, tx * ty, 2)}
 layout(std430, binding = 3) writeonly buffer Mask { uint outMask[]; };
 $FRAME
 uniform int uBorder;
 uniform int uCap;
-${warp(nk)}
+${warp(nk, tex)}
 shared float sPar[NK * (1 + T)];
 shared int sBase[NK];
 uint g(int x, int y) { uint i = uint(y * uW + x); return (g8[i >> 2] >> ((i & 3u) * 8u)) & 255u; }

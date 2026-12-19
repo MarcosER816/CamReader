@@ -32,6 +32,15 @@ interface Gl {
     fun barrierForRead()
     /** Copies [into].remaining() bytes from [offsetBytes] of the buffer into [into]. Waits for the GPU. */
     fun read(buffer: Int, offsetBytes: Int, into: ByteBuffer)
+    /** An immutable 2-D array texture, R8UI (one byte per texel), NEAREST, clamped to the edge. */
+    fun textureArrayR8ui(width: Int, height: Int, layers: Int): Int
+    /** Copies [width]×[height] bytes from [buffer] at [offsetBytes] into [layer] of [texture], on the GPU (pixel unpack). */
+    fun copyBufferToLayer(texture: Int, buffer: Int, offsetBytes: Int, width: Int, height: Int, layer: Int)
+    /** Binds [texture] (2-D array) to texture unit [unit]. */
+    fun bindTextureArray(unit: Int, texture: Int)
+    /** Makes shader writes visible to pixel unpack from a buffer (PIXEL_BUFFER_BARRIER_BIT), before [copyBufferToLayer]. */
+    fun barrierForCopy()
+    fun deleteTexture(texture: Int)
     /** Waits until the GPU has finished all work (only for profiling). */
     fun finish()
     fun deleteBuffer(buffer: Int)

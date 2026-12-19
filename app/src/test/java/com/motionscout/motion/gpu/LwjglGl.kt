@@ -85,6 +85,27 @@ class LwjglGl : Gl {
         GLES30.glUnmapBuffer(GLES31.GL_SHADER_STORAGE_BUFFER)
     }
 
+    override fun textureArrayR8ui(width: Int, height: Int, layers: Int): Int {
+        val t = GLES20.glGenTextures()
+        GLES20.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, t)
+        GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY, 1, GLES30.GL_R8UI, width, height, layers)
+        for ((p, v) in listOf(GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_NEAREST, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_NEAREST,
+            GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE)) GLES20.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, p, v)
+        val e = GLES20.glGetError(); check(e == 0) { "textureArrayR8ui: GL error 0x%x".format(e) }
+        return t
+    }
+
+    override fun copyBufferToLayer(texture: Int, buffer: Int, offsetBytes: Int, width: Int, height: Int, layer: Int) {
+        GLES20.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, buffer)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+        GLES20.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, texture)
+        GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, width, height, 1, GLES30.GL_RED_INTEGER, GLES20.GL_UNSIGNED_BYTE, offsetBytes.toLong())
+        GLES20.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
+    }
+
+    override fun bindTextureArray(unit: Int, texture: Int) { GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit); GLES20.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, texture) }
+    override fun barrierForCopy() = GLES31.glMemoryBarrier(GLES31.GL_PIXEL_BUFFER_BARRIER_BIT)
+    override fun deleteTexture(texture: Int) = GLES20.glDeleteTextures(texture)
     override fun finish() = GLES20.glFinish()
     override fun deleteBuffer(buffer: Int) = GLES20.glDeleteBuffers(buffer)
     override fun deleteProgram(program: Int) = GLES20.glDeleteProgram(program)

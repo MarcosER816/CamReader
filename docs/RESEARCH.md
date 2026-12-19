@@ -202,6 +202,26 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
   at least 128 invocations per workgroup.
 - Mesa llvmpipe 25.2.8 reports 1024 invocations, 16 compute storage blocks, 80 bindings, 32 KB shared memory.
 
+## Texture gather (verified 2026-12-19, D-039)
+- Same ES 3.1 spec copy (above; the Khronos refpages returned HTTP 403 to automated fetch). §8.13 (p. 180):
+  `textureGather` picks the 2×2 texels by the LINEAR minification rules and returns one component of each "in the
+  order τi0j1, τi1j1, τi1j0, τi0j0" (x, y, z, w; figure 8.4); `comp` omitted means R. For 2-D array textures the layer is
+  l = clamp(⌊r + 0.5⌋, 0, d − 1). Incomplete textures return (0, 0, 0, 1).
+- §7.11.2 (p. 116): `PIXEL_BUFFER_BARRIER_BIT`: "Reads/writes of buffer objects via the PIXEL_PACK_BUFFER and
+  PIXEL_UNPACK_BUFFER bindings (ReadPixels, TexSubImage, etc.) after the barrier will reflect data written by shaders
+  prior to the barrier." Used before copying the blurred frame (written by a compute shader) into the texture.
+  `TEXTURE_FETCH_BARRIER_BIT` is only for data written by shaders; a texture written by TexSubImage needs no barrier
+  before shaders fetch from it.
+- Khronos reference page: textureGather is in GLSL ES 3.10, not 1.00 or 3.00
+  (https://registry.khronos.org/OpenGL-Refpages/es3/html/textureGather.xhtml, seen in search results only).
+- Limits (tables 20.40 and 20.45): MAX_TEXTURE_SIZE ≥ 2048, MAX_ARRAY_TEXTURE_LAYERS ≥ 256,
+  MAX_COMPUTE_TEXTURE_IMAGE_UNITS ≥ 16. The ring texture is 1280×960 × 9 layers on 1 unit: inside every ES 3.1 device.
+- Integer textures (R8UI) are not filterable: NEAREST filters keep the texture complete; gather only uses the LINEAR
+  rules to choose texels, so it works on `usampler2DArray` (Mesa test: same masks as the CPU, D-039).
+- GL_R8UI with `glTexStorage3D`, filled by `glTexSubImage3D` from a buffer bound to GL_PIXEL_UNPACK_BUFFER (the data
+  argument is then a byte offset): https://registry.khronos.org/OpenGL-Refpages/es3/html/glTexSubImage3D.xhtml (search
+  result summary; the page itself refused automated fetch).
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).
