@@ -467,4 +467,5 @@ a gap is measured from the last sighting (2.0 px/frame, was 1.6). A weak blob co
 A weak trail of the same object keeps no second box. A track seen every third frame is dropped (v0.2.7 kept it).
 
 Full suite: 117 tests, 0 failures, 2 skipped (local-only clip tests); lint 0 errors (10 warnings, same as before).
-
+CI run 50532764220 green on `33bf288` (same 117 tests, 0 failures, 2 skipped); APK artifact `motionscout-debug-apk` of
+that run.

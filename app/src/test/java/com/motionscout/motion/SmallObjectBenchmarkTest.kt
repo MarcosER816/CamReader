@@ -205,7 +205,7 @@ class SmallObjectBenchmarkTest {
     @Test fun stableBoxes() {
         val old = stability(MotionConfig().d040Tracker()); val new = stability(MotionConfig())
         println("stability at 640, v0.2.6 tracker: $old")
-        println("stability at 640, D-041 tracker: $new")
+        println("stability at 640, this build: $new")
         assertTrue("ids per object must drop by a third ($old → $new)", new.ids <= old.ids * 2 / 3)
         assertTrue("drop-outs must not rise ($old → $new)", new.dropouts <= old.dropouts)
         assertTrue("a box on the object ≥ 97 % of frames ($new)", new.shown >= 0.97)
