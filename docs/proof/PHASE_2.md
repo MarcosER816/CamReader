@@ -203,4 +203,4 @@ runs during the change stage.
 == split, long pairs at 1280 (own thread): total ms median 41.9, camera-only false blobs 0.000; 1px@0.5: 0.00, 1px@1.0: 0.49, 2px@0.5: 0.93, 2px@1.0: 1.00, 3px@0.5: 0.99, 2px@4.0: 1.00
 == split, long pairs at 1280 every 2nd frame: total ms median 31.0, camera-only false blobs 0.000; 1px@0.5: 0.00, 1px@1.0: 0.01, 2px@0.5: 0.00, 2px@1.0: 0.97, 3px@0.5: 0.68, 2px@4.0: 1.00
 ```
-Full suite: 86 tests, 0 failures, lint clean (local). CI: see STATUS.
+Full suite: 86 tests, 0 failures, lint clean. CI run 50422573099 green on `e190537`; APK artifact `motionscout-debug-apk` of that run.
