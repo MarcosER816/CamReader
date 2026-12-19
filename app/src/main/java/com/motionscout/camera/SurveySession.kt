@@ -55,6 +55,7 @@ class SurveySession(private val context: Context) {
     val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null
 
     init {
+        camera.wantChroma = { recorder.wantsChroma }
         bus.subscribe("clip-recorder", recorder::onFrame)
         motion?.let { m -> bus.subscribe("motion", m::submit) }
     }

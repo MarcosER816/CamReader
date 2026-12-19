@@ -41,20 +41,28 @@ class SmallObjectBenchmarkTest {
     class Score(val recall: Double, val fpPerFrame: Double, val msMedian: Double, val stages: Map<String, Double> = emptyMap())
 
     /** One run: a dark square of [side] px moving [speed] px/frame through the scene (or none if side = 0). */
-    private fun run(cfg: MotionConfig, side: Int, speed: Double, frames: Int = 80, seed: Long = 21): Score {
+    private val textures = HashMap<Pair<Long, Int>, Mat>()
+
+    private fun run(cfg: MotionConfig, side: Int, speed: Double, frames: Int = 80, seed: Long = 21, width: Int = 640): Score {
         val hs = homographies()
-        val tex = SyntheticScene.texture(seed, 1920, 1440, 1.0)
-        var cam = Mat(3, 3, CvType.CV_64F).apply { put(0, 0, 1.0, 0.0, -640.0, 0.0, 1.0, -480.0, 0.0, 0.0, 1.0) }
+        val height = width * 3 / 4
+        val tex = textures.getOrPut(seed to width) {
+            // The texture's detail is defined at 640 px; render it there and upscale for larger frames (same scene).
+            val t = SyntheticScene.texture(seed, 1920, 1440, 1.0)
+            if (width == 640) t else Mat().also { Imgproc.resize(t, it, Size(3.0 * width, 3.0 * height), 0.0, 0.0, Imgproc.INTER_CUBIC) }
+        }
+        val r640 = width / 640.0
+        var cam = Mat(3, 3, CvType.CV_64F).apply { put(0, 0, 1.0, 0.0, -width.toDouble(), 0.0, 1.0, -height.toDouble(), 0.0, 0.0, 1.0) }
         val engine = MotionEngine(cfg)
         var hits = 0; var evaluated = 0; var fps = 0
         val ms = ArrayList<Double>()
         val dir = doubleArrayOf(1.0 / hypot(1.0, 0.3), 0.3 / hypot(1.0, 0.3))
         for (i in 0 until frames) {
-            if (i > 0) { val h = ChangeDetector.scaled(Mat(3, 3, CvType.CV_64F).apply { put(0, 0, *hs[i - 1]) }, 2.0); val c = Mat(); Core.gemm(h, cam, 1.0, Mat(), 0.0, c); cam = c }
+            if (i > 0) { val h = ChangeDetector.scaled(Mat(3, 3, CvType.CV_64F).apply { put(0, 0, *hs[i - 1]) }, width / 320.0); val c = Mat(); Core.gemm(h, cam, 1.0, Mat(), 0.0, c); cam = c }
             val world = if (side > 0) tex.clone() else tex
             var gtCentre: Point? = null
             if (side > 0) {
-                val wx = 640 + 260 + i * speed * dir[0]; val wy = 480 + 200 + i * speed * dir[1]
+                val wx = width + 260 * r640 + i * speed * dir[0]; val wy = height + 200 * r640 + i * speed * dir[1]
                 // Sub-pixel position: draw at 4× and area-average down, so slow objects really move by fractions of a pixel.
                 val big = Mat(side * 4 + 8, side * 4 + 8, CvType.CV_8U)
                 val ox = wx - Math.floor(wx); val oy = wy - Math.floor(wy)
@@ -66,21 +74,23 @@ class SmallObjectBenchmarkTest {
                 val pts = MatOfPoint2f(Point(wx + side / 2.0, wy + side / 2.0)); val out = MatOfPoint2f(); Core.perspectiveTransform(pts, out, cam)
                 gtCentre = out.toArray()[0]
             }
-            val img = Mat(); Imgproc.warpPerspective(world, img, cam, Size(640.0, 480.0), Imgproc.INTER_LINEAR, Core.BORDER_REFLECT)
-            val data = ByteArray(640 * 480); img.get(0, 0, data)
+            val img = Mat(); Imgproc.warpPerspective(world, img, cam, Size(width.toDouble(), height.toDouble()), Imgproc.INTER_LINEAR, Core.BORDER_REFLECT)
+            if (side > 0) world.release()
+            val data = ByteArray(width * height); img.get(0, 0, data)
             val ts = 1_000_000_000L + i * 33_333_333L
-            val f = FrameAugment.gaussian(Frame(ts, 640, 480, PixelFormat.GRAY8, data, 90, null, ts), 3.0, seed = i + seed.toInt() * 1000)
+            val f = FrameAugment.gaussian(Frame(ts, width, height, PixelFormat.GRAY8, data, 90, null, ts), 3.0, seed = i + seed.toInt() * 1000)
             val r = engine.process(f) ?: continue
             ms += r.stageMs["total"] ?: 0.0
             if (i < 12) continue
             val seen = r.blobs.filter { it.missed == 0 }
             val g = gtCentre
-            val k = 640.0 / cfg.workWidth // 640-px frame per work px
-            val tol = (side / 2.0 + 6.0) / k // half the side plus 6 px at 640, in work px
+            val k = width.toDouble() / cfg.workWidth // frame px per work px
+            val tol = (side / 2.0 + 6.0 * r640) / k // half the side plus 6 px (at 640; scaled), in work px
             val hit = g != null && seen.any { hypot(it.cx - g.x / k, it.cy - g.y / k) <= tol }
             if (g != null) { evaluated++; if (hit) hits++ }
             fps += seen.count { b -> g == null || hypot(b.cx - g.x / k, b.cy - g.y / k) > tol }
         }
+        engine.close()
         val n = (frames - 12).coerceAtLeast(1)
         return Score(if (evaluated == 0) 0.0 else hits.toDouble() / evaluated, fps.toDouble() / n, ms.sorted()[ms.size / 2],
             engine.stats.summary().stageMs.mapValues { it.value.median ?: 0.0 })
@@ -108,6 +118,49 @@ class SmallObjectBenchmarkTest {
         }
     }
 
+    /**
+     * D-036: the live stream is now 1280×960. Objects of 1–4 px at 1280 (0.5–2 px at 640) with change detection at
+     * 640 vs 1280, and the cost with 1 vs 4 threads.
+     */
+    @Test fun higherResolutionFindsSmallerObjects() {
+        if (System.getenv("MOTIONSCOUT_TIMING_ONLY") != null || System.getenv("MOTIONSCOUT_FLOW_EXPERIMENT") != null || System.getenv("MOTIONSCOUT_SPLIT_EXPERIMENT") != null) return
+        val at640 = MotionConfig(changeMaxWidth = 640); val at1280 = MotionConfig(changeMaxWidth = 1280)
+        val sides = listOf(1, 2, 3, 4); val speeds = listOf(0.5, 1.0, 2.0, 4.0)
+        val lo = HashMap<Pair<Int, Double>, Score>(); val hi = HashMap<Pair<Int, Double>, Score>()
+        for (s in sides) for (v in speeds) { lo[s to v] = run(at640, s, v, width = 1280); hi[s to v] = run(at1280, s, v, width = 1280) }
+        println("1280×960 frames. Recall, side px at 1280 × speed px/frame at 1280; change detection at 640 → at 1280")
+        for (s in sides) println("%4d  ".format(s) + speeds.joinToString("") { v -> "| %.2f → %.2f  ".format(lo[s to v]!!.recall, hi[s to v]!!.recall) })
+        val camHi = run(at1280, 0, 0.0, width = 1280)
+        val camHi1 = run(at1280.copy(threads = 1), 0, 0.0, width = 1280)
+        val camLo = run(at640, 0, 0.0, width = 1280)
+        println("False blobs per frame, camera motion only: change at 640 %.3f, at 1280 %.3f".format(camLo.fpPerFrame, camHi.fpPerFrame))
+        println("Total ms per frame (median, JVM): change at 640 %.1f; at 1280 (change concurrent with flow) %.1f, same on one thread %.1f"
+            .format(camLo.msMedian, camHi.msMedian, camHi1.msMedian))
+        println("  stages, 1280, concurrent: " + camHi.stages.entries.joinToString { "${it.key} %.2f".format(it.value) })
+        println("  stages, 1280, one thread: " + camHi1.stages.entries.joinToString { "${it.key} %.2f".format(it.value) })
+        val meanLo = lo.values.map { it.recall }.average(); val meanHi = hi.values.map { it.recall }.average()
+        println("Mean recall, objects 1–4 px at 1280: change at 640 %.3f → at 1280 %.3f".format(meanLo, meanHi))
+        assertTrue(meanHi > meanLo)
+        for (v in speeds) assertTrue("2 px at $v px/f: ${hi[2 to v]!!.recall}", hi[2 to v]!!.recall >= 0.85)
+        assertTrue("camera-only false blobs ${camHi.fpPerFrame}", camHi.fpPerFrame <= 0.02)
+    }
+
+    @Test fun splitVariants() {
+        if (System.getenv("MOTIONSCOUT_SPLIT_EXPERIMENT") == null) return
+        val base = MotionConfig(changeMaxWidth = 1280)
+        val variants = linkedMapOf(
+            "all baselines at 1280, one detector" to base.copy(splitLongPairs = false),
+            "split, long pairs at 640" to base,
+            "split, long pairs at 1280 (own thread)" to base.copy(changeCoarseWidth = 1280),
+            "split, long pairs at 1280 every 2nd frame" to base.copy(changeCoarseWidth = 1280, longPairEvery = 2),
+        )
+        for ((name, cfg) in variants) {
+            val cam = run(cfg, 0, 0.0, width = 1280)
+            val cells = listOf(1 to 0.5, 1 to 1.0, 2 to 0.5, 2 to 1.0, 3 to 0.5, 2 to 4.0).map { (s, v) -> "${s}px@${v}: %.2f".format(run(cfg, s, v, width = 1280).recall) }
+            println("== $name: total ms median %.1f, camera-only false blobs %.3f; ".format(cam.msMedian, cam.fpPerFrame) + cells.joinToString(", "))
+        }
+    }
+
     @Test fun timingOnly() {
         if (System.getenv("MOTIONSCOUT_TIMING_ONLY") == null) return
         val r = run(new, 0, 0.0)
@@ -115,7 +168,7 @@ class SmallObjectBenchmarkTest {
     }
 
     @Test fun smallObjectsOldVsNew() {
-        if (System.getenv("MOTIONSCOUT_TIMING_ONLY") != null || System.getenv("MOTIONSCOUT_FLOW_EXPERIMENT") != null) return
+        if (System.getenv("MOTIONSCOUT_TIMING_ONLY") != null || System.getenv("MOTIONSCOUT_FLOW_EXPERIMENT") != null || System.getenv("MOTIONSCOUT_SPLIT_EXPERIMENT") != null) return
         val sides = listOf(2, 3, 4, 6, 8, 12, 16, 24)
         val speeds = listOf(0.5, 1.0, 2.0, 4.0)
         val oldR = HashMap<Pair<Int, Double>, Score>(); val newR = HashMap<Pair<Int, Double>, Score>()

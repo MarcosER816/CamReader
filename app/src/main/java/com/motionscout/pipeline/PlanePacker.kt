@@ -14,13 +14,23 @@ object PlanePacker {
                 dup.get(dst, dstOffset + y * w, w)
             }
         } else {
+            // Bulk-copy each row, then pick every pixelStride-th byte (per-byte ByteBuffer.get was the slow part).
+            val dup = src.duplicate()
+            val rowLen = (w - 1) * pixelStride + 1
+            val tmp = ByteArray(rowLen)
             var o = dstOffset
             for (y in 0 until h) {
-                val row = base + y * rowStride
-                for (x in 0 until w) dst[o++] = src.get(row + x * pixelStride)
+                dup.position(base + y * rowStride)
+                dup.get(tmp, 0, rowLen)
+                var i = 0
+                for (x in 0 until w) { dst[o++] = tmp[i]; i += pixelStride }
             }
         }
     }
+
+    /** The Y plane alone (GRAY8): what motion analysis needs, two thirds of I420's bytes, and no strided chroma copy. */
+    fun toGray(y: ByteBuffer, yRow: Int, yPix: Int, w: Int, h: Int): ByteArray =
+        ByteArray(w * h).also { pack(y, yRow, yPix, w, h, it, 0) }
 
     /** I420 from three YUV_420_888 planes. */
     fun toI420(

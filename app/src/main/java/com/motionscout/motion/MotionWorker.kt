@@ -55,5 +55,5 @@ class MotionWorker(private val engine: MotionEngine, private val onResult: (Moti
 
     fun summary(): MotionSummary = engine.stats.summary()
 
-    fun shutdown() { executor.shutdownNow() }
+    fun shutdown() { executor.shutdownNow(); engine.close() }
 }

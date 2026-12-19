@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** What a clip stores per frame. */
 enum class ClipPreset(val label: String) {
-    /** Y plane downscaled 2x (320x240 from 640x480), small enough to become repo test data. */
+    /** Y plane downscaled 2x (640x480 from the 1280x960 analysis stream; 320x240 from 640x480), gray. */
     COMPACT("gray ½"),
 
     /** The analysis frame as is (I420 at analysis resolution), lossless. */
@@ -65,10 +65,15 @@ class ClipRecorder(
         return true
     }
 
+    /** True while a FULL (colour) clip is being recorded: only then does the camera need to copy the chroma planes. */
+    val wantsChroma: Boolean get() = job?.let { it.preset == ClipPreset.FULL && it.accepting } == true
+
     /** Call from the analysis thread (e.g. as a FrameBus subscriber). */
     fun onFrame(f: Frame) {
         val j = job ?: return
         if (!j.accepting) return
+        // A gray frame packed just before a FULL clip started cannot go into a colour clip.
+        if (j.preset == ClipPreset.FULL && f.format != PixelFormat.I420) { j.dropped.incrementAndGet(); return }
         val first = j.firstTs ?: f.timestampNs.also { j.firstTs = it }
         if (f.timestampNs - first >= j.durationNs) {
             j.accepting = false

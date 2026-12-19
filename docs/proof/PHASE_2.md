@@ -104,5 +104,103 @@ These are from Mark's real camera motion with the walker (`MotionPhoneClipTest`)
 On the real clip locally (x86-64 sandbox) the total is median 10.65 ms and p95 18.77 ms. These are desktop numbers; the phone's
 rate is device check M3 (≥ 20 fps means ≤ 50 ms per frame on the motion thread).
 
-## Device results
-Not yet: waiting for Mark (M1–M4, plus the Phase 1 re-check).
+## Device results, round 1 (Mark, 2026-12-18, build `3cec075`)
+Reports: [phase2_report_run1.json](phase2_report_run1.json), [phase2_report_run2.json](phase2_report_run2.json). Two
+10 s indoor clips were also recorded; they show the inside of a home, so they are not committed.
+
+| Check | Result |
+|---|---|
+| M1 handheld pan | Mark: red boxes "where the objects were big, but not where they were small" |
+| M2 walker, one stable box | Mark: "No, and yes, flicker" ❌ |
+| M3 motion ≥ 20 fps | Mark: 30. Report: `fpsNow` 29.7, 9,651 frames analysed, 15 skipped, 0 errors ✅ |
+| Ego-motion | HOMOGRAPHY on 9,271 frames, GYRO fallback on 371 (3.8 %) |
+| Motion time on the phone | total median 28.7 ms, p95 34.0 ms; **threshold stage median 19.4 ms** (now vectorised, D-035) |
+| Phase 1 re-check | Mark: "yes, it's done". Lens 3 on 9,640 of 9,663 frames (23 frames on lens 2 right after reopening; zoom re-applied 5×) ✅ |
+
+## Round 2: small objects and stable boxes (D-035; code `8c25ce1`, version `0.2.1-phase2`)
+Mark asked for small changing objects to be found "1000 % better", or for a proof that it can't be done, and for the
+flicker to be fixed.
+
+**What changed:** a small-object change detector at the full analysis resolution; distance gating, coasting and merging in the
+association; the threshold stage vectorised (D-035).
+
+### `SmallObjectBenchmarkTest` (CI)
+Setup: 640×480, Mark's real hand-held camera motion, sensor noise σ 3, dark squares at sub-pixel positions. Recall is the
+fraction of frames 12–79 with a confirmed box on the object; each cell reads old → new.
+```
+side  | 0.5 px/f    | 1.0 px/f    | 2.0 px/f    | 4.0 px/f
+   2  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00
+   3  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00
+   4  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00
+   6  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00  | 0.09 → 1.00
+   8  | 0.00 → 1.00  | 0.00 → 1.00  | 0.00 → 1.00  | 0.76 → 1.00
+  12  | 0.00 → 0.88  | 0.00 → 0.94  | 0.06 → 1.00  | 0.94 → 1.00
+  16  | 0.00 → 0.96  | 0.00 → 0.90  | 0.32 → 0.99  | 1.00 → 1.00
+  24  | 0.00 → 0.97  | 0.00 → 0.94  | 0.12 → 0.91  | 0.91 → 0.87
+False blobs per frame, camera motion only: OLD 0.000, NEW 0.000
+False blobs per frame with an object, mean over all runs: OLD 0.000, NEW 0.000
+Total ms per frame (median, JVM): OLD 9.7, NEW 19.7
+Smallest side found on ≥ 80 % of frames at every speed: OLD null px, NEW 2 px
+Objects ≤ 8 px: mean recall OLD 0.043 → NEW 1.000
+```
+The test asserts:
+- the mean over objects ≤ 8 px is ≥ 10× the old value (it is 23×);
+- every cell ≤ 8 px is ≥ 0.85;
+- no cell is worse than the old version by more than 0.06;
+- there are 0 false blobs with only the camera moving.
+
+**Optical-flow variants (Mark's question):** the table is in D-035. Flow at the full 640×480 resolution reaches 69.5 % on
+objects ≤ 8 px at 48.7 ms per frame. Flow at 320 plus change detection reaches 100 % at 19.2 ms.
+
+All earlier proofs still pass unchanged: homography RMS ≤ 0.065 px, IoU 0.827/0.846, 0 camera-only blobs, area rate, and
+walker 174/174 frames with one id.
+
+### Mark's clips (local)
+Old engine vs new; the clips themselves are not committed.
+
+| Clip | Old | New |
+|---|---|---|
+| Corridor, far figure | box on the figure on 0 frames | box on the figure on 53 of 300 frames (when its hands move); 13 frames with a box elsewhere (lamp flicker) |
+| Waving arm, frames 60–299 | shown 204/240, 8 drop-outs, 66 ids | shown 212/240, 6 drop-outs, 40 ids |
+| Walking, legs (frames 157–299) | shown 106/143, 9 drop-outs | shown 142/143, 1 drop-out |
+
+### Timing at 640×480 (JVM, per-stage median ms)
+convert 0.07, features 1.24, lk 2.15, homography 0.27, dis 1.58, residual 0.99, threshold 2.33, temporal 0.73,
+morphology 0.08, components 0.23, change 9.76 (prep 1.00, warp 3.57, valid 0.17, stats 2.22, thr 1.95, cc 0.56),
+blobs 0.01, arrows 0.12, **total 19.74**.
+
+### What can't be improved further, and why
+These are in D-035 with numbers:
+- **Pixel size:** at 100 m a person is 1.4 × 4.8 px.
+- **Motion has to exceed the registration error:** the corridor figure moves 0.2–0.4 px/s, while the doorframe around it
+  drifts 0.5–2 px/s.
+- **Parallax** from near objects while the camera translates.
+- **The analysis stream** used 3.8 % of the ultrawide's pixels (640×480 of 3280×2464). Raised to 1280×960 (15 %) in round 3 (D-036).
+
+## Round 3: 1280×960 analysis (D-036; version `0.2.2-phase2`)
+### `SmallObjectBenchmarkTest.higherResolutionFindsSmallerObjects` (CI; real output, local run 2026-12-19)
+```
+1280×960 frames. Recall, side px at 1280 × speed px/frame at 1280; change detection at 640 → at 1280
+   1  | 0.00 → 0.00  | 0.00 → 0.50  | 0.00 → 0.71  | 0.00 → 0.87
+   2  | 0.00 → 0.93  | 0.43 → 1.00  | 0.87 → 1.00  | 0.88 → 1.00
+   3  | 0.60 → 0.99  | 1.00 → 1.00  | 1.00 → 1.00  | 1.00 → 1.00
+   4  | 0.99 → 0.99  | 1.00 → 1.00  | 1.00 → 1.00  | 1.00 → 1.00
+False blobs per frame, camera motion only: change at 640 0.000, at 1280 0.000
+Mean recall, objects 1–4 px at 1280: change at 640 0.610 → at 1280 0.873
+```
+Columns are speeds 0.5, 1, 2, 4 px/frame. Assertions: mean recall improves; 2 px objects ≥ 0.85 at every speed;
+camera-only false blobs ≤ 0.02.
+
+### Time at 1280 (JVM, x86-64, median ms per frame)
+All four baselines at 1280: **35–40 ms** (change concurrent with flow), 39.8 ms on one thread; at 640: 17.8 ms.
+Stages: change.warp 10.8, change.stats 6.5, change.thr 4.8, change.prep 3.6, change.cc 1.9; the flow stage (≈ 12 ms)
+runs during the change stage.
+
+### Shortcuts measured and rejected (`splitVariants`, `MOTIONSCOUT_SPLIT_EXPERIMENT=1`)
+```
+== all baselines at 1280, one detector: total ms median 39.6, camera-only false blobs 0.000; 1px@0.5: 0.00, 1px@1.0: 0.50, 2px@0.5: 0.93, 2px@1.0: 1.00, 3px@0.5: 0.99, 2px@4.0: 1.00
+== split, long pairs at 640: total ms median 31.2, camera-only false blobs 0.000; 1px@0.5: 0.00, 1px@1.0: 0.00, 2px@0.5: 0.00, 2px@1.0: 0.99, 3px@0.5: 0.79, 2px@4.0: 1.00
+== split, long pairs at 1280 (own thread): total ms median 41.9, camera-only false blobs 0.000; 1px@0.5: 0.00, 1px@1.0: 0.49, 2px@0.5: 0.93, 2px@1.0: 1.00, 3px@0.5: 0.99, 2px@4.0: 1.00
+== split, long pairs at 1280 every 2nd frame: total ms median 31.0, camera-only false blobs 0.000; 1px@0.5: 0.00, 1px@1.0: 0.01, 2px@0.5: 0.00, 2px@1.0: 0.97, 3px@0.5: 0.68, 2px@4.0: 1.00
+```
+Full suite: 86 tests, 0 failures, lint clean (local). CI: see STATUS.

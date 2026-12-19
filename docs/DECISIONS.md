@@ -361,3 +361,146 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     The handlebar and hands in `crosswalk_close_call` are, correctly, reported as moving.
   - Objects under about 40 px² at 320×240 are not reported.
 - **Status:** FINAL pending device checks.
+
+## D-035 Small moving objects, stable boxes, faster threshold (Phase 2, after Mark's first device check)
+- **Mark's results (2026-12-18, build `3cec075`, reports `docs/proof/phase2_report_run1.json` and `run2.json`):**
+  - Red boxes showed "where the objects were big, but not where they were small".
+  - Walker check M2: "No, and yes, flicker" (not one stable box; flicker).
+  - Motion analysis ran at 30 fps (`fpsNow` 29.7, 15 of 9,666 frames skipped). But the threshold stage took a median of
+    19.4 ms of the 28.7 ms total.
+  - Mark asked for small changing objects to be found "1000 % better", or for a proof that it cannot be done.
+- **Why small objects were missed (measured):**
+  - The flow path works at 320×240.
+  - DIS at finest scale 1 measures flow on a 160×120 grid with 8 px patches, which blurs anything under about 8 px.
+  - A component also needs ≥ 40 px plus 3×3 opening, and matching was by IoU only. A small object that moves more than its
+    own size per frame never overlaps itself, so it never got confirmed.
+  - Result in the benchmark below: objects ≤ 8 px were found on **4.3 %** of frames.
+- **Change:**
+  1. **Small-object path (`ChangeDetector`):** camera-compensated change detection at the frame's own resolution (live 640×480,
+     4× the flow path's pixels).
+     - Frames t−1, t−2, t−4 and t−8 are warped into frame t with the chained homographies.
+     - A pixel changed if |I_t − W_k| > 4·s_k + ε·G.
+       - s_k is the robust noise of that difference.
+       - G is the local gradient.
+       - ε is the registration error measured on this frame pair: 2 × RMS of D/G over edge pixels, per tile of an 8×6 grid,
+         bounded to 0.25–3 px. This is what makes parallax and misregistration on edges not count.
+     - Three-frame rule: a pixel must have changed against both frames of a pair, (1, 2) or (4, 8), so an object's ghost
+       does not count.
+     - The long pair accumulates slow motion: a walker 50 m away moves 0.26 px per frame, but 2.1 px over 8 frames.
+     - Then connected components ≥ 3 px. 1-px-thin lines are rejected (edges sliding along themselves), and pieces within
+       2 px are merged.
+     - Change blobs are dropped where a flow blob, or the path it took over the last 8 frames, already is.
+  2. **Associator:**
+     - A match is now by IoU > 0.1, or containment > 0.5, or else by centre distance within max(4 px, 0.75·size) + speed.
+     - Small blobs get their own motion from the tracked centroid.
+     - A confirmed object that drops out of the mask is kept at its predicted position for up to 3 frames (thin box in the
+       overlay), unless something seen now already covers that place.
+     - Flow blobs that overlap, or are within 3 px with similar motion, are merged into one (pieces of one person).
+     - Tried and reverted: a smoothed box size, and matching against the last unpredicted box. Both made the walker test
+       switch ids.
+  3. **Threshold stage vectorised:** the aperture-aware magnitude now runs in OpenCV ops, and the median/MAD come from
+     histograms instead of sorting. The blobs are the same as before; the JVM median fell from 3.9 to 2.3 ms. The phone's
+     19 ms came from per-pixel Kotlin loops on ART.
+- **Benchmark (`SmallObjectBenchmarkTest`, in CI):**
+  - Setup: 640×480, Mark's 300 real hand-held homographies, a textured scene, sensor noise σ 3. Dark squares of 2–24 px move
+    0.5–4 px/frame at sub-pixel positions.
+  - Objects ≤ 8 px: found on **4.3 % → 100 %** of frames (23×).
+  - Smallest side found on ≥ 80 % of frames at every speed: **none up to 24 px → 2 px**.
+  - Slow movers (0.5–1 px/frame) of 12–24 px: **0 % → 88–97 %**.
+  - False blobs with camera motion only: 0 → 0.
+  - Cost: total 9.7 → 19.7 ms per frame on the JVM at 640×480 (change stage 9.8 ms).
+  - One cell is slightly worse: 24 px at 4 px/frame, 0.91 → 0.87.
+- **Mark's question, "use the optical flow?" (`flowVariants`, run locally):** flow was already the main detector (red boxes).
+  Giving it the full resolution helps, but it is the wrong tool for the smallest and slowest objects:
+
+  | Variant | Found, objects ≤ 8 px | Found, 12–24 px | False blobs/frame with object | ms/frame |
+  |---|---|---|---|---|
+  | Flow at 320 (old) | 4.3 % | 27.9 % | 0.000 | 10.9 |
+  | Flow at 640, finest DIS level, small-blob settings | 69.5 % | 73.3 % | 0.000 | 48.7 |
+  | Change detection only | 100 % | 95.5 % | 0.030 | 18.7 |
+  | Flow 320 + change (shipped) | 100 % | 94.2 % | 0.001 | 19.2 |
+
+  - Full-resolution flow finds nothing at 0.5 px/frame: it only sees one frame step, below its noise.
+  - Full-resolution flow costs 2.5× the shipped version.
+  - Keeping flow alongside change detection cuts false blobs 30× and gives each big object its own-motion vector.
+- **Mark's clips** (local; images not committed):
+  - **Corridor** (far figure about 13×43 px at 320×240): a box on the figure on 0 → 53 of 300 frames, and boxes elsewhere on
+    13 frames (mostly the ceiling lamp flickering).
+  - **Arm waving:** box shown 204 → 212 of 240 frames; drop-outs 8 → 6; ids 66 → 40.
+  - **Walking:**
+    - Box on the legs while they are in view shown 106 → 142 of 143 frames; drop-outs 9 → 1.
+    - The shoes are now also found earlier in the clip.
+    - Some short false boxes appear on near furniture (parallax).
+- **Limits (why it cannot get arbitrarily better):**
+  - **Pixels:** at 640 px across 96.9°, one pixel is 3.5 mrad. That is 3.5 cm at 10 m, 18 cm at 50 m and 35 cm at 100 m.
+    A person (0.5 × 1.7 m) is 2.8 × 9.6 px at 50 m and 1.4 × 4.8 px at 100 m.
+    - Below about 2 px, and contrast under about 4× the noise, the object is simply not in the image data. No algorithm
+      can recover it.
+    - The analysis stream used 3.8 % of the ultrawide's pixels (640×480 of 3280×2464). That is the real lever: 1280×960
+      (15 %) halves every size limit at about 3× the cost of the change stage. Done in D-036.
+  - **Motion must exceed registration error:** an object is only separable if it moves relative to its background by more
+    than the background's own registration error. That error is measured each frame: 0.25–0.7 px in Mark's corridor and up
+    to the 3 px cap with walking parallax.
+    - The corridor figure moved 0.2–0.4 px per second relative to its doorframe. The doorframe itself drifted 0.5–2 px
+      against the camera model (depth parallax).
+    - A practically still person can only be found by appearance, which is the object detector of a later phase, not by
+      motion.
+  - **Parallax:** one homography models a rotating camera or a flat scene. Near objects seen while the camera translates
+    (walking, riding) move like independent objects: the pole beside the bike in `appleton_mass_ave`, the furniture in
+    Mark's walking clip. Separating them needs 3D (epipolar) reasoning. Not done here.
+  - **Flicker of erratic objects:** a waving arm stops at every turn, so its residual motion is 0 for a few frames and its
+    mask collapses. Coasting bridges up to 3 frames; longer gaps start a new id.
+- **Status:** FINAL pending device re-check (round 2).
+
+## D-036 More pixels: 1280×960 analysis for small objects; GPU route (Phase 2, Mark's requests)
+- **Mark asked:** "use more pixels to detect smaller objects, trying to lose as little time response as possible", then
+  "would it help running it on the GPU", then "search a way to make it work on the GPU".
+- **Change (v0.2.2, versionCode 4):**
+  - The analysis stream is 1280×960 (offered by every camera of this phone, Phase 0 probe). It was 640×480.
+  - Frames are packed as luma only (GRAY8). I420 is packed only while a FULL clip records (`ClipRecorder.wantsChroma`),
+    which keeps the copy cost of the 4× larger frame down. COMPACT clips are 640×480 gray, downscaled from 1280×960.
+  - Ego-motion and dense flow stay at 320×240. The change detector (D-035) runs at the frame's resolution, capped by
+    `changeMaxWidth` = 1280.
+  - The change stage now runs concurrently with the flow stage (2-thread daemon pool), joined before association.
+  - The threshold is computed in 8 bit (ε in 1/16 px steps): 11.5 → 4.9 ms at 1280 on the JVM.
+- **Benchmark (`SmallObjectBenchmarkTest.higherResolutionFindsSmallerObjects`, 1280×960 frames, Mark's camera motion,
+  noise σ 3; recall = fraction of frames with a confirmed box on the object):**
+  - Change detection at 640 → at 1280: 1 px objects 0.00 → 0.50–0.87 (at ≥ 1 px/frame); 2 px 0.00–0.88 → 0.93–1.00;
+    3 px 0.60–1.00 → 0.99–1.00. Mean over 1–4 px: 0.610 → 0.873.
+  - Camera-only false blobs: 0.000 at both.
+  - Time (JVM, x86-64, median per frame): 17.8 ms → 35.3 ms (39.8 ms on one thread). The phone may be slower or faster;
+    the HUD and the Diagnostics JSON will tell.
+- **Ways tried to cut the time, measured (`splitVariants`, env-gated):**
+
+  | Variant | ms | 1 px @ 1.0 | 2 px @ 0.5 | 3 px @ 0.5 |
+  |---|---|---|---|---|
+  | All four baselines at 1280, one detector (**shipped**) | 39.6 | 0.50 | 0.93 | 0.99 |
+  | Long baselines (4, 8 frames) at 640 | 31.2 | 0.00 | 0.00 | 0.79 |
+  | Long baselines at 1280 on their own thread | 41.9 | 0.49 | 0.93 | 0.99 |
+  | Long baselines at 1280, every 2nd frame | 31.0 | 0.01 | 0.00 | 0.68 |
+
+  Every shortcut saves about 9 ms but loses exactly the slow tiny objects Mark asked for, so none is the default
+  (`splitLongPairs` = false; the options stay for the device test). Running baselines on separate threads does not help
+  because OpenCV already spreads each operation over all cores (TBB), so the threads contend.
+- **Latency:** the worker drops frames while busy, so the delay to a box is one processing time plus the 3-frame
+  confirmation, not a growing queue. At 40 ms that is about 15–25 fps analysis; the Phase 2 target is ≥ 20 fps.
+  Fallback if the phone is too slow: `changeMaxWidth` 960, or the GPU route below.
+- **GPU, researched (2026-12-19):**
+  - The OpenCV 4.13.0 Android AAR is built without OpenCL: its native library contains "OpenCV build without OpenCL
+    support", and its Java API has no `UMat` class (checked in `classes.jar`). OpenCV's GPU path (T-API) would need a
+    custom OpenCV build with `WITH_OPENCL` plus C++ (JNI) code. OpenCV's own tutorial says the Android packages ship with
+    OpenCL off: https://docs.opencv.org/4.13.0/d7/dbd/tutorial_android_ocl_intro.html
+  - The phone's GPU (Adreno 830) already runs compute for this app: LiteRT's GPU accelerator ran YOLO26n in 19.6 ms in
+    Phase 0 (D-006). The manifest already declares `libOpenCL.so` as an optional native library, which Android 12+
+    requires for vendor libraries: https://developer.android.com/guide/topics/manifest/uses-native-library-element
+  - **Recommended route: OpenGL ES 3.1 compute shaders**, called from Kotlin through `android.opengl.GLES31` (no NDK,
+    no custom OpenCV). The change detector is per-pixel work (4 warps with bilinear sampling, which the texture unit
+    does in hardware; differences; gradient; threshold), which suits the GPU. Upload: one 1.2 MB R8 texture per frame.
+    Read back: the 1.2 MB mask. Components and tracking stay on the CPU.
+    https://developer.android.com/reference/android/opengl/GLES31
+  - Alternatives: Vulkan compute (NDK, much more code); OpenCL through a custom OpenCV build (most work); Qualcomm's
+    `VK_QCOM_image_processing` block-matching extensions (Adreno-only, driver-dependent; not needed for this).
+    https://www.qualcomm.com/developer/blog/2024/02/high-order-filtering-and-block-matching-new-image-processing-extension-vulkan-optimizes
+  - Not measured yet: the speed-up, and the cost of sharing the GPU with YOLO in Phase 3 (the GPU is busy ~20 ms per
+    detector frame). Gate before building it: the phone's CPU timing at 1280 (round 3). The CPU path stays as the
+    reference and the fallback; a GPU version must match its mask on synthetic frames in an on-device self-test.

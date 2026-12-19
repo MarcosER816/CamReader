@@ -170,6 +170,19 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
 | `connectedComponentsWithStats`, `warpPerspective`, `morphologyEx` with `BORDER_REPLICATE` | OpenCV 4.13.0 | https://docs.opencv.org/4.x/d3/dc0/group__imgproc__shape.html |
 | Rotation homography H = K·R·K⁻¹ for a purely rotating camera | standard result (conjugate rotation; Hartley & Zisserman, *Multiple View Geometry*); checked numerically by `gyroTakesOverWhenTheSceneHasTooFewFeatures` | (textbook) |
 
+## GPU compute (verified 2026-12-19, D-036)
+- OpenCV 4.13.0 Android AAR (`org.opencv:opencv:4.13.0`): native library contains "OpenCV build without OpenCL support";
+  parallel framework TBB; `classes.jar` has no `UMat`. OpenCL needs a custom build:
+  https://docs.opencv.org/4.13.0/d7/dbd/tutorial_android_ocl_intro.html
+- Vendor libraries such as `libOpenCL.so` must be declared with `<uses-native-library>` for targetSdk ≥ 31:
+  https://developer.android.com/guide/topics/manifest/uses-native-library-element
+- GLES 3.1 compute from Java/Kotlin: `android.opengl.GLES31` (`glDispatchCompute`), API 21+:
+  https://developer.android.com/reference/android/opengl/GLES31
+- Qualcomm Adreno image-processing (block match, weighted sampling) Vulkan extensions:
+  https://www.qualcomm.com/developer/blog/2024/02/high-order-filtering-and-block-matching-new-image-processing-extension-vulkan-optimizes
+- Vulkan/OpenCL sharing on Adreno (device- and driver-dependent):
+  https://www.qualcomm.com/developer/blog/2026/10/how-to-share-vulkan-opencl-workloads-android-adreno-gpus
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).

@@ -80,3 +80,19 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 - M3: the `motion` fps you saw.
 - The Phase 1 re-check answer: is the preview as wide as the stock camera at 0.6×?
 - Optional: the clip zip from step 8.
+
+### Phase 2 round 3 (build 0.2.2-phase2: small objects at 1280×960, stable boxes, D-035, D-036)
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md`.
+2. Overlay: the red tint now also marks what the new small-object detector found, and every confirmed object gets a red box
+   (tiny ones a box of at least 36 screen px, so they stay visible). A **thin** red box is an object
+   briefly lost and kept at its predicted place (up to 3 frames).
+3. **S1 — Small or far movers:** hold the phone still, and point it where something small moves: a person 20–50 m away, a
+   car far down a street, a bird, a ball. Does a box follow it?
+4. **S2 — Walker again (old M2):** someone walks across at 3–10 m, then again far away (20 m or more). One box that stays
+   with them, without flicker?
+5. **S3 — Pan over a still scene (old M1):** slow handheld pan. How many false boxes, and where?
+6. **S4 — Rate:** `motion … fps` in the HUD (target ≥ 20; it was 30 at 640×480; analysis is now 1280×960), and the `motion ms` line.
+7. **Export stats** and send the JSON. Optional: a 10 s clip of S1 (Rec 10s, Share bundle; COMPACT clips are 640×480 gray).
+
+**Paste back:** the JSON; S1 yes/no and what the object was; S2 yes/no, any flicker; S3 how many false boxes and where;
+S4 the fps.

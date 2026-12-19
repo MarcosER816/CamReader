@@ -53,8 +53,27 @@ data class MotionConfig(
     /** Use the dense-flow blobs (false only for experiments: change detection alone). */
     val flowBlobs: Boolean = true,
     val smallObjects: Boolean = true,
-    /** Change detection runs at the frame's own resolution, capped at this width (live: 640, i.e. 2× the work resolution). */
-    val changeMaxWidth: Int = 640,
+    /** Change detection runs at the frame's own resolution, capped at this width (live: 1280, 4× the work resolution, D-036). */
+    val changeMaxWidth: Int = 1280,
+    /**
+     * Threads for the motion engine: > 1 runs the change stage concurrently with the flow stage, and its baselines in
+     * parallel if [parallelBaselines] (D-036). Results are the same for any value; only the time changes.
+     */
+    val threads: Int = 4,
+    /**
+     * Above [changeCoarseWidth], baseline pairs reaching further back than 2 frames run at [changeCoarseWidth] (slow
+     * movers build up displacement over 4–8 frames, so they need fewer pixels), the short pairs at full resolution;
+     * both concurrently. Saves about a quarter of the time but loses slow tiny objects (2 px at 0.5 px/frame: 0.93 →
+     * 0.00 found), so it is off by default (D-036).
+     */
+    val splitLongPairs: Boolean = false,
+    val changeCoarseWidth: Int = 640,
+    /** In split mode, compute the long pairs only every n-th frame (their frames are still stored every frame). */
+    val longPairEvery: Int = 1,
+    /** Also run the change stage's baselines on separate threads (OpenCV already spreads each operation over cores). */
+    val parallelBaselines: Boolean = false,
+    /** Change-blob minimum area grows with resolution by this factor × (width/640)² (0 = always [changeMinAreaPx]). */
+    val changeMinAreaScale: Double = 0.0,
     /** Baseline pairs (frames back): a pixel must differ from both frames of a pair (three-frame differencing). */
     val changePairs: List<Pair<Int, Int>> = listOf(1 to 2, 4 to 8),
     val changeNoiseK: Double = 4.0,

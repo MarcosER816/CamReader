@@ -36,7 +36,7 @@ import java.util.concurrent.Executors
 
 /**
  * Survey camera: CameraX Preview + ImageAnalysis on the back logical camera at the survey zoom
- * (profile.zoomRatioMin = ultrawide, Phase 0 D-003). Every analysis image becomes a [Frame] (I420,
+ * (profile.zoomRatioMin = ultrawide, Phase 0 D-003). Every analysis image becomes a [Frame] (GRAY8 luma, or I420 while a colour clip records,
  * sensor orientation, SENSOR_TIMESTAMP) with its capture metadata and is published on [bus] from a
  * single analysis thread.
  */
@@ -130,6 +130,9 @@ class SurveyCamera(
 
     fun shutdown() { unbind(); analysisExecutor.shutdown(); callbackExecutor.shutdown() }
 
+    /** Whether frames must carry chroma (I420); otherwise only the Y plane is copied (GRAY8). */
+    @Volatile var wantChroma: () -> Boolean = { false }
+
     private fun analyze(img: ImageProxy) {
         val arrival = SystemClock.elapsedRealtimeNanos()
         var closed = false
@@ -137,12 +140,14 @@ class SurveyCamera(
             val w = img.width; val h = img.height
             analysisSize = Size(w, h)
             val (y, u, v) = img.planes
-            val data = PlanePacker.toI420(
+            // Luma only unless a colour (FULL) clip is recording: motion analysis uses Y alone (D-036).
+            val colour = wantChroma()
+            val data = if (colour) PlanePacker.toI420(
                 y.buffer, y.rowStride, y.pixelStride, u.buffer, u.rowStride, u.pixelStride,
                 v.buffer, v.rowStride, v.pixelStride, w, h,
-            )
+            ) else PlanePacker.toGray(y.buffer, y.rowStride, y.pixelStride, w, h)
             val ts = img.imageInfo.timestamp
-            val frame = Frame(ts, w, h, PixelFormat.I420, data, img.imageInfo.rotationDegrees, metaCache.get(ts), arrival)
+            val frame = Frame(ts, w, h, if (colour) PixelFormat.I420 else PixelFormat.GRAY8, data, img.imageInfo.rotationDegrees, metaCache.get(ts), arrival)
             img.close(); closed = true
             bus.publish(frame)
             stats.onFrame(frame, SystemClock.elapsedRealtimeNanos() - arrival)
@@ -153,8 +158,11 @@ class SurveyCamera(
     }
 
     companion object {
-        /** 4:3 like the sensor, in every back camera's YUV list (probe); ≈0.3 MP keeps flow/detection cheap. */
-        val ANALYSIS_SIZE = Size(640, 480)
+        /**
+         * 4:3 like the sensor, in every back camera's YUV list (probe). 1280×960 (1.2 MP, D-036): the small-object path
+         * runs at this resolution; the flow path still downsizes to 320×240.
+         */
+        val ANALYSIS_SIZE = Size(1280, 960)
         /** Fixed 30 fps: in the probe's AE range list ("30-30"); prevents low-light drops to 15 fps. */
         const val FPS = 30
     }
