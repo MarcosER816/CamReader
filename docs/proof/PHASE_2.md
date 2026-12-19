@@ -293,3 +293,50 @@ pairs) and SparseRegionsTest ran, 0 skipped; lint 0 errors (10 warnings, all abo
 the GPU code). CI run 50442161449 green on `892ecec` (GpuChangeTest 4 tests ran on Mesa, 0 skipped; there
 `warpTimesMs={BUFFER=11.677775, TEXTURE=13.526245}`, `warpCheck=texture = buffer (75996 of 1228800 px changed in the
 check)`); APK artifact `motionscout-debug-apk` of that run.
+
+## Round 7: parallax filter from the epipole while the phone travels (D-040; version `0.2.6-phase2`)
+Mark's report on v0.2.5 (`a7cf8c3`): `warp texture` on the Adreno 830, change.gpu 9.4 ms median, but boxes per frame
+median 4, p95 20, max 46. His clip from that session was not sent.
+
+### Walking scene (`ParallaxTest`, `WalkScene`: camera walking 1.4 m/s through a 3-D scene; real output, local run 2026-12-19)
+```
+walking, parallax filter off: false blobs/frame 13.14, mover recall 0.00, 0.26, 0.96, frames with an epipole 0 of 50, epipole error median - work px
+walking, parallax filter on:  false blobs/frame 0.08, mover recall 0.00, 0.12, 0.84, frames with an epipole 50 of 50, epipole error median 5.4 work px
+standing (handheld sway), parallax filter off: false blobs/frame 0.06, mover recall 0.30, 0.42, 0.98, frames with an epipole 0 of 50, epipole error median - work px
+standing (handheld sway), parallax filter on:  false blobs/frame 0.06, mover recall 0.30, 0.42, 0.98, frames with an epipole 0 of 50, epipole error median - work px
+```
+Movers: person at 9 m, small object at 15 m (both cross near the horizontal line through the heading point, nearly
+along their epipolar lines: the limit of the method), and a car crossing the walking path at 7 m.
+
+### Epipole on exact geometry (`EpipoleTest`, 7 tests)
+```
+forward walk: epipole 181.5, 112.9; true 181.5, 112.9; error 0.05 px; inliers 268 of 268
+sideways: e = 1.000, 0.004, 0.0000          (at infinity, horizontal lines)
+walking past 2–30 m: median inlier parallax 2.69   (below the 3 px gate: filter stays off)
+```
+Rotation only gives no epipole. One moving object gives none. 2 cm of sway gives none. An epipole is not supported
+without the features outside a blob.
+
+### Public street clips (`MotionPublicClipsTest`; boxes per frame, median; off → on)
+| clip | camera | clean | noise σ8 | dark ×0.4 | blur 4 | drops + jitter |
+|---|---|---|---|---|---|---|
+| crosswalk_close_call | riding | 6 → 3 | 5 → 3 | 6 → 2 | 4 → 3 | 6 → 3 |
+| appleton_mass_ave | riding | 6 → 2 | 3 → 1 | 6 → 1 | 4 → 1 | 6 → 2 |
+| alewife_intersection | fixed | 3 → 3 | 3 → 3 | 3 → 3 | 3 → 3 | 2 → 2 (epipole on 7 frames) |
+| red_light_cyclist | fixed | identical in every variant | | | | |
+
+Without the background-motion gate, alewife (fixed camera, traffic converging on the road's vanishing point) found an
+"epipole" on 50–79 frames and its longest car track fell 35 → 18 frames (test failed). With the gate it passes.
+
+### Mark's three earlier clips (local, images not committed; frames with a box, off → on)
+| clip | off | on | epipole frames |
+|---|---|---|---|
+| walking, phone at the floor (150938) | 193 | 192 | 18 |
+| waving arm (165951) | 223 | 223 | 0 |
+| corridor (170307) | 81 | 81 | 18 |
+
+Timing (this machine): epipole 4.4 ms median when the background moves, ~0.1 ms when it doesn't. It runs in
+parallel with the dense flow: median wait 0.0–0.3 ms, p95 5–7 ms.
+
+Full suite: 100 tests, 0 failures, 2 skipped (local-only clip tests); EpipoleTest 7, ParallaxTest 2, GpuChangeTest 4 ran;
+lint 0 errors (10 warnings, same as before). CI run: PENDING.

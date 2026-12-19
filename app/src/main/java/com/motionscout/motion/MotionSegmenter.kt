@@ -92,14 +92,53 @@ class MotionSegmenter(private val cfg: MotionConfig) {
         Core.sqrt(t1, effMag)
     }
 
+    private var ex = Mat(); private var ey = Mat(); private val dxm = Mat(); private val dym = Mat(); private val nrm = Mat(); val acrossMag = Mat()
+
+    /**
+     * While the camera translates (an epipole is known, D-040), only the residual ACROSS the epipolar line can be a mover:
+     * along it, parallax of static things looks the same. m = min(m_in, |r × d̂|), d̂ the unit direction to the epipole.
+     */
+    private fun acrossMagnitude(r: ResidualFlow, ep: Epipole, magIn: Mat) {
+        val w = r.rx.cols(); val hh = r.rx.rows()
+        if (ex.cols() != w || ex.rows() != hh) {
+            ex = Mat(hh, w, CvType.CV_32F); ey = Mat(hh, w, CvType.CV_32F)
+            val row = FloatArray(w) { it.toFloat() }; for (y in 0 until hh) ex.put(y, 0, row)
+            for (y in 0 until hh) ey.row(y).setTo(Scalar(y.toDouble()))
+        }
+        val e = ep.e
+        // d = (ex − ew·x, ey − ew·y), across = |rx·dy − ry·dx| / |d|
+        Core.multiply(ex, Scalar(-e[2]), dxm); Core.add(dxm, Scalar(e[0]), dxm)
+        Core.multiply(ey, Scalar(-e[2]), dym); Core.add(dym, Scalar(e[1]), dym)
+        Core.magnitude(dxm, dym, nrm); Core.max(nrm, Scalar(1e-6), nrm)
+        Core.multiply(r.rx, dym, t1); Core.multiply(r.ry, dxm, t2); Core.subtract(t1, t2, t1)
+        Core.absdiff(t1, Scalar(0.0), t1); Core.divide(t1, nrm, acrossMag)
+        Core.min(acrossMag, magIn, acrossMag)
+    }
+
+    /** Where static things visibly move because the camera translates: clear residual, but along the epipolar lines (D-040). Empty without an epipole. */
+    var parallax = Mat(); private set
+    private val zoneA = Mat(); private val zoneB = Mat()
+    private val zoneK = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0))
+
+    private fun parallaxZone(fullMag: Mat, valid: Mat) {
+        if (parallax.empty()) parallax = Mat()
+        Imgproc.threshold(fullMag, zoneA, maxOf(cfg.parallaxZonePx, thresholdPx), 255.0, Imgproc.THRESH_BINARY)
+        Imgproc.threshold(acrossMag, zoneB, thresholdPx, 255.0, Imgproc.THRESH_BINARY_INV)
+        Core.bitwise_and(zoneA, zoneB, zoneA); zoneA.convertTo(parallax, CvType.CV_8U)
+        Core.bitwise_and(parallax, valid, parallax)
+        Imgproc.dilate(parallax, parallax, zoneK, org.opencv.core.Point(-1.0, -1.0), 1, Core.BORDER_REPLICATE)
+    }
+
     /** Morphology with replicated borders (OpenCV's default constant border value can fill image edges). */
     private fun morph(m: Mat, op: Int, k: Mat) =
         Imgproc.morphologyEx(m, m, op, k, org.opencv.core.Point(-1.0, -1.0), 1, Core.BORDER_REPLICATE)
 
-    fun segment(r: ResidualFlow, h: Mat, timer: StageTimer, prev: Mat? = null, curr: Mat? = null): List<RawBlob> {
+    fun segment(r: ResidualFlow, h: Mat, timer: StageTimer, prev: Mat? = null, curr: Mat? = null, epipole: Epipole? = null): List<RawBlob> {
         val w = r.mag.cols(); val hh = r.mag.rows()
         timer.time("threshold") {
-            val magMat = if (cfg.apertureAware && curr != null) { apertureMagnitude(r, curr); effMag } else r.mag
+            var magMat = if (cfg.apertureAware && curr != null) { apertureMagnitude(r, curr); effMag } else r.mag
+            val fullMag = magMat
+            if (epipole != null) { acrossMagnitude(r, epipole, magMat); magMat = acrossMag }
             val mags = FloatArray(w * hh); magMat.get(0, 0, mags)
             val v = ByteArray(w * hh); r.valid.get(0, 0, v)
             // Median and MAD from 0.02 px histograms over every other pixel (no sort: cheap on the phone).
@@ -116,6 +155,7 @@ class MotionSegmenter(private val cfg: MotionConfig) {
                 noiseFloorPx = med
                 thresholdPx = maxOf(cfg.minThresholdPx, med + cfg.noiseK * 1.4826 * mad)
             }
+            if (epipole != null && !thresholdPx.isInfinite()) parallaxZone(fullMag, r.valid) else parallax.release()
             Imgproc.threshold(magMat, raw, if (thresholdPx.isInfinite()) 1e9 else thresholdPx, 255.0, Imgproc.THRESH_BINARY)
             raw.convertTo(raw, CvType.CV_8U)
             Core.bitwise_and(raw, r.valid, raw)

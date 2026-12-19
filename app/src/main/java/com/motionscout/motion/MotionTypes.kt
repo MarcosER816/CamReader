@@ -100,6 +100,52 @@ data class MotionConfig(
     val diffDilatePx: Int = 3,
     /** Added to camera mid-exposure times before integrating the gyro (rolling-shutter readout; measured, D-033). */
     val gyroTimeOffsetNs: Long = 8_000_000L,
+    // Parallax (D-040): a walking camera's near objects move against the background along lines through the epipole.
+    /** Hide confirmed blobs whose own motion runs along the epipolar line (parallax of static things) while walking. */
+    val parallaxFilter: Boolean = true,
+    /** The epipole is measured between frame t and t − this (parallax adds up over frames; the change stage's longest baseline). */
+    val epipoleBaselineFrames: Int = 8,
+    val epipoleMinBaselineFrames: Int = 3,
+    /** Feature residuals (work px, over the baseline) at least this long count as parallax evidence for the epipole. */
+    val epipoleMinParallaxPx: Double = 1.0,
+    /** A feature supports an epipole if its residual's part across the line to it is ≤ this (work px) + fraction × its length. */
+    val epipolePerpTolPx: Double = 0.2,
+    val epipolePerpTolFraction: Double = 0.1,
+    val epipoleMinInliers: Int = 10,
+    /** ... and at least this share of all parallax features agrees ... */
+    val epipoleMinInlierRatio: Double = 0.5,
+    /** ... spread over at least this many of the gridCols × gridRows cells (one moving object is in one place). */
+    val epipoleMinCells: Int = 6,
+    val epipoleRansacIterations: Int = 150,
+    /** Features tracked over the baseline for the epipole (evenly picked from the ego-motion corners). */
+    val epipoleMaxFeatures: Int = 400,
+    val epipoleLkWindow: Int = 15,
+    /**
+     * Median parallax (work px, over the baseline) the inliers need: walking leaves ≥ 3 (synthetic walk: median 5.3,
+     * p10 3.4); standing with the phone in hand 1.7–2.0 (Mark's three clips, p90 2.2–4.0), where the filter must stay off.
+     */
+    val epipoleMinMedianParallaxPx: Double = 3.0,
+    /**
+     * ... and the background itself must have moved this much over the baseline (largest corner displacement of the
+     * homography chain, work px): a fixed camera watching traffic on a straight road would otherwise take the road's
+     * vanishing point for an epipole. Fixed street camera (alewife): median 3.0, p90 5.7; synthetic walk: median 10.4,
+     * p10 5.4; riding (crosswalk): median 78, p10 50.
+     */
+    val epipoleMinCameraMotionPx: Double = 6.0,
+    /** Keep the last epipole (moved with the camera homography) for this many frames without a new one. */
+    val epipoleHoldFrames: Int = 5,
+    /**
+     * Parallax explains a blob whose motion across its epipolar line, summed with sign over its last
+     * [parallaxFrames] matched frames, is ≤ this (work px) + fraction × the distance it moved in that time. Static
+     * things (and the jitter of blobs at depth edges) don't get across; a mover keeps going the same way.
+     */
+    val parallaxAcrossPx: Double = 1.0,
+    val parallaxAcrossFraction: Double = 0.2,
+    val parallaxFrames: Int = 8,
+    /** Residual (work px/frame) above which a pixel moving along its epipolar line is in the parallax zone; change blobs there are dropped. */
+    val parallaxZonePx: Double = 0.6,
+    /** ... when at least this share of the change blob's box is in the zone. */
+    val parallaxZoneFraction: Double = 0.5,
     // Pipeline
     val maxFrameGapNs: Long = 200_000_000L,
     val arrowStepPx: Int = 16,
@@ -175,4 +221,10 @@ class MotionResult(
     /** Sampled residual flow for the overlay: x, y, dx, dy per arrow. */
     val arrows: FloatArray,
     val stageMs: Map<String, Double>,
+    /** Epipole (focus of expansion) in work px, homogeneous (x, y, w; w = 0 at infinity); null = camera not translating enough (D-040). */
+    val epipole: DoubleArray? = null,
+    /** Confirmed blobs hidden this frame because parallax explains their motion. */
+    val parallaxHidden: List<Blob> = emptyList(),
+    /** This frame's freshly measured epipole: median parallax of its inliers (work px over the baseline); null if none. */
+    val parallaxPx: Double? = null,
 )

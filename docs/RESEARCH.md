@@ -222,6 +222,16 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
   argument is then a byte offset): https://registry.khronos.org/OpenGL-Refpages/es3/html/glTexSubImage3D.xhtml (search
   result summary; the page itself refused automated fetch).
 
+## Plane + parallax (checked 2026-12-19, D-040)
+- M. Irani, P. Anandan, "A unified approach to moving object detection in 2D and 3D scenes", IEEE TPAMI 20(6):577–589,
+  1998 (dblp: https://dblp.uni-trier.de/rec/journals/pami/IraniA98.html). After a dominant plane is aligned, the leftover
+  motion is camera-translation parallax or independent motion. Parallax lies on an epipolar flow field (lines through
+  the epipole), so motion off those lines is independent motion. Checked from the abstract and summaries, not the full
+  paper.
+- The same work's patent text (US6049619, https://patents.google.com/patent/US6049619) notes that with few parallax
+  vectors, moving objects bias the epipole estimate. That is why D-040 leaves out features on reported movers, and
+  requires spread, a minimum parallax and background motion.
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).

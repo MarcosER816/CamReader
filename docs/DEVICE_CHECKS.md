@@ -81,6 +81,20 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 - The Phase 1 re-check answer: is the preview as wide as the stock camera at 0.6×?
 - Optional: the clip zip from step 8.
 
+### Phase 2 round 7 (build 0.2.6-phase2: parallax filter while travelling, D-040)
+Round 6 (0.2.5) was run: GPU OK (`warp texture`), but too many boxes. This round adds the parallax filter.
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md` (round 7).
+2. **P1 — Walk:** walk at normal pace for 20 s, phone held up, pointing where you walk, along a street or corridor with
+   things at several distances. The HUD line `parallax filter:` should say `ON, heading x,y` most of the time, and a
+   teal ring should sit roughly where you are heading. How many red boxes are on things that don't move?
+3. **P2 — Stand:** stand still, phone in hand, same place. `parallax filter:` should say `off (not travelling)`. Is the
+   number of false boxes the same as before?
+4. **P3 — Walker while you walk:** someone crosses in front of you (5–10 m) while you walk. Do they get a box?
+5. **Export stats** and send the JSON, and a 10 s clip of P1 (Rec 10s, then Share bundle).
+
+**Paste back:** the JSON; P1 the `parallax filter` line, whether the ring is near your heading, and the false boxes; P2
+the same line and false boxes; P3 yes/no; the P1 clip.
+
 ### Phase 2 round 6 (build 0.2.5-phase2: small objects at 1280×960 on the GPU, stable boxes, D-035–D-039)
 Round 5 (0.2.4) was never run on the phone; this round replaces it.
 1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md`.

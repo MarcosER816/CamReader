@@ -202,6 +202,12 @@ private fun hudLines(s: SurveySession): List<String> {
             "motion ms ${f1(ms["total"])} (lk ${f1(ms["lk"])} dis ${f1(ms["dis"])} thr ${f1(ms["threshold"])} change ${f1(ms["change"])} wait ${f1(ms["change.wait"])})  thr ${String.format(Locale.US, "%.2f", r.thresholdPx)} px"
         },
         s.motion?.let { m -> "change stage: ${m.changeBackend}" + (m.changeError?.let { "  ($it)" } ?: "") },
+        s.motion?.latest?.let { r ->
+            // D-040: while the phone travels (walking, riding), the heading point and the parallax boxes it hides.
+            val e = r.epipole ?: return@let "parallax filter: off (not travelling)"
+            val at = if (kotlin.math.abs(e[2]) < 1e-9) "far to the side" else String.format(Locale.US, "%.0f,%.0f", e[0] / e[2], e[1] / e[2])
+            "parallax filter: ON, heading $at, hidden ${r.parallaxHidden.count { it.missed == 0 }}" + (r.parallaxPx?.let { String.format(Locale.US, ", parallax %.1f px", it) } ?: "")
+        },
         s.motion?.lastError?.let { "motion error: $it" },
         if (rec.isRecording) "REC ${(rec.progress * 100).toInt()}%" else null,
         s.camera.lastError?.let { "error: $it" },

@@ -623,3 +623,77 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - **Cost**, only when the texture variant is chosen: 11 MB of GPU memory for the texture array, next to the ring buffer
   it mirrors, and one 1.2 MB copy on the GPU per frame. If the buffer variant wins, the texture is freed after the
   first frame.
+
+## D-040 Parallax filter from the epipole ("vanishing point") while the phone travels (Phase 2, Mark: "too much noise now … maybe use the direction of everything to find a vanishing point")
+- **Mark's report (`a7cf8c3`, v0.2.5):**
+  - The GPU stage runs (`warp texture` chosen on the Adreno 830, change.gpu 9.4 ms median).
+  - Boxes per frame: median 4, p95 20, max 46. The 640×480 engine without the small-object path had median 0, p95 2.
+  - `change.cc` p95 12 ms: more than 1/16 of the frame was often marked as changed.
+  - The report doesn't say whether he was walking. His clip from that session wasn't sent, so the cause on his
+    phone is not confirmed.
+- **One cause, reproduced:** I built a 3-D test scene (`WalkScene`): a far wall, a floor, posts at 6–19 m, a person, a
+  small object and a car moving. The camera walks forward at 1.4 m/s with sway and bob, through the POCO's 96.9° lens.
+  - One homography can only align one plane. Everything nearer or farther shows **parallax**.
+  - The change stage compares frames up to 8 apart, where parallax adds up. So it reported **13.1 false blobs per frame**,
+    mostly the near floor and the posts.
+  - While standing (sway only) the same scene gives 0.06.
+- **What parallax looks like** (plane + parallax: Irani & Anandan, IEEE TPAMI 20(6), 1998): after the plane is
+  aligned, a static point's leftover motion always runs along the line through that point and the **epipole**. The
+  epipole is where the camera is heading, the "vanishing point" of the walk. Something that really moves leaves that
+  line. Steps:
+  1. **Epipole over 8 frames (`EpipoleTracker`):** frame to frame, a walk's parallax is only 0.2–0.6 work px, too little
+     to measure. The corners the ego-motion stage found 8 frames ago are tracked straight into the current frame,
+     seeded by the chain of homographies, and a fresh homography is fitted. RANSAC over pairs of the leftover vectors
+     then finds the common point: two lines meet at a candidate. It may be at infinity when the phone moves sideways.
+  2. **Accepted only when the phone really travels.** All of these must hold:
+     - ≥ 10 inliers, ≥ 50 % of the parallax features, spread over ≥ 6 of the 48 grid cells (one moving object is in
+       one place);
+     - median inlier parallax ≥ 3 work px over the 8 frames. The walk scene has median 5.3 (p10 3.4). Mark's three
+       handheld clips have 1.7–2.0 (p90 2.2–4.0).
+     - the background itself moved ≥ 6 work px over the 8 frames (largest corner displacement of the homography
+       chain). Without this, a fixed camera watching traffic on a straight road takes the road's vanishing point for
+       an epipole: the street clip `alewife` found one on 50–79 of 119 frames and lost a car track (longest
+       35 → 18 frames). Measured background motion:
+
+       | | median | spread |
+       |---|---|---|
+       | Fixed street camera (alewife) | 3.0 | p90 5.7 |
+       | Synthetic walk | 10.4 | p10 5.4 |
+       | Riding (crosswalk) | 78 | p10 50 |
+     - Features on objects already reported as moving are left out. The last epipole is tried as a hypothesis and
+       held for up to 5 frames.
+  3. **Flow stage:** only the residual **across** the epipolar line counts as motion, m = min(m, |r × d̂|).
+  4. **Change stage:** small blobs where the dense flow shows clear motion along the epipolar lines (the "parallax zone")
+     are dropped, the same way they are already dropped inside flow blobs.
+  5. **Tracks:** a confirmed blob is hidden if its motion across its epipolar line, summed with sign over its last
+     8 frames, is ≤ 1 px + 20 % of the distance it moved. Static things and edge jitter don't get across; a mover keeps
+     going one way. The epipole must also be supported by features outside the blob.
+  - No epipole means none of this applies: a still or handheld phone is unchanged.
+- **Results** (proof: PHASE_2 round 7):
+
+  | | before | after |
+  |---|---|---|
+  | Walking scene: false blobs per frame | 13.1 | 0.08 |
+  | Walking scene: epipole found | | 50 of 50 frames, median 5.4 work px from the true heading |
+  | Walking scene: car crossing the path at 7 m, found | 0.96 | 0.84 |
+  | Standing scene | | identical results |
+  | Public riding clips: blobs per frame, median | crosswalk 6, appleton 6 | crosswalk 3, appleton 2 |
+  | Public fixed-camera clips (alewife, red_light) | | identical, except alewife with 10 % dropped frames and jitter: epipole on 7 frames, 33 → 29 tracks, longest unchanged at 39 |
+  | Mark's three earlier clips | | arm and corridor identical; walking at the floor 193 → 192 frames with a box |
+
+  - Epipole unit tests on exact geometry: forward walk 0.05 px error; sideways motion gives an epipole at infinity;
+    rotation only gives none; one moving object gives none; 2 cm of sway is not walking.
+- **Limits (honest):**
+  - Something that moves *along* its epipolar line can't be told from parallax: something coming straight at you or
+    going straight away, or a person crossing near the horizontal line through the heading point. In the scene, the
+    person crossing at 9 m near that line is found on 0.12 of frames instead of 0.26, and the small object at 15 m is
+    not found with or without the filter.
+  - Walking past only distant things (2–30 m) leaves a median parallax under 3 px, so the filter stays off. Their
+    parallax noise is small too.
+  - Objects that travel *with* the phone (handlebar, a followed truck) move like parallax and are hidden while
+    riding. D-034 already listed them as missed.
+  - **Cost:** 8-frame LK on ~300 corners, 4.4 ms median on this machine. It runs only when the background moved, and in
+    parallel with the dense flow: median wait 0.0–0.3 ms, p95 5–7 ms. On a still phone it costs ~0.1 ms. The phone's
+    time is not measured yet.
+  - The HUD shows `parallax filter: ON, heading x,y, hidden n` (or `off (not travelling)`), and a ring at the heading
+    point when it is in view.

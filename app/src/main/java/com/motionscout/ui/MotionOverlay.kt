@@ -21,6 +21,7 @@ private val MaskTint = 0x66FF3030
 private val Confirmed = Color(0xFFFF3B30)
 private val Candidate = Color(0x99FFD60A)
 private val Arrow = Color(0xFF00E5FF)
+private val Heading = Color(0xFF64FFDA)
 
 /**
  * Phase 2 debug overlay: motion-mask tint (flow and small-object change), residual-flow arrows (×4), confirmed (red;
@@ -54,6 +55,16 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
             drawRect(c, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), style = Stroke(width))
         }
         r.candidates.forEach { box(it.x, it.y, it.w, it.h, Candidate, 2f) }
+        // D-040: the heading point (epipole) while the phone travels, as a ring; nothing when it is outside the view.
+        r.epipole?.takeIf { kotlin.math.abs(it[2]) > 1e-9 }?.let { e ->
+            val ex = (e[0] / e[2]).toFloat(); val ey = (e[1] / e[2]).toFloat()
+            if (ex in 0f..r.width.toFloat() && ey in 0f..r.height.toFloat()) {
+                val (vx, vy) = g.toView(ex, ey)
+                drawCircle(Heading, radius = 28f, center = Offset(vx, vy), style = Stroke(4f))
+                drawLine(Heading, Offset(vx - 40f, vy), Offset(vx + 40f, vy), strokeWidth = 3f)
+                drawLine(Heading, Offset(vx, vy - 40f), Offset(vx, vy + 40f), strokeWidth = 3f)
+            }
+        }
         r.blobs.forEach { b ->
             box(b.x, b.y, b.w, b.h, Confirmed, if (b.missed > 0) 2f else 5f) // thin = not seen this frame, predicted
             val (cx, cy) = g.toView(b.cx.toFloat(), b.cy.toFloat()); val (dx, dy) = g.vectorToView(b.flowDx.toFloat() * 8f, b.flowDy.toFloat() * 8f)

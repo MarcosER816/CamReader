@@ -34,7 +34,7 @@ class MotionPublicClipsTest {
     class Run(val results: List<MotionResult?>, val summary: MotionSummary, val log: String)
 
     private fun run(frames: List<Frame>): Run {
-        val engine = MotionEngine()
+        val engine = MotionEngine(MotionConfig(parallaxFilter = System.getenv("MOTIONSCOUT_NO_PARALLAX") == null))
         val results = frames.map { engine.process(it) }
         val log = results.withIndex().filter { it.value != null }.joinToString("\n") { (i, r) ->
             "$i ${r!!.ego.method} blobs=${r.blobs.map { "#${it.id}${it.source.name.first()} ${"%.1f".format(it.x)},${"%.1f".format(it.y)} ${"%.1f".format(it.w)}x${"%.1f".format(it.h)} flow=(${"%.1f".format(it.flowDx)},${"%.1f".format(it.flowDy)})" }}"
@@ -58,7 +58,8 @@ class MotionPublicClipsTest {
                 val withBlob = r.results.count { (it?.blobs?.size ?: 0) > 0 }
                 val tracks = r.results.filterNotNull().flatMap { it.blobs }.groupingBy { it.id }.eachCount()
                 println("$id [$name]: frames ${s.frames}, ego ${s.egoMethods}, frames with blobs $withBlob, blobs/frame median ${s.blobsPerFrame.median} " +
-                    "max ${s.blobsPerFrame.max}, tracks ${tracks.size} (longest ${tracks.values.maxOrNull() ?: 0} frames), total ms median ${"%.2f".format(s.stageMs["total"]!!.median)}")
+                    "max ${s.blobsPerFrame.max}, tracks ${tracks.size} (longest ${tracks.values.maxOrNull() ?: 0} frames), total ms median ${"%.2f".format(s.stageMs["total"]!!.median)}, " +
+                    "epipole frames ${s.epipoleFrames}, hidden/frame max ${s.parallaxHiddenPerFrame?.max}")
                 if (name == "clean") System.getenv("MOTIONSCOUT_LOG_DIR")?.let { File(it, "$id.txt").writeText(r.log) }
                 if (name == "clean") println(r.log.lines().filter { "blobs=[]" !in it }.take(6).joinToString("\n") { "    $it" })
                 assertTrue(s.frames > 0)

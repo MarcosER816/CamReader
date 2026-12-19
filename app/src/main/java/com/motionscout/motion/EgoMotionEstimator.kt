@@ -25,7 +25,9 @@ class EgoMotionEstimator(private val cfg: MotionConfig) {
     private val corners = MatOfPoint()
     private val criteria = TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 20, 0.03)
 
-    class Estimate(val method: EgoMethod, val h: Mat?, val tracked: Int, val inliers: Int, val inlierRatio: Double)
+    /** [src], [dst]: the tracked features (x, y interleaved, previous → current frame), for the epipole (D-040). */
+    class Estimate(val method: EgoMethod, val h: Mat?, val tracked: Int, val inliers: Int, val inlierRatio: Double,
+                   val src: DoubleArray = DoubleArray(0), val dst: DoubleArray = DoubleArray(0))
 
     fun estimate(prev: Mat, curr: Mat, gyroH: Mat?, timer: StageTimer): Estimate {
         val pts = timer.time("features") { gridCorners(prev) }
@@ -65,7 +67,9 @@ class EgoMotionEstimator(private val cfg: MotionConfig) {
             s.release(); d.release(); inlierMask.release()
             val ratio = inliers.toDouble() / src.size
             if (!h.empty() && inliers >= cfg.minInliers && ratio >= cfg.minInlierRatio && plausible(h)) {
-                Estimate(EgoMethod.HOMOGRAPHY, h, src.size, inliers, ratio)
+                Estimate(EgoMethod.HOMOGRAPHY, h, src.size, inliers, ratio,
+                    DoubleArray(2 * src.size) { if (it % 2 == 0) src[it / 2].x else src[it / 2].y },
+                    DoubleArray(2 * dst.size) { if (it % 2 == 0) dst[it / 2].x else dst[it / 2].y })
             } else {
                 h.release(); fallback(gyroH, src.size, inliers)
             }
