@@ -469,3 +469,21 @@ A weak trail of the same object keeps no second box. A track seen every third fr
 Full suite: 117 tests, 0 failures, 2 skipped (local-only clip tests); lint 0 errors (10 warnings, same as before).
 CI run 50532764220 green on `33bf288` (same 117 tests, 0 failures, 2 skipped); APK artifact `motionscout-debug-apk` of
 that run.
+
+### Device results, round 9 (Mark, 2026-12-19, build `b21e0a9`: CI run 50534333565 green, same code as `33bf288`)
+Mark: "It works". B1–B3 not answered yet. Report `motionscout_report_20261219_143003.json`:
+
+| item | value |
+|---|---|
+| frames | 1698 analysed by the pipeline; motion processed 1440, skipped 257, 0 errors; motion fps 28.3 |
+| camera | physical 3 (ultrawide) 1606 frames, 2: 1 frame; analysis 1280×960; 30.0 fps |
+| ego-motion | HOMOGRAPHY 1436 of 1436 (no GYRO or NONE frames this time) |
+| boxes shown per frame | median 5, p95 12, max 22 (scene not known yet; B1–B3 will say) |
+| parallax-hidden per frame | median 0, p95 5, max 11; frames with an epipole 430 |
+| change stage | `gpu: Adreno (TM) 830 … prep three_pass, warp texture`; change.gpu median 9.0 / p95 12.2 ms; change.cc median 2.6 / p95 9.5 ms (v0.2.5: p95 11.9) |
+| epipole (first phone run, D-040) | epipole median 5.6 / p95 19.4 / max 44.1 ms; the flow stage waited for it (epipole.wait) median 2.7 / p95 18.1 ms |
+| total per frame | median 25.7 / p95 70.3 / max 651.6 ms (v0.2.5, without the epipole: 17.3 / 48.8) |
+| thermal | NONE throughout; headroom 0.52 |
+| clip | `…142949_compact_10s.zip`: 301 frames, 0 dropped, 640×480 GRAY8 (compact = half of 1280×960; earlier clips were 320×240) |
+
+Not yet known: B1 (false boxes while walking), B2 (box stays on a mover), B3 (box goes when it leaves), and the clip itself.
