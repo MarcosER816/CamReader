@@ -549,3 +549,4 @@ merge of change pieces, 60 random frames (10667 boxes, all equal): pairwise 118.
 
 Full suite: 130 tests, 0 failures, 2 skipped (local-only clip tests); GpuChangeTest ran (Mesa); lint 0 errors (10
 warnings, same as before). Local run 2026-12-19: `assembleDebug testDebugUnitTest lintDebug --rerun-tasks`, 15 m 55 s.
+CI run 50543764536 on `9c0d46d`: both jobs green, 130 tests (BUILD SUCCESSFUL in 16 m 41 s).
