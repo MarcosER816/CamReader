@@ -70,8 +70,9 @@ class EpipoleTracker(private val cfg: MotionConfig) {
         val t1 = System.nanoTime(); timer.ms["epipole.lk"] = (t1 - t0) / 1e6
         if (src.size < cfg.epipoleMinInliers) return null
         val s = MatOfPoint2f(*src.toTypedArray()); val d = MatOfPoint2f(*dst.toTypedArray())
-        val hm = Calib3d.findHomography(s, d, Calib3d.RANSAC, cfg.ransacThresholdPx, Mat(), 2000, 0.995)
-        s.release(); d.release()
+        val inl = Mat()
+        val hm = Calib3d.findHomography(s, d, Calib3d.RANSAC, cfg.ransacThresholdPx, inl, 2000, 0.995)
+        s.release(); d.release(); inl.release()
         if (hm.empty()) return null
         val hk = DoubleArray(9); hm.get(0, 0, hk); hm.release()
         val t2 = System.nanoTime(); timer.ms["epipole.h"] = (t2 - t1) / 1e6

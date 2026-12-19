@@ -216,7 +216,8 @@ class SmallObjectBenchmarkTest {
         if (System.getenv("MOTIONSCOUT_STABILITY") == null) return
         for (w in listOf(640, 1280)) {
             println("stability at $w, v0.2.6 tracker: ${stability(MotionConfig().d040Tracker(), w)}")
-            println("stability at $w, D-041 tracker: ${stability(MotionConfig(), w)}")
+            println("stability at $w, v0.2.7 tracker: ${stability(MotionConfig().d041Tracker(), w)}")
+            println("stability at $w, D-042 tracker: ${stability(MotionConfig(), w)}")
         }
     }
 
@@ -256,5 +257,9 @@ class SmallObjectBenchmarkTest {
 }
 
 /** The tracker as it was before D-041 (v0.2.6), for before/after comparisons. */
-internal fun MotionConfig.d040Tracker() = copy(minChangeTrackAge = 0, minTrackSeenFraction = 0.0, changeEdgeMarginFraction = 0.0, coastMaxFrames = coastFrames,
+internal fun MotionConfig.d040Tracker() = d041Tracker().copy(minChangeTrackAge = 0, minTrackSeenFraction = 0.0, changeEdgeMarginFraction = 0.0, coastMaxFrames = coastFrames,
     boxSizeSmoothing = 0.0, pieceMarginFraction = -1.0)
+
+/** v0.2.7 (D-041): before D-042's deletion of seldom-seen tracks, weak blobs and the resolution-scaled ε cap. */
+internal fun MotionConfig.d041Tracker() = copy(tentativeMaxMissed = 0, hungarian = false, weakBlobs = false, minTrackHitRate = 0.0,
+    changeEpsMaxScales = false)

@@ -50,8 +50,7 @@ class GpuChangeTest {
 
     private fun maskMatchesCpu(gpuDet: GpuChangeDetector) {
         val w = 1280; val h = 960; val scale = w / 320.0
-        val cfg = MotionConfig()
-        val cpu = ChangeDetector(cfg)
+        val cpu = ChangeDetector(FIXED_CAP)
         println("GPU: ${gpuDet.backend}")
         val tex = SyntheticScene.texture(5, w + 400, h + 300, 1.0)
         val noise = Mat(h, w, CvType.CV_16S)
@@ -109,13 +108,14 @@ class GpuChangeTest {
     /** More changed pixels than the list holds (a 44 % of the view changes at once): the GPU reads the full mask instead. */
     @Test fun gpuFullMaskFallbackMatchesCpu() {
         gpu!!.close()
-        for (warp in GpuChangeDetector.Warp.entries) fullMaskMatchesCpu(GpuChangeDetector(MotionConfig(), LwjglGl.tryThread().first!!, warpChoice = warp))
+        // The fixed 3 px ε cap: with D-042's resolution-scaled cap this cut changes fewer pixels than the list holds, and
+        // this test is about the overflow path (gpuMaskMatchesCpu covers the scaled cap at 1280).
+        for (warp in GpuChangeDetector.Warp.entries) fullMaskMatchesCpu(GpuChangeDetector(FIXED_CAP, LwjglGl.tryThread().first!!, warpChoice = warp))
     }
 
     private fun fullMaskMatchesCpu(gpuDet: GpuChangeDetector) {
         val w = 1280; val h = 960; val scale = w / 320.0
-        val cfg = MotionConfig()
-        val cpu = ChangeDetector(cfg)
+        val cpu = ChangeDetector(FIXED_CAP)
         val a = SyntheticScene.texture(11, w, h, 1.0)
         val b = a.clone(); SyntheticScene.texture(12, w, h, 1.0).submat(150, 750, 200, 1100).copyTo(b.submat(150, 750, 200, 1100))
         val id = ChangeDetector.scaled(Mat.eye(3, 3, CvType.CV_64F), 1.0 / scale); val timer = StageTimer()
@@ -160,4 +160,6 @@ class GpuChangeTest {
         lines.forEach(::println)
         assertTrue(lines.last(), cam.fpPerFrame <= 0.02)
     }
+
+    private companion object { val FIXED_CAP = MotionConfig(changeEpsMaxScales = false) }
 }

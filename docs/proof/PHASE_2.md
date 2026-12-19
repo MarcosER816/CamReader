@@ -346,7 +346,8 @@ of that run.
 Mark's report on v0.2.6 (walking, no JSON or clip sent): "too much noise (maybe from the tremors in the hand) … the boxes
 appear and disappear constantly in a bigger or smaller target".
 
-### What the noise was (Mark's earlier clips upscaled 2× so the change stage runs at 1280, as on the phone)
+### What the noise was (Mark's earlier clips upscaled 2×)
+**Correction (D-042):** Mark's compact clips are 320×240, so the 2× replay ran the change stage at 640, not at the phone's 1280. The 1280 replay (4×) is in D-042.
 On the walking clip, 116 of 168 change tracks lived ≤ 6 frames: confirmed after 3 sightings, kept 3, then gone. About
 two thirds of them were in the outer band of the picture, where the ultrawide's distortion makes the homography fit
 worst. The overlay also drew every unconfirmed candidate.
@@ -371,7 +372,7 @@ view; "ids" counts different ids on the objects (7 = never lost).
 - Two pieces inside one object's box give one box.
 - Masks alternating 16 ↔ 24 px give a box that swings < 4 px.
 
-### Mark's three earlier clips (local, 2× upscaled, images not committed; v0.2.6 → v0.2.7)
+### Mark's three earlier clips (local, 2× upscaled: change stage at 640; images not committed; v0.2.6 → v0.2.7)
 | clip | boxes per frame, median / p95 / max | change tracks (of them ≤ 6 frames) | change box-frames | flow tracks, box-frames |
 |---|---|---|---|---|
 | walking, phone at the floor (150938) | 3 / 12 / 18 → 2 / 4 / 8 | 168 (116) → 30 (20) | 1015 → 229 | 21, 242 → 16, 293 |
@@ -400,4 +401,70 @@ false, recall 0.00, 0.12–0.16, 0.82–0.84. The cost is the 2 px object at 15 
 Full suite: 110 tests, 0 failures, 2 skipped (local-only clip tests); lint 0 errors (10 warnings, same as before).
 CI run 50520839107 green on `e5480d6` (same 110 tests and the same stability numbers); APK artifact `motionscout-debug-apk`
 of that run.
+
+## Round 9: review: noise at the phone's 1280, tracks living on noise, faster pixel grouping (D-042; version `0.2.8-phase2`)
+Mark's request: "Search for bugs, for errors and for optimizations, also search for better methods to find the boxes and
+maintain them". v0.2.7 was not tested on the phone before this round.
+
+### Correction to round 8
+Mark's compact clips are 320×240. The round 8 replay (2×) ran the change stage at 640, not at the phone's 1280. Below,
+the clips are upscaled 4× (`MOTIONSCOUT_UPSCALE=4`), so the change stage runs at 1280.
+
+### Mark's three clips at 1280 (local, images not committed; boxes per frame median / p95 / max)
+| clip | v0.2.6 | v0.2.7 | v0.2.8 |
+|---|---|---|---|
+| corridor (170307) | 9 / 40 / 65 | 3 / 10 / 15 | 2 / 8 / 13 |
+| waving arm (165951) | 14 / 38 / 42 | 11 / 18 / 24 | 2 / 10 / 14 |
+| walking, phone at the floor (150938) | 26.5 / 50 / 75 | 13 / 25 / 28 | 5 / 11 / 13 |
+
+- Waving arm, frames with its (flow) box: 226 → 238 → 238; flow boxes when there is one: 1.79 (v0.2.7) → 1.12.
+- Frames with two overlapping boxes: v0.2.7 3 / 23 / 4 (corridor / arm / walking) → v0.2.8 0 / 0 / 0.
+- Why: in v0.2.7 at 1280, change tracks lived 100–268 frames while seen in ~30 % of them: kept boxes caught stray noise.
+
+What each change did (arm / walking, median boxes per frame, 1280):
+
+| variant | arm | walking |
+|---|---|---|
+| D-042 work in progress (gaps 2, weak blobs, 3 px cap) | 15 | 14 |
+| + deletion of seldom-seen tracks | 6 | 9 |
+| + ε cap 6 px at 1280 | 6 | 8 |
+| deletion, no gaps (3 px cap) | 4 | 7 |
+| v0.2.8 with weak blobs (deletion, no gaps, scaled cap) | 4 | 5 |
+| **v0.2.8** (weak blobs off) | **2** | **5** |
+| only the short baselines (1, 2) / only the long ones (4, 8), work in progress | 3 / 3 | 4 / 6 |
+
+### Synthetic scenes and benchmarks (CI; real output, local run 2026-12-19)
+```
+standing (handheld sway), parallax filter on:  false blobs/frame 0.00, mover recall 0.28, 0.26, 0.96 (shown 0.44, 0.28, 0.98)
+walking, parallax filter on:  false blobs/frame 0.04, mover recall 0.00, 0.12, 0.94 (shown 0.00, 0.12, 0.96), frames with an epipole 50 of 50, epipole error median 5.1 work px
+variant v0.2.7: standing … (shown 0.44, 0.28, 0.98); walking false 0.04 … (shown 0.00, 0.12, 0.96)          (identical)
+variant gaps 2 (M-of-N): standing … (shown 0.46, 0.26, 1.00)
+variant Hungarian: standing … (shown 0.36, 0.28, 1.00)
+variant weak blobs: standing … (shown 0.32, 0.34, 1.00)
+stability at 640, v0.2.7 tracker: shown 0.992, dropouts 0, ids 12 (of 7 objects), false boxes/frame with object 0.000
+stability at 640, D-042 tracker: shown 0.992, dropouts 0, ids 13 (of 7 objects), false boxes/frame with object 0.000
+stability at 1280, v0.2.7 tracker: shown 0.996, dropouts 0, ids 8 (of 7 objects), false boxes/frame with object 0.000
+stability at 1280, D-042 tracker: shown 0.996, dropouts 0, ids 8 (of 7 objects), false boxes/frame with object 0.000
+Objects ≤ 8 px: mean recall OLD 0.043 → NEW 0.998
+Mean recall, objects 1–4 px at 1280: change at 640 0.583 → at 1280 0.854
+sparse regions, 76800 changed pixels: D-038 14.18 ms → D-042 6.48 ms (median of 15, this machine), 24552 regions
+sparse regions = OpenCV regions on 30 random masks (9171 regions)
+```
+The pixel-grouping timing varies with the machine's load: 15.8 → 4.0 ms (idle), 18.2 → 4.8 ms and 14.2 → 6.5 ms (during
+other runs). The phone's `change.cc` p95 was 11.9 ms.
+
+### Public street clips (`MotionPublicClipsTest`, clean; boxes per frame median, tracks, longest)
+| clip | v0.2.7 | v0.2.8 |
+|---|---|---|
+| crosswalk_close_call (riding) | 3, 35, 72 | 3, 38, 72 |
+| appleton_mass_ave (riding) | 1, 11, 33 | 1, 11, 17 |
+| alewife_intersection (fixed) | 2, 13, 57 | 2, 13, 57 |
+| red_light_cyclist (fixed) | 4, 22, 88 | 4, 22, 88 |
+
+### Tracker tests (`BlobAssociatorTest`, 13 tests, 6 new)
+Hungarian = brute force on 300 random cost matrices. A new track survives a short gap when gaps are allowed. Speed after
+a gap is measured from the last sighting (2.0 px/frame, was 1.6). A weak blob continues a shown track and starts none.
+A weak trail of the same object keeps no second box. A track seen every third frame is dropped (v0.2.7 kept it).
+
+Full suite: 117 tests, 0 failures, 2 skipped (local-only clip tests); lint 0 errors (10 warnings, same as before).
 

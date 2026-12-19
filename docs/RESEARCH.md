@@ -130,6 +130,36 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
   boxes are warped by the ego-motion homography before association; ByteTrack's two-stage (high/low score) association;
   OC-SORT's observation-centric re-update after occlusion.
 
+## Tracking additions (checked 2026-12-19, D-042)
+Applied now to the motion boxes (no detector yet). Checked from the abstracts and arXiv/venue pages, not the full papers.
+- **SORT:** Bewley, Ge, Ott, Ramos, Upcroft, "Simple Online and Realtime Tracking", ICIP 2016, arXiv
+  https://arxiv.org/abs/1602.00763 . Kalman filter in image space plus frame-to-frame Hungarian assignment on box overlap.
+- **Hungarian method:** H. W. Kuhn, "The Hungarian method for the assignment problem", Naval Research Logistics Quarterly
+  2(1–2):83–97, 1955 (https://ideas.repec.org/a/wly/navlog/v2y1955i1-2p83-97.html); Munkres' 1957 variant (NIST DADS:
+  https://xlinux.nist.gov/dads/HTML/munkresAssignment.html). D-042 uses the potentials form, O(n²·m), on at most a few
+  dozen blobs and tracks. Greedy best-first did as well or better on our scenes, so it is off; kept for Phase 3.
+- **ByteTrack** (above; ECCV 2022, https://www.ecva.net/papers/eccv_2022/papers_ECCV/papers/136820001.pdf): unmatched
+  tracks get a second chance against low-score detections, which are never used to start tracks. D-042 tried the motion
+  analogue ("weak blobs": change blobs the engine would drop beside a flow object); it made duplicate boxes on Mark's
+  clips, so it is off.
+- **OC-SORT** (above; CVPR 2023): observation-centric re-update. After a track is re-found, its state is re-estimated
+  from the last real observation and the new one, not from the drifted prediction. D-042 measures a blob's own motion after
+  a gap from its last sighting.
+- **BoT-SORT:** Aharon, Orfaig, Bobrovsky, arXiv https://arxiv.org/abs/2206.14651 . Camera-motion compensation of the
+  Kalman state from image registration. MotionScout already moves every prediction with the ego-motion homography (D-035).
+- **M-of-N confirmation:** a tentative track is confirmed once it has at least M detections in its last N updates
+  (MathWorks radarTracker documentation: https://www.mathworks.com/help/radar/ref/radartracker-system-object.html , and
+  multiObjectTracker: https://www.mathworks.com/help/driving/ref/multiobjecttracker.html); and a confirmed track is
+  deleted when it was not assigned P times in its last Q updates. D-042 uses the deletion rule (seen in ≥ 50 % of the
+  last 20 frames). Gaps before confirmation were tried and are off (they let tremor noise gather sightings).
+
+## Lens distortion on the ultrawide (measured 2026-12-19, D-042)
+- Camera 3 reports LENS_DISTORTION (−0.006859, 0.01345, −0.007017, 0, 0) (Phase 0 probe). A homography fitted in
+  undistorted coordinates (Android's radial model, either sign) changed the edge residual of Mark's three clips by
+  ≤ 5 % (p90 0.95 → 0.90 px over 4 frames). Smooth correction fields on top of the homography (row-quadratic, full
+  quadratic, cubic) gained 0–25 % on one clip and lost on another. So the edge misfit is not a smooth lens or
+  rolling-shutter effect, and neither model was adopted. Script: scratch only (reads Mark's clips, which are not committed).
+
 ## Geometry formulas
 - **Pinhole distance:** `Z = f_px · H_real / h_px`, `f_px = f_mm · W_px / W_sensor_mm` (or `f_x` from
   `LENS_INTRINSIC_CALIBRATION` when published). Needs a real-size prior per class (e.g. person height), so distance error

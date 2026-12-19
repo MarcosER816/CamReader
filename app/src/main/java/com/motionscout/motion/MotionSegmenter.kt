@@ -29,6 +29,13 @@ class MotionSegmenter(private val cfg: MotionConfig) {
     fun reset() { history.forEach { it.release() }; history.clear() }
 
     private val warpedPrev = Mat(); private val diff = Mat(); private val diffMask = Mat()
+    // Per-frame arrays, reused (D-042: about 1.5 MB was allocated per frame for these).
+    private var bytesA = ByteArray(0); private var bytesB = ByteArray(0); private var floats = FloatArray(0)
+    private var labs = IntArray(0); private var fx = FloatArray(0); private var fy = FloatArray(0)
+    private fun ensure(n: Int) {
+        if (bytesA.size == n) return
+        bytesA = ByteArray(n); bytesB = ByteArray(n); floats = FloatArray(n); labs = IntArray(n); fx = FloatArray(n); fy = FloatArray(n)
+    }
     private val diffDilK = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(cfg.diffDilatePx.toDouble(), cfg.diffDilatePx.toDouble()))
     var diffThreshold = 0.0; private set
 
@@ -37,8 +44,9 @@ class MotionSegmenter(private val cfg: MotionConfig) {
         Imgproc.warpPerspective(prev, warpedPrev, h, curr.size(), Imgproc.INTER_LINEAR)
         Core.absdiff(curr, warpedPrev, diff)
         val w = diff.cols(); val hh = diff.rows()
-        val d = ByteArray(w * hh); diff.get(0, 0, d)
-        val v = ByteArray(w * hh); valid.get(0, 0, v)
+        ensure(w * hh)
+        val d = bytesA; diff.get(0, 0, d)
+        val v = bytesB; valid.get(0, 0, v)
         val hist = IntArray(256); var n = 0
         var i = 0
         while (i < d.size) { if (v[i].toInt() != 0) { hist[d[i].toInt() and 0xFF]++; n++ }; i += 2 }
@@ -139,8 +147,9 @@ class MotionSegmenter(private val cfg: MotionConfig) {
             var magMat = if (cfg.apertureAware && curr != null) { apertureMagnitude(r, curr); effMag } else r.mag
             val fullMag = magMat
             if (epipole != null) { acrossMagnitude(r, epipole, magMat); magMat = acrossMag }
-            val mags = FloatArray(w * hh); magMat.get(0, 0, mags)
-            val v = ByteArray(w * hh); r.valid.get(0, 0, v)
+            ensure(w * hh)
+            val mags = floats; magMat.get(0, 0, mags)
+            val v = bytesB; r.valid.get(0, 0, v)
             // Median and MAD from 0.02 px histograms over every other pixel (no sort: cheap on the phone).
             val hist = IntArray(HIST_BINS); var n = 0
             var i = 0
@@ -198,11 +207,12 @@ class MotionSegmenter(private val cfg: MotionConfig) {
         val keep = BooleanArray(n)
         val maxArea = cfg.maxBlobAreaFraction * w * hh
         for (k in 1 until n) { val a = st[k * 5 + 4]; keep[k] = a >= cfg.minBlobArea && a <= maxArea }
-        val lab = IntArray(w * hh); labels.get(0, 0, lab)
-        val rx = FloatArray(w * hh); r.rx.get(0, 0, rx)
-        val ry = FloatArray(w * hh); r.ry.get(0, 0, ry)
+        ensure(w * hh)
+        val lab = labs; labels.get(0, 0, lab)
+        val rx = fx; r.rx.get(0, 0, rx)
+        val ry = fy; r.ry.get(0, 0, ry)
         val sx = DoubleArray(n); val sy = DoubleArray(n)
-        val out = ByteArray(w * hh)
+        val out = bytesA; java.util.Arrays.fill(out, 0)
         for (i in lab.indices) {
             val l = lab[i]
             if (l > 0 && keep[l]) { sx[l] += rx[i]; sy[l] += ry[i]; out[i] = -1 }

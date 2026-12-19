@@ -57,6 +57,25 @@ data class MotionConfig(
     val minEdgeChangeTrackAge: Int = 10,
     /** D-041: and in at least this share of the frames since the track started. */
     val minTrackSeenFraction: Double = 0.7,
+    /**
+     * D-042: an unconfirmed track may go unseen this many frames while it gathers sightings (M-of-N), unshown. Off: no
+     * gain in the synthetic walk scene (faint 2 px object shown 0.28 → 0.26), and on Mark's clips at 1280 it let the hand's
+     * tremor noise gather sightings too (boxes per frame median 4 → 6 and 7 → 9, measured with the 3 px ε cap).
+     */
+    val tentativeMaxMissed: Int = 0,
+    /** D-042: a shown track seen in fewer than this share of its last [trackHitWindow] frames is dropped (P-of-Q deletion). */
+    val minTrackHitRate: Double = 0.5,
+    val trackHitWindow: Int = 20,
+    /** D-042: optimal (Hungarian) matching of blobs to tracks instead of greedy best-first. */
+    val hungarian: Boolean = false,
+    /**
+     * D-042: change blobs the engine would drop beside flow objects may continue a shown track (ByteTrack's second pass).
+     * Off: on Mark's clips at 1280 it kept change boxes on the pieces of a waving arm next to its flow box (84 of 300 frames
+     * with overlapping boxes, none without), and in the synthetic scenes it was mixed.
+     */
+    val weakBlobs: Boolean = false,
+    /** D-042: own motion (px/frame) that tells a track from the flow object beside it (and ends a kept box covered by it). */
+    val weakMotionDiffPx: Double = 1.0,
     /** D-041: reported box size = this·previous + (1−this)·measured (0 = raw mask box). */
     val boxSizeSmoothing: Double = 0.6,
     /** D-041: blobs inside a confirmed track's predicted box grown by this share per side are pieces of it (< 0: off). */
@@ -98,6 +117,11 @@ data class MotionConfig(
     val changeEpsPerRms: Double = 2.0,
     val changeEpsMin: Double = 0.25,
     val changeEpsMax: Double = 3.0,
+    /**
+     * D-042: above 640 px the cap grows with the change resolution (misregistration is geometric: 1.5 work px is 3 px at
+     * 640 and 6 px at 1280). At 1280 the fixed 3 px cap was half as wide, and the hand's tremor left noise at edges.
+     */
+    val changeEpsMaxScales: Boolean = true,
     val changeBorderPx: Int = 8,
     val changeTilesX: Int = 8,
     val changeTilesY: Int = 6,
@@ -164,7 +188,10 @@ data class MotionConfig(
     // Pipeline
     val maxFrameGapNs: Long = 200_000_000L,
     val arrowStepPx: Int = 16,
-)
+) {
+    /** The ε cap (px) at a change resolution [width] px wide. */
+    fun changeEpsMaxFor(width: Int): Double = if (changeEpsMaxScales) changeEpsMax * maxOf(1.0, width / 640.0) else changeEpsMax
+}
 
 /** How the background (camera) motion of a frame pair was obtained. */
 enum class EgoMethod {
@@ -198,7 +225,13 @@ class RawBlob(
     /** Mean residual flow (FLOW blobs; 0 for CHANGE blobs, whose motion comes from tracking). */
     val dx: Double, val dy: Double,
     val source: BlobSource = BlobSource.FLOW,
-)
+    /** D-042: evidence the engine would have dropped; may only continue a shown track. */
+    val weak: Boolean = false,
+    /** Own motion of the flow object a weak blob lies beside (NaN: none). */
+    val refDx: Double = Double.NaN, val refDy: Double = Double.NaN,
+) {
+    fun weakened(refDx: Double, refDy: Double) = RawBlob(x, y, w, h, cx, cy, area, dx, dy, source, true, refDx, refDy)
+}
 
 /** A moving region in the current frame, in work-resolution pixels (sensor orientation, like the analysis frame). */
 @Serializable

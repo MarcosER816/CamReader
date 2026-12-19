@@ -88,7 +88,7 @@ class GpuChangeDetector(
     private var maskBuf: ByteBuffer = ByteBuffer.allocateDirect(0)
     private val parBuf: ByteBuffer = ByteBuffer.allocateDirect(4 * (parFloats + 1)).order(ByteOrder.nativeOrder())
     private var listBuf: ByteBuffer = ByteBuffer.allocateDirect(0)
-    private var points = IntArray(0); private var nPoints = 0
+    private var points = IntArray(0); private var nPoints = 0; private var regionBits = LongArray(0)
     /** Last frame's result: the list of changed pixels (fullMask = false) or the full mask in [maskBytes]. */
     private var fullMask = false
     private var maskBytes = ByteArray(0)
@@ -165,6 +165,9 @@ class GpuChangeDetector(
         val px = w * h
         cap = px / 16
         gpu.run {
+            // The ε cap depends on the resolution (D-042), and it is a constant in the params shader: rebuild that one.
+            deleteProgram(params.id)
+            params = Prog(computeProgram(Shaders.params(cfg.copy(changeEpsMax = cfg.changeEpsMaxFor(w), changeEpsMaxScales = false), nk, tx, ty)), emptyMap())
             listOf(raw, ring, gr, g8, stat, par, out).filter { it != 0 }.forEach { deleteBuffer(it) }
             raw = storageBuffer(px); ring = storageBuffer(px * slots); gr = storageBuffer(px); g8 = storageBuffer(px)
             stat = storageBuffer(4 * statStride * nk); par = storageBuffer(4 * (parFloats + 1 + cap)); out = storageBuffer(px)
@@ -174,7 +177,7 @@ class GpuChangeDetector(
         }
         frameBuf = ByteBuffer.allocateDirect(px); frameMat.release(); frameMat = Mat(h, w, CvType.CV_8U, frameBuf)
         maskBuf = ByteBuffer.allocateDirect(px); listBuf = ByteBuffer.allocateDirect(4 * cap).order(ByteOrder.nativeOrder())
-        maskBytes = ByteArray(px); points = IntArray(cap)
+        maskBytes = ByteArray(px); points = IntArray(cap); regionBits = LongArray(px / 64 + 1)
         if (prepChoice == null) tunePrep()
         if (warpChoice == null) tuneWarp()
         if (warpMode == Warp.BUFFER) { gpu.run { deleteTexture(ringTex) }; ringTex = 0 } // 11 MB not needed then
@@ -367,7 +370,7 @@ class GpuChangeDetector(
         timer.time("change.cc") {
             if (count <= cap) {
                 nPoints = count; listBuf.asIntBuffer().get(points, 0, count)
-                ChangeDetector.blobs(ChangeDetector.sparseRegions(points, count, w), cfg, scale, w, h)
+                ChangeDetector.blobs(ChangeDetector.sparseRegions(points, count, w, regionBits), cfg, scale, w, h)
             } else {
                 fullMask = true; maskBuf.get(maskBytes)
                 ChangeDetector.components(mask, cfg, scale, labels, stats, centroids)

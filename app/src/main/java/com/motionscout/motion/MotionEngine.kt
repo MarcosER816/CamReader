@@ -122,8 +122,11 @@ class MotionEngine(
         val egoInfo = EgoMotion(e.method, e.tracked, e.inliers, e.inlierRatio, EgoMotionEstimator.toList(e.h))
         val w = curr.cols(); val hh = curr.rows()
         val result = if (e.h == null) {
-            segmenter.reset(); associator.reset(); resetChange(); resetEpipole()
-            MotionResult(f.timestampNs, w, hh, f.rotationDegrees, egoInfo, emptyList(), emptyList(), ByteArray(w * hh), 0.0, Double.NaN, FloatArray(0), LinkedHashMap(timer.ms))
+            // No camera motion for this pair (blur, no texture, no gyro): the stages that chain frames restart, but the
+            // shown boxes are kept where they were (D-042: one bad frame used to wipe every box and id).
+            segmenter.reset(); resetChange(); resetEpipole()
+            val kept = associator.associate(emptyList(), IDENTITY, w, hh).filter { it.id in associator.confirmed }
+            MotionResult(f.timestampNs, w, hh, f.rotationDegrees, egoInfo, kept, emptyList(), ByteArray(w * hh), 0.0, Double.NaN, FloatArray(0), LinkedHashMap(timer.ms))
         } else {
             // Small objects: change detection at the frame's own resolution (≤ changeMaxWidth), started now so it runs
             // while the flow stage below works (D-036).
@@ -173,14 +176,21 @@ class MotionEngine(
                 // A flow blob's recent path (up to the longest baseline back) also differs from old frames: skip that zone.
                 val kmax = cfg.changePairs.maxOf { maxOf(it.first, it.second) }
                 val zone = segmenter.parallax.takeIf { !it.empty() }?.let { z -> ByteArray(w * hh).also { z.get(0, 0, it) } }
-                val small = BlobAssociator.mergeFragments(detected, cfg.changeMergeGapPx, Double.MAX_VALUE)
-                    .filter { c -> zone == null || zoneShare(zone, w, hh, c) < cfg.parallaxZoneFraction }
-                    .filter { c ->
-                        flowRaw.none { b ->
-                            val m = 2.0 + kmax * kotlin.math.hypot(b.dx, b.dy)
-                            c.x < b.x + b.w + m && b.x - m < c.x + c.w && c.y < b.y + b.h + m && b.y - m < c.y + c.h
-                        }
+                // Blobs beside a flow object are not dropped but marked weak (D-042): they may continue a shown track
+                // moving unlike that object, never start one.
+                val small = BlobAssociator.mergeFragments(detected, cfg.changeMergeGapPx, Double.MAX_VALUE).mapNotNull { c ->
+                    val beside = flowRaw.firstOrNull { b ->
+                        val m = 2.0 + kmax * kotlin.math.hypot(b.dx, b.dy)
+                        c.x < b.x + b.w + m && b.x - m < c.x + c.w && c.y < b.y + b.h + m && b.y - m < c.y + c.h
                     }
+                    when {
+                        beside != null -> c.weakened(beside.dx, beside.dy)
+                        // In the parallax zone: dropped. Kept as weak evidence, they let parallax tracks live on while
+                        // walking (synthetic walk: 0.04 → 0.46 false boxes per frame).
+                        zone != null && zoneShare(zone, w, hh, c) >= cfg.parallaxZoneFraction -> null
+                        else -> c
+                    }
+                }
                 // Overlay: change mask(s) at the work resolution (any changed pixel marks the work pixel).
                 for (d in if (split) listOf(changeFine, changeCoarse) else listOf(change)) d.markOverlay(overlayMask)
                 flowRaw + small
@@ -281,22 +291,30 @@ class MotionEngine(
         val step = cfg.arrowStepPx
         if (rx.size != w * h) { rx = FloatArray(w * h); ry = FloatArray(w * h) } // reused: 2 × 300 KB per frame otherwise
         residual.rx.get(0, 0, rx); residual.ry.get(0, 0, ry)
-        val out = ArrayList<Float>()
-        var y = step / 2
-        while (y < h) {
-            var x = step / 2
-            while (x < w) {
-                val i = y * w + x
-                if (mask[i].toInt() != 0) { out += x.toFloat(); out += y.toFloat(); out += rx[i]; out += ry[i] }
-                x += step
+        var n = 0
+        for (pass in 0..1) { // count, then fill (no boxed floats)
+            val out = if (pass == 1) FloatArray(4 * n) else null
+            var k = 0
+            var y = step / 2
+            while (y < h) {
+                var x = step / 2
+                while (x < w) {
+                    val i = y * w + x
+                    if (mask[i].toInt() != 0) {
+                        if (out == null) n++ else { out[k++] = x.toFloat(); out[k++] = y.toFloat(); out[k++] = rx[i]; out[k++] = ry[i] }
+                    }
+                    x += step
+                }
+                y += step
             }
-            y += step
+            if (out != null) return out
         }
-        return out.toFloatArray()
+        return FloatArray(0)
     }
 
     companion object {
         const val MIN_SIDE = 32
+        private val IDENTITY = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
 
         /**
          * Device gyro → camera rotation for the POCO F7 Ultra back cameras (sensor orientation 90): camera x = device y,

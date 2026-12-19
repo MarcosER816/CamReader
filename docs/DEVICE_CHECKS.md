@@ -81,6 +81,18 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 - The Phase 1 re-check answer: is the preview as wide as the stock camera at 0.6×?
 - Optional: the clip zip from step 8.
 
+### Phase 2 round 9 (build 0.2.8-phase2: review round, D-042; replaces round 8, which was not run)
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md` (round 9).
+   Only confirmed (red) boxes are drawn.
+2. **B1 — Walk:** walk for 20 s, phone in hand, the same way as last time. Red boxes on things that don't move: none, a
+   few, or many?
+3. **B2 — Stand and watch a mover:** stand still and point at someone walking, or a passing car, that stays in the
+   picture. Does its box stay on it the whole time, with the same size, without blinking?
+4. **B3 — Mover leaves:** let them walk out of the picture. Does the box go when they leave (not before, not much later)?
+5. **Export stats** and send the JSON, and a 10 s clip of B1 (Rec 10s, then Share bundle).
+
+**Paste back:** the JSON; B1 none/few/many; B2 yes/no (and what it did if no); B3 yes/no; the B1 clip.
+
 ### Phase 2 round 8 (build 0.2.7-phase2: boxes that stay, less tremor noise, D-041)
 Round 7 (0.2.6) was run while walking: too much noise, boxes blinking and changing size. This round fixes that.
 1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md` (round 8).

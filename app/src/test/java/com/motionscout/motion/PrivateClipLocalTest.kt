@@ -77,12 +77,13 @@ class PrivateClipLocalTest {
         val cfg = if (System.getenv("MOTIONSCOUT_OLD") != null) MotionConfig(smallObjects = false, coastFrames = 0, mergeGapPx = -1.0, assocDistanceGate = false).d040Tracker()
             else MotionConfig(parallaxFilter = System.getenv("MOTIONSCOUT_NO_PARALLAX") == null) // D-040 on/off
                 .let { if (System.getenv("MOTIONSCOUT_OLD_TRACKER") != null) it.d040Tracker() else it } // D-041 on/off
+                .let { c -> System.getenv("MOTIONSCOUT_CFG")?.let { variant(c, it) } ?: c }
         val engine = MotionEngine(cfg, hFovFor = { ULTRAWIDE_HFOV }, gyro = { a, b -> gyro.integrate(a, b) })
         val bus = com.motionscout.pipeline.FrameBus()
         val log = StringBuilder()
         var idx = -1
-        // MOTIONSCOUT_UPSCALE=2: frames upscaled 2× (cubic), so the change stage runs at 1280 as on the phone (the
-        // compact clips are 640×480; the hand's tremor and the rolling shutter scale with it, sensor noise doesn't).
+        // MOTIONSCOUT_UPSCALE=4: frames upscaled 4× (cubic). The compact clips are 320×240, so the change stage then runs
+        // at 1280 as on the phone; the hand's tremor and the rolling shutter scale with it, sensor noise doesn't.
         val up = System.getenv("MOTIONSCOUT_UPSCALE")?.toIntOrNull() ?: 1
         fun scaled(f: Frame): Frame {
             if (up == 1) return f
@@ -100,6 +101,23 @@ class PrivateClipLocalTest {
         println("frames=${s.frames} ego=${s.egoMethods} blobsPerFrame=${s.blobsPerFrame} epipoleFrames=${s.epipoleFrames} parallaxHidden=${s.parallaxHiddenPerFrame}")
         s.stageMs.forEach { (k, v) -> println("stage $k: median ${"%.2f".format(v.median)} ms p95 ${"%.2f".format(v.p95)} ms") }
         System.getenv("MOTIONSCOUT_LOG_OUT")?.let { File(it).writeText(log.toString()); println("log -> $it") }
+    }
+
+    /** MOTIONSCOUT_CFG="key=value,…" for local experiments: a few tuning keys only. */
+    private fun variant(c: MotionConfig, spec: String): MotionConfig = spec.split(',').filter { it.isNotBlank() }.fold(c) { m, kv ->
+        val (k, v) = kv.split('=').let { it[0].trim() to it[1].trim() }
+        when (k) {
+            "pairs" -> m.copy(changePairs = v.split(';').map { p -> p.split(':').let { it[0].toInt() to it[1].toInt() } })
+            "gaps" -> m.copy(tentativeMaxMissed = v.toInt())
+            "weak" -> m.copy(weakBlobs = v.toBoolean())
+            "hungarian" -> m.copy(hungarian = v.toBoolean())
+            "epsMax" -> m.copy(changeEpsMax = v.toDouble())
+            "noiseK" -> m.copy(changeNoiseK = v.toDouble())
+            "changeAge" -> m.copy(minChangeTrackAge = v.toInt())
+            "hitRate" -> m.copy(minTrackHitRate = v.toDouble())
+            "epsScale" -> m.copy(changeEpsMaxScales = v.toBoolean())
+            else -> error("unknown key $k")
+        }
     }
 
     companion object { const val ULTRAWIDE_HFOV = 96.9 }

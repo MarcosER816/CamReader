@@ -179,11 +179,12 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         val r2 = FloatArray(tx * ty); sc.sumR2.get(0, 0, r2)
         val ef = FloatArray(tx * ty); sc.sumE.get(0, 0, ef)
         val pxPerTile = ss.width * ss.height / (tx * ty)
+        val epsMax = cfg.changeEpsMaxFor(w)
         val e = FloatArray(tx * ty) { i ->
             // A tile with too few edges to measure gets ε max: it is flat (sky, wall), where G ≈ 0 and ε hardly matters.
             // The edge count is a float mean × area: round it (30 edges came out as 29.999998, D-037).
-            if (Math.round(ef[i] * pxPerTile) < cfg.changeTileMinEdges) cfg.changeEpsMax.toFloat()
-            else (cfg.changeEpsPerRms * kotlin.math.sqrt(r2[i] / ef[i])).coerceIn(cfg.changeEpsMin, cfg.changeEpsMax).toFloat()
+            if (Math.round(ef[i] * pxPerTile) < cfg.changeTileMinEdges) epsMax.toFloat()
+            else (cfg.changeEpsPerRms * kotlin.math.sqrt(r2[i] / ef[i])).coerceIn(cfg.changeEpsMin, epsMax).toFloat()
         }
         // ε map in 1/16 px steps as 8-bit, so the full-resolution threshold below is all 8-bit arithmetic (4× cheaper than float).
         sc.epsGrid.put(0, 0, FloatArray(e.size) { (e[it] * EPS_STEPS).toFloat() })
@@ -247,32 +248,53 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         /**
          * 8-connected regions of a sparse pixel set ([idx]: y·w + x, first [n] entries, any order; sorted in place):
          * the same regions and statistics as connectedComponentsWithStats on the full mask, at a cost that grows with
-         * the number of changed pixels instead of the frame size.
+         * the number of changed pixels instead of the frame size. D-042: the pixels are put in raster order through a
+         * bitset (no sort), and the neighbours above are found with a pointer that walks the previous row, so the whole
+         * pass is linear; the phone's p95 here was 11.9 ms with a sort and a binary search per neighbour.
+         * [bits]: optional scratch of at least (max index / 64 + 1) words, cleared on return.
          */
-        fun sparseRegions(idx: IntArray, n: Int, w: Int): List<Region> {
-            if (n == 0) return emptyList()
-            java.util.Arrays.sort(idx, 0, n)
+        fun sparseRegions(idx: IntArray, n0: Int, w: Int, bits: LongArray? = null): List<Region> {
+            if (n0 == 0) return emptyList()
+            var maxIdx = 0
+            for (i in 0 until n0) if (idx[i] > maxIdx) maxIdx = idx[i]
+            val words = maxIdx / 64 + 1
+            val b = if (bits != null && bits.size >= words) bits else LongArray(words)
+            for (i in 0 until n0) { val p = idx[i]; b[p ushr 6] = b[p ushr 6] or (1L shl (p and 63)) }
+            var n = 0 // duplicates collapse, as on a mask
+            for (wi in 0 until words) {
+                var word = b[wi]
+                while (word != 0L) { idx[n++] = (wi shl 6) + java.lang.Long.numberOfTrailingZeros(word); word = word and (word - 1) }
+                b[wi] = 0L
+            }
             val parent = IntArray(n) { it }
             fun find(a: Int): Int { var r = a; while (parent[r] != r) { parent[r] = parent[parent[r]]; r = parent[r] }; return r }
+            fun union(i: Int, j: Int) { val a = find(i); val c = find(j); if (a != c) parent[maxOf(a, c)] = minOf(a, c) }
+            var up = 0 // first pixel that can still be an upper neighbour
             for (i in 0 until n) {
                 val p = idx[i]; val x = p % w
-                // Neighbours earlier in raster order: left, and the three above.
-                for (q in intArrayOf(if (x > 0) p - 1 else -1, if (x > 0) p - w - 1 else -1, p - w, if (x < w - 1) p - w + 1 else -1)) {
-                    if (q < 0) continue
-                    val j = java.util.Arrays.binarySearch(idx, 0, i, q)
-                    if (j >= 0) { val a = find(i); val b = find(j); if (a != b) parent[maxOf(a, b)] = minOf(a, b) }
-                }
+                // Left.
+                if (x > 0 && i > 0 && idx[i - 1] == p - 1) union(i, i - 1)
+                // Above-left, above, above-right: consecutive in raster order, just behind this row.
+                val lo = if (x > 0) p - w - 1 else p - w
+                val hi = if (x < w - 1) p - w + 1 else p - w
+                while (up < i && idx[up] < lo) up++
+                var j = up
+                while (j < i && idx[j] <= hi) { union(i, j); j++ }
             }
-            val acc = HashMap<Int, LongArray>() // root → minx, miny, maxx, maxy, area, Σx, Σy
+            // Statistics per root (roots are the smallest index of their region).
+            val minX = IntArray(n); val minY = IntArray(n); val maxX = IntArray(n); val maxY = IntArray(n)
+            val area = IntArray(n); val sx = LongArray(n); val sy = LongArray(n)
             for (i in 0 until n) {
-                val x = (idx[i] % w).toLong(); val y = (idx[i] / w).toLong()
-                val a = acc.getOrPut(find(i)) { longArrayOf(x, y, x, y, 0, 0, 0) }
-                a[0] = minOf(a[0], x); a[1] = minOf(a[1], y); a[2] = maxOf(a[2], x); a[3] = maxOf(a[3], y)
-                a[4]++; a[5] += x; a[6] += y
+                val r = find(i); val x = idx[i] % w; val y = idx[i] / w
+                if (area[r] == 0) { minX[r] = x; maxX[r] = x; minY[r] = y; maxY[r] = y }
+                else { if (x < minX[r]) minX[r] = x; if (x > maxX[r]) maxX[r] = x; if (y < minY[r]) minY[r] = y; if (y > maxY[r]) maxY[r] = y }
+                area[r]++; sx[r] += x; sy[r] += y
             }
-            return acc.values.map { a ->
-                Region(a[0].toInt(), a[1].toInt(), (a[2] - a[0] + 1).toInt(), (a[3] - a[1] + 1).toInt(), a[4].toInt(), a[5].toDouble() / a[4], a[6].toDouble() / a[4])
+            val out = ArrayList<Region>()
+            for (r in 0 until n) if (area[r] > 0) {
+                out += Region(minX[r], minY[r], maxX[r] - minX[r] + 1, maxY[r] - minY[r] + 1, area[r], sx[r].toDouble() / area[r], sy[r].toDouble() / area[r])
             }
+            return out
         }
 
         /** Overlay cells of a full-resolution mask (INTER_AREA: a cell is marked if any of its pixels is). */

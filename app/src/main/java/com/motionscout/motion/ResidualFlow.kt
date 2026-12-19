@@ -28,7 +28,7 @@ class ResidualFlow(private val cfg: MotionConfig) {
         if (grid.cols() != w || grid.rows() != hh) grid = makeGrid(w, hh)
         timer.time("dis") { dis.calc(curr, prev, flowBack) }
         timer.time("residual") {
-            Core.perspectiveTransform(grid, predPos, h.inv())
+            val hInv = h.inv(); Core.perspectiveTransform(grid, predPos, hInv); hInv.release()
             Core.subtract(predPos, grid, res)          // predicted backward displacement
             Core.subtract(res, flowBack, res)          // minus measured backward displacement
             val ch = ArrayList<Mat>(2); Core.split(res, ch); ch[0].copyTo(rx); ch[1].copyTo(ry); ch.forEach { it.release() }

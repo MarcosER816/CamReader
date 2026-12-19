@@ -72,4 +72,104 @@ class BlobAssociatorTest {
         // Raw masks alternate 16 ↔ 24 px; the box swings less than half of that.
         assertTrue("box width ${late.min()}..${late.max()}", late.max() - late.min() < 4.0)
     }
+
+    // D-042
+
+    @Test fun hungarianMatchesBruteForce() {
+        val rnd = java.util.Random(7)
+        repeat(300) {
+            val n = 1 + rnd.nextInt(5); val m = 1 + rnd.nextInt(5)
+            val c = Array(n) { DoubleArray(m) { if (rnd.nextInt(4) == 0) 1e6 else rnd.nextDouble() * 2 } }
+            val a = BlobAssociator.hungarian(c)
+            fun total(x: IntArray) = x.withIndex().filter { it.value >= 0 }.sumOf { c[it.index][it.value] }
+            // Brute force over all injective assignments of min(n, m) pairs.
+            var best = Double.MAX_VALUE
+            fun rec(i: Int, used: Int, sum: Double, left: Int) {
+                if (i == n) { if (left == 0) best = minOf(best, sum); return }
+                if (n - i > left) rec(i + 1, used, sum, left) // row i unassigned (only while rows outnumber what is left)
+                for (j in 0 until m) if (used and (1 shl j) == 0) rec(i + 1, used or (1 shl j), sum + c[i][j], left - 1)
+            }
+            rec(0, 0, 0.0, minOf(n, m))
+            assertEquals(best, total(a), 1e-6)
+            assertEquals(minOf(n, m), a.count { it >= 0 })
+            assertEquals(a.filter { it >= 0 }.size, a.filter { it >= 0 }.toSet().size)
+        }
+    }
+
+    @Test fun newTrackSurvivesAShortGap() {
+        // With gaps allowed (off by default): seen, seen, missed, seen, seen, seen: one track (M-of-N), shown at its 5th sighting.
+        val a = BlobAssociator(MotionConfig(tentativeMaxMissed = 2))
+        val seen = listOf(true, true, false, true, true, true)
+        var shownAt = -1; val ids = HashSet<Int>()
+        for ((k, s) in seen.withIndex()) {
+            val out = a.associate(if (s) listOf(blob(100.0 + k, 120.0, 3.0)) else emptyList(), still, w, h)
+            ids += out.map { it.id }
+            if (shownAt < 0 && a.confirmed.isNotEmpty()) shownAt = k
+        }
+        assertEquals(1, ids.size)
+        assertEquals(5, shownAt)
+        // The old tracker started again after the gap and had not shown it yet.
+        val old = BlobAssociator(MotionConfig().d041Tracker())
+        for ((k, s) in seen.withIndex()) old.associate(if (s) listOf(blob(100.0 + k, 120.0, 3.0)) else emptyList(), still, w, h)
+        assertTrue(old.confirmed.isEmpty())
+    }
+
+    @Test fun speedAfterAGapIsMeasuredFromTheLastSighting() {
+        val a = BlobAssociator()
+        var x = 100.0
+        repeat(10) { a.associate(listOf(blob(x, 120.0, 4.0)), still, w, h); x += 2.0 }
+        repeat(3) { a.associate(emptyList(), still, w, h); x += 2.0 } // kept boxes drift with a fading guess
+        val back = a.associate(listOf(blob(x, 120.0, 4.0)), still, w, h).single()
+        // 2 px/frame all along: the new estimate stays near 2 (the old formula gave ~1.3 here).
+        assertEquals(2.0, back.flowDx, 0.3)
+    }
+
+    @Test fun weakBlobContinuesAShownTrackButStartsNone() {
+        val a = BlobAssociator(WEAK)
+        var x = 100.0
+        repeat(10) { a.associate(listOf(blob(x, 120.0, 3.0)), still, w, h); x += 1.0 }
+        val id = a.confirmed.single()
+        // Now beside a flow object moving 3 px/frame the other way: the engine marks the blob weak.
+        repeat(10) {
+            val out = a.associate(listOf(blob(x, 120.0, 3.0).weakened(-3.0, 0.0)), still, w, h)
+            assertEquals(0, out.single { it.id == id }.missed); x += 1.0
+        }
+        // A weak blob alone never makes a track.
+        val b = BlobAssociator(WEAK)
+        repeat(10) { b.associate(listOf(blob(200.0, 120.0, 3.0).weakened(Double.NaN, Double.NaN)), still, w, h) }
+        assertTrue(b.confirmed.isEmpty())
+    }
+
+    @Test fun weakTrailOfTheSameObjectDoesNotKeepAnOldBox() {
+        val a = BlobAssociator(WEAK)
+        var x = 100.0
+        repeat(10) { a.associate(listOf(blob(x, 120.0, 3.0)), still, w, h); x += 1.0 }
+        // The same object now shows as a flow blob (1 px/frame, like the track); its change trail is weak with that motion.
+        var out = emptyList<Blob>()
+        repeat(4) {
+            out = a.associate(listOf(blob(x, 120.0, 14.0, BlobSource.FLOW, 1.0), blob(x - 3, 120.0, 3.0).weakened(1.0, 0.0)), still, w, h); x += 1.0
+        }
+        assertEquals("one box: ${out.map { "${it.id} ${it.source} m${it.missed}" }}", 1, out.count { it.id in a.confirmed })
+    }
+
+    @Test fun trackSeenSeldomIsDropped() {
+        // Shown after 10 sightings, then seen only every third frame (noise a kept box keeps catching): dropped.
+        val a = BlobAssociator()
+        repeat(10) { a.associate(listOf(blob(150.0, 120.0, 3.0)), still, w, h) }
+        val id = a.confirmed.single()
+        var alive = 0
+        for (k in 0 until 40) {
+            a.associate(if (k % 3 == 0) listOf(blob(150.0, 120.0, 3.0)) else emptyList(), still, w, h)
+            if (id in a.confirmed) alive = k
+        }
+        assertTrue("dropped after $alive frames", alive < 20)
+        // The tracker of v0.2.7 kept it all along.
+        val old = BlobAssociator(MotionConfig().d041Tracker())
+        repeat(10) { old.associate(listOf(blob(150.0, 120.0, 3.0)), still, w, h) }
+        val oldId = old.confirmed.single()
+        for (k in 0 until 40) old.associate(if (k % 3 == 0) listOf(blob(150.0, 120.0, 3.0)) else emptyList(), still, w, h)
+        assertTrue(oldId in old.confirmed)
+    }
+
+    private companion object { val WEAK = MotionConfig(weakBlobs = true) } // off by default (D-042)
 }

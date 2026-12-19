@@ -699,7 +699,8 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     point when it is in view.
 
 ## D-041 Boxes that stay: stricter confirmation, keep a box while its object is in view, steady box size (Phase 2, Mark: "too much noise (maybe from the tremors in the hand) … the boxes appear and disappear constantly in a bigger or smaller target … at least not in objects that don't get out of the picture and only move")
-- **What was measured first** (Mark's three clips replayed with frames upscaled 2×, so the change stage runs at 1280 as on
+- **Correction (D-042):** Mark's compact clips are 320×240, so the 2× replay ran the change stage at 640, not at the phone's 1280. The 1280 replay (4×) is in D-042.
+- **What was measured first** (Mark's three clips replayed with frames upscaled 2×, so the change stage runs at ~~1280~~ 640, not as on
   the phone; `MOTIONSCOUT_UPSCALE=2` in `PrivateClipLocalTest`): on the walking clip, 116 of 168 change tracks lived
   ≤ 6 frames: confirmed after 3 sightings, kept 3 frames, then gone. That is the "appear and disappear" Mark saw. About
   two thirds of them sat in the outer band of the picture. The ultrawide (96.9°) has strong lens distortion there, so
@@ -731,7 +732,7 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   | Benchmark: drop-outs | 2 / 5 | 0 / 0 |
   | Benchmark: frames with a box on the object | 0.996 / 0.989 | 0.992 / 0.996 |
   | Benchmark: false boxes per frame | 0.011 / 0.027 | 0.000 / 0.000 |
-  | Mark's walking clip (2×): change tracks | 168 | 30 |
+  | Mark's walking clip (2×, change stage at 640): change tracks | 168 | 30 |
   | Mark's walking clip: boxes per frame, p95 / max | 12 / 18 | 4 / 8 |
   | Waving arm: tracks | 42 flow + 37 change | 13 flow + 1 change |
   | Waving arm: frames with the arm's box | 272 | 259 |
@@ -745,3 +746,54 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - In the walking scene, the 2 px object at 15 m is shown on 0.28 of frames instead of 0.50 (standing). Its track is cut
     each time it passes the person and car, and each restart now costs 5 frames.
   - A kept box can stay up to 15 frames (0.5 s) after its object stopped moving or was hidden behind something.
+
+## D-042 Review round: noise at the phone's 1280, tracks that live on noise, faster pixel grouping (Phase 2, Mark: "Search for bugs, for errors and for optimizations, also search for better methods to find the boxes and maintain them")
+- **Error in D-041 (mine):** Mark's compact clips are 320×240, not 640×480. The "2×" replay ran the change stage at 640.
+  The 4× replay, at the phone's 1280, is a far better stand-in. With v0.2.6 it gives 9–26 boxes per frame median (p95
+  38–50), close to what Mark saw on the phone (median 4, p95 20, max 46).
+- **Why boxes still lived on noise at 1280** (v0.2.7, 4× replay): change tracks lived 100–268 frames while seen in only
+  ~30 % of them. A shown box is kept up to 15 frames (D-041), and in that time it catches a stray noise blob nearby, which
+  renews it. Both baseline pairs together gave far more boxes than each alone (arm 3 + 3 → 15 median), which fits that.
+- **Bugs fixed:**
+  1. Tracks seen too seldom are now dropped: a shown track must be seen in ≥ 50 % of its last 20 frames (or of its life
+     if shorter): the deletion half of M-of-N logic. An object seen all along can still vanish for 10 frames (0.33 s).
+  2. A blob's own motion after a gap was measured from the guessed position and divided by the gap (too slow). It is now
+     measured from where it was last seen, from the last measured speed (OC-SORT's observation-centric re-update).
+  3. An unconfirmed track died at its first missed frame, so D-041's "seen in ≥ 70 % of frames" rule never acted. Gaps
+     are now possible (`tentativeMaxMissed`) but off: see "Tried" below.
+  4. A frame without camera motion (ego NONE: 4 of 4,557 frames on the phone) wiped every box and id. Boxes are now kept.
+  5. A kept box could sit under another object's box (v0.2.7 at 1280: 23 frames of the arm clip had overlapping boxes, 19
+     with a kept one). A kept box now ends when a box of its own kind, or one moving the same way (within 1 px/frame),
+     covers it: 0 frames with overlapping boxes on all three clips.
+  6. Small native leaks (an OpenCV matrix per frame in the epipole and residual stages) and about 1.5 MB of arrays
+     allocated per frame in the segmenter, now reused; the arrow list no longer boxes floats.
+- **Better method adopted:** the **ε cap scales with resolution**: misregistration is geometric. The 3 px cap at 640 is
+  now 6 px at 1280 (CPU, and the GPU params shader rebuilt for its resolution). At 1280 the fixed cap was half as wide.
+- **Optimization:** the GPU path's pixel grouping (phone: `change.cc` p95 11.9 ms) puts the pixels in raster order
+  through a bitset instead of sorting, and walks the row above with a pointer instead of 4 binary searches per pixel. At
+  the cap (76,800 changed pixels at 1280): 15.8 → 4.0 ms on this machine, same regions as OpenCV.
+- **Results** (proof: PHASE_2 round 9). Mark's clips replayed at 1280 (4×), boxes per frame median / p95 / max:
+
+  | clip | v0.2.6 | v0.2.7 | v0.2.8 |
+  |---|---|---|---|
+  | corridor (170307) | 9 / 40 / 65 | 3 / 10 / 15 | 2 / 8 / 13 |
+  | waving arm (165951) | 14 / 38 / 42 | 11 / 18 / 24 | 2 / 10 / 14 |
+  | walking, phone at the floor (150938) | 26.5 / 50 / 75 | 13 / 25 / 28 | 5 / 11 / 13 |
+
+  The arm keeps its box (frames with a flow box: 226 → 238 → 238), now about one box per arm (1.79 → 1.12 flow boxes
+  when there is one). Synthetic walk scene: identical to v0.2.7. Stability benchmark: ids 12 → 13 at 640, 8 → 8 at
+  1280, drop-outs 0. Public clips: appleton (riding) longest track 33 → 17 frames (same 11 tracks), crosswalk 35 → 38
+  tracks (same longest, 72), alewife and red_light unchanged.
+- **Tried and not adopted** (measured on Mark's clips at 1280 and the synthetic scenes; all kept as options, off):
+  - Weak blobs (ByteTrack's second pass, ECCV 2022): change blobs the engine drops beside a flow object continue a shown
+    track moving unlike that object; never start one. On the arm clip they kept change boxes on the arm's pieces next to
+    its flow box: 84 of 300 frames with overlapping boxes (none without), boxes per frame median 4 vs 2. Synthetic: mixed
+    (person shown 0.44 → 0.32, small object 0.28 → 0.34). `weakBlobs`.
+  - Hungarian (optimal) matching: correct (brute-force test), but greedy best-first did as well or better (standing
+    scene: person shown 0.44 greedy vs 0.36). `hungarian`.
+  - Gaps for unconfirmed tracks (M-of-N, 2 frames): no gain in the synthetic scenes (faint 2 px object shown 0.28 →
+    0.26), and real noise gathers sightings too (with the 3 px cap, boxes per frame median arm 4 → 6, walking 7 → 9).
+    `tentativeMaxMissed`.
+  - Weak blobs from the parallax zone: walking scene false boxes 0.04 → 0.46 per frame. Not used.
+  - Undistorting with the ultrawide's reported lens distortion: edge residual p90 0.95 → 0.90 px; smooth correction
+    fields: mixed. Direct t−8 → t homography instead of the chain: better on one clip, worse on another. See RESEARCH.

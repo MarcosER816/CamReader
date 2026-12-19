@@ -69,9 +69,9 @@ class ParallaxTest {
     @Test fun trackerVariants() {
         if (System.getenv("MOTIONSCOUT_VARIANTS") == null) return
         val base = MotionConfig()
-        val v = linkedMapOf("v0.2.6" to base.d040Tracker(), "D-041" to base, "change age 3" to base.copy(minChangeTrackAge = 3),
-            "seen share 0" to base.copy(minTrackSeenFraction = 0.0), "no edge band" to base.copy(changeEdgeMarginFraction = 0.0),
-            "raw box size" to base.copy(boxSizeSmoothing = 0.0), "no pieces" to base.copy(pieceMarginFraction = -1.0), "keep 3" to base.copy(coastMaxFrames = 3))
+        val v = linkedMapOf("v0.2.6" to base.d040Tracker(), "v0.2.7" to base.d041Tracker(), "D-042" to base,
+            "gaps 2 (M-of-N)" to base.copy(tentativeMaxMissed = 2), "Hungarian" to base.copy(hungarian = true),
+            "weak blobs" to base.copy(weakBlobs = true), "no seldom-seen deletion" to base.copy(minTrackHitRate = 0.0))
         for ((n, c) in v) {
             println("variant $n: standing ${run(c, WalkScene(walkPerFrame = 0.0))}")
             println("variant $n: walking  ${run(c, WalkScene())}")
