@@ -290,4 +290,6 @@ probe's `gpu change` JSON has both timings (`warpTimesMs`) and the check (`warpC
 
 Full suite: 91 tests, 0 failures, 2 skipped (local-only clip tests); GpuChangeTest 4 tests (now covering all prep × warp
 pairs) and SparseRegionsTest ran, 0 skipped; lint 0 errors (10 warnings, all about versions or the manifest, none in
-the GPU code). CI run: PENDING.
+the GPU code). CI run 50442161449 green on `892ecec` (GpuChangeTest 4 tests ran on Mesa, 0 skipped; there
+`warpTimesMs={BUFFER=11.677775, TEXTURE=13.526245}`, `warpCheck=texture = buffer (75996 of 1228800 px changed in the
+check)`); APK artifact `motionscout-debug-apk` of that run.
