@@ -339,4 +339,5 @@ Timing (this machine): epipole 4.4 ms median when the background moves, ~0.1 ms 
 parallel with the dense flow: median wait 0.0–0.3 ms, p95 5–7 ms.
 
 Full suite: 100 tests, 0 failures, 2 skipped (local-only clip tests); EpipoleTest 7, ParallaxTest 2, GpuChangeTest 4 ran;
-lint 0 errors (10 warnings, same as before). CI run: PENDING.
+lint 0 errors (10 warnings, same as before). CI run 50504940632 green on `097228e`; APK artifact `motionscout-debug-apk`
+of that run.
