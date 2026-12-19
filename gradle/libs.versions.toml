@@ -12,6 +12,7 @@ opencv = "4.13.0"
 # Desktop OpenCV natives for JVM unit tests only (same OpenCV 4.13.0 as the app); see D-032.
 bytedecoOpencv = "4.13.0-1.5.13"
 bytedecoOpenblas = "0.3.31-1.5.13"
+lwjgl = "3.4.3"
 serialization = "1.13.0"
 junit = "4.13.2"
 
@@ -32,6 +33,9 @@ litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "l
 opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
 bytedeco-opencv-linux = { module = "org.bytedeco:opencv", version.ref = "bytedecoOpencv" }
 bytedeco-openblas-linux = { module = "org.bytedeco:openblas", version.ref = "bytedecoOpenblas" }
+lwjgl = { module = "org.lwjgl:lwjgl", version.ref = "lwjgl" }
+lwjgl-opengles = { module = "org.lwjgl:lwjgl-opengles", version.ref = "lwjgl" }
+lwjgl-egl = { module = "org.lwjgl:lwjgl-egl", version.ref = "lwjgl" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 junit = { module = "junit:junit", version.ref = "junit" }
 

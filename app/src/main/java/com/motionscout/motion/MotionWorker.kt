@@ -53,7 +53,11 @@ class MotionWorker(private val engine: MotionEngine, private val onResult: (Moti
     /** Frames analysed per second (last second). */
     fun fps(): Double = fpsNow
 
-    fun summary(): MotionSummary = engine.stats.summary()
+    /** "cpu" or "gpu: <renderer>" (D-037). */
+    val changeBackend: String get() = engine.changeBackend
+    val changeError: String? get() = engine.changeError
+
+    fun summary(): MotionSummary = engine.stats.summary().copy(changeBackend = engine.changeBackend, changeError = engine.changeError)
 
     fun shutdown() { executor.shutdownNow(); engine.close() }
 }

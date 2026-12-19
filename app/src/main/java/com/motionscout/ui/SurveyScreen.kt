@@ -199,8 +199,9 @@ private fun hudLines(s: SurveySession): List<String> {
         } ?: "motion OFF: ${s.motionLoadError}",
         s.motion?.latest?.let { r ->
             val ms = r.stageMs
-            "motion ms ${f1(ms["total"])} (lk ${f1(ms["lk"])} dis ${f1(ms["dis"])} thr ${f1(ms["threshold"])})  thr ${String.format(Locale.US, "%.2f", r.thresholdPx)} px"
+            "motion ms ${f1(ms["total"])} (lk ${f1(ms["lk"])} dis ${f1(ms["dis"])} thr ${f1(ms["threshold"])} change ${f1(ms["change"])} wait ${f1(ms["change.wait"])})  thr ${String.format(Locale.US, "%.2f", r.thresholdPx)} px"
         },
+        s.motion?.let { m -> "change stage: ${m.changeBackend}" + (m.changeError?.let { "  ($it)" } ?: "") },
         s.motion?.lastError?.let { "motion error: $it" },
         if (rec.isRecording) "REC ${(rec.progress * 100).toInt()}%" else null,
         s.camera.lastError?.let { "error: $it" },

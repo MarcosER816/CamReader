@@ -183,6 +183,12 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
 - Vulkan/OpenCL sharing on Adreno (device- and driver-dependent):
   https://www.qualcomm.com/developer/blog/2026/10/how-to-share-vulkan-opencl-workloads-android-adreno-gpus
 
+## GPU tests on the JVM (verified 2026-12-19, D-037)
+- LWJGL 3.4.3 (`org.lwjgl:lwjgl`, `lwjgl-opengles`, `lwjgl-egl`; natives classifier `natives-linux`), Maven Central:
+  https://repo1.maven.org/maven2/org/lwjgl/lwjgl/3.4.3/ (metadata: latest = release = 3.4.3).
+- Mesa 25.2.8 (Ubuntu 24.04 packages `libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri`): renderer "llvmpipe (LLVM 20.1.2,
+  256 bits)", "OpenGL ES 3.2 Mesa 25.2.8", surfaceless platform `EGL_PLATFORM_SURFACELESS_MESA` = 0x31DD.
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).

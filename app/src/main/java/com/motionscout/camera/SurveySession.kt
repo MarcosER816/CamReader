@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.hardware.SensorManager
 import android.net.Uri
+import com.motionscout.motion.gpu.AndroidGl
+import com.motionscout.motion.gpu.GlThread
+import com.motionscout.motion.gpu.GpuChangeDetector
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -50,6 +53,8 @@ class SurveySession(private val context: Context) {
                 val samples = gyro.buffer.range(t0 - GYRO_MARGIN_NS, t1 + GYRO_MARGIN_NS)
                 if (samples.size < 2) null else GyroAlignment(samples).integrate(t0, t1)
             },
+            // D-037: change stage on the GPU (OpenGL ES 3.1 compute); falls back to the CPU if it can't start.
+            gpuChange = { c -> if (c.gpuChange) GpuChangeDetector(c, GlThread("motion-gpu") { AndroidGl() }) else error("GPU change stage off in MotionConfig") },
         ),
     ) else null
     val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null

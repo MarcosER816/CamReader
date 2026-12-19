@@ -504,3 +504,31 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - Not measured yet: the speed-up, and the cost of sharing the GPU with YOLO in Phase 3 (the GPU is busy ~20 ms per
     detector frame). Gate before building it: the phone's CPU timing at 1280 (round 3). The CPU path stays as the
     reference and the fallback; a GPU version must match its mask on synthetic frames in an on-device self-test.
+
+## D-037 Change stage on the GPU (OpenGL ES 3.1 compute) (Phase 2, Mark: "First build the GPU")
+- **What:** `GpuChangeDetector` runs the D-035/D-036 change detector as six compute shaders (`motion/gpu/Shaders.kt`):
+  blur → gradient → dilate → per-tile statistics → noise and tolerance → per-pixel threshold and pairs → mask.
+  The CPU uploads the 1280×960 luma (1.2 MB), reads back the mask (1.2 MB) and finds connected regions; ego-motion,
+  flow and tracking stay on the CPU and run while the GPU works.
+- **Same result as the CPU, by construction:**
+  - Bit-exact 3×3 Gaussian; Sobel and |·|/8 with round-half-even; dilation; the warp with OpenCV's fixed-point bilinear
+    weights (coordinates rounded to 1/32 px, which makes the weights exact integers); the 8-bit threshold with
+    OpenCV's rounding (checked: the fractional K·s − 0.5 is rounded half-to-even first, then added with saturation).
+  - The per-tile tolerance needs ΣD²/G² over edge pixels with G > 8s, and s is known only after the whole histogram.
+    Each tile therefore keeps a count and ΣD² per G level (integers), and the next shader evaluates ΣD²/G² for the
+    measured s exactly. No CPU round trip in the middle of a frame.
+- **API:** `android.opengl.GLES31` + `EGL14` (pbuffer 1×1), no NDK, no custom OpenCV. A small `Gl` interface has two
+  implementations: `AndroidGl` on the phone, `LwjglGl` (LWJGL 3.4.3 on Mesa llvmpipe, surfaceless EGL) in the JVM
+  tests, so CI runs the exact shader text against the CPU reference.
+- **Fallback:** if the GPU stage can't start (no ES 3.1, shader error) or throws on a frame, the engine switches to the
+  CPU `ChangeDetector` and records why (`changeBackend`, `changeError` in the motion summary JSON and on the HUD).
+  `MotionConfig.gpuChange = false` forces the CPU.
+- **CPU bug found by the comparison:** the "too few edges in this tile" test compared a float mean × area with 30;
+  30 edges came out as 29.999998, so such tiles got the maximum tolerance. Now the count is rounded. Effect: a few
+  tiles per frame with exactly 30 edges get their measured tolerance instead of 3 px.
+- **Proof (JVM, Mesa):** `GpuChangeTest`. Results in proof/PHASE_2.md, round 4.
+- **Not known yet:** the time on the Adreno 830 (the Mesa numbers are a software rasteriser on the CI CPU and mean
+  nothing for the phone), and how much it slows LiteRT detection in Phase 3 when both share the GPU. The probe screen's
+  new `GPU_CHANGE` section runs the same CPU-vs-GPU self-test on the phone and times both.
+- **Also verified:** LWJGL `eglGetPlatformDisplay` rejects native display 0, which Mesa's surfaceless platform needs; the
+  test calls the function pointer directly.

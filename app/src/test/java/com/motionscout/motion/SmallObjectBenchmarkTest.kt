@@ -1,6 +1,9 @@
 package com.motionscout.motion
 
 import com.motionscout.bundle.BundleReader
+import com.motionscout.motion.gpu.GlThread
+import com.motionscout.motion.gpu.GpuChangeDetector
+import com.motionscout.motion.gpu.LwjglGl
 import com.motionscout.pipeline.Frame
 import com.motionscout.pipeline.PixelFormat
 import com.motionscout.testing.FrameAugment
@@ -32,6 +35,8 @@ class SmallObjectBenchmarkTest {
 
     @Before fun load() = TestOpenCv.load()
 
+    internal fun loadForOtherTests() = TestOpenCv.load()
+
     private val old = MotionConfig(smallObjects = false, coastFrames = 0, mergeGapPx = -1.0, assocDistanceGate = false)
     private val new = MotionConfig()
 
@@ -43,7 +48,8 @@ class SmallObjectBenchmarkTest {
     /** One run: a dark square of [side] px moving [speed] px/frame through the scene (or none if side = 0). */
     private val textures = HashMap<Pair<Long, Int>, Mat>()
 
-    private fun run(cfg: MotionConfig, side: Int, speed: Double, frames: Int = 80, seed: Long = 21, width: Int = 640): Score {
+    /** [gpu]: run the change stage on the GPU (LWJGL + Mesa, D-037); the test fails if the GPU stage isn't the one used. */
+    internal fun run(cfg: MotionConfig, side: Int, speed: Double, frames: Int = 80, seed: Long = 21, width: Int = 640, gpu: Boolean = false): Score {
         val hs = homographies()
         val height = width * 3 / 4
         val tex = textures.getOrPut(seed to width) {
@@ -53,7 +59,8 @@ class SmallObjectBenchmarkTest {
         }
         val r640 = width / 640.0
         var cam = Mat(3, 3, CvType.CV_64F).apply { put(0, 0, 1.0, 0.0, -width.toDouble(), 0.0, 1.0, -height.toDouble(), 0.0, 0.0, 1.0) }
-        val engine = MotionEngine(cfg)
+        val engine = if (!gpu) MotionEngine(cfg) else MotionEngine(cfg, gpuChange = { c -> GpuChangeDetector(c, GlThread("bench-gpu") { LwjglGl() }) })
+        if (gpu) check(engine.changeBackend.startsWith("gpu")) { "GPU change stage not in use: ${engine.changeError}" }
         var hits = 0; var evaluated = 0; var fps = 0
         val ms = ArrayList<Double>()
         val dir = doubleArrayOf(1.0 / hypot(1.0, 0.3), 0.3 / hypot(1.0, 0.3))
@@ -90,6 +97,7 @@ class SmallObjectBenchmarkTest {
             if (g != null) { evaluated++; if (hit) hits++ }
             fps += seen.count { b -> g == null || hypot(b.cx - g.x / k, b.cy - g.y / k) > tol }
         }
+        if (gpu) check(engine.changeError == null) { engine.changeError!! }
         engine.close()
         val n = (frames - 12).coerceAtLeast(1)
         return Score(if (evaluated == 0) 0.0 else hits.toDouble() / evaluated, fps.toDouble() / n, ms.sorted()[ms.size / 2],

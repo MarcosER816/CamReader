@@ -20,7 +20,11 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
+      - name: Mesa EGL + GLES (software GPU for the GPU change-stage tests, D-037)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri
       - name: Build debug APK and run JVM unit tests
+        env:
+          MOTIONSCOUT_REQUIRE_GPU_TEST: "1"
         run: ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest
       - name: Unit test summary
         if: always()

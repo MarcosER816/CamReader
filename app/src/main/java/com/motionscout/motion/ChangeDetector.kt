@@ -14,6 +14,25 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import kotlin.math.max
 
+/** A change-detection stage (CPU [ChangeDetector] or GPU [com.motionscout.motion.gpu.GpuChangeDetector], D-037). */
+interface ChangeStage {
+    val hasPairs: Boolean
+    /** Changed pixels of the last frame (255), at the change resolution. */
+    val mask: Mat
+    /** Per baseline: noise s_k (levels) and mean registration tolerance ε_k (px, over tiles) of the last frame. */
+    val info: Map<Int, Pair<Double, Double>>
+    /** "cpu", or "gpu: <renderer>". */
+    val backend: String
+    fun reset()
+    /**
+     * @param full luma at the change resolution; @param hWork previous → current homography at the work resolution;
+     * @param scale change-resolution px per work px; @param compute false = only store the frame. Returns blobs in
+     * work-resolution coordinates.
+     */
+    fun detect(full: Mat, hWork: Mat, scale: Double, timer: StageTimer, compute: Boolean = true): List<RawBlob>
+    fun close() {}
+}
+
 /**
  * Small-object path (D-035, D-036): camera-compensated change detection at the full analysis resolution (live 1280×960,
  * 16× the pixels of the flow path), where dense flow cannot resolve objects of a few pixels.
@@ -33,18 +52,21 @@ import kotlin.math.max
  * The baselines are independent: with [pool] they run in parallel (one core each), so the stage costs about one
  * baseline's time instead of four (D-036). Results are identical either way.
  */
-class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorService? = null) {
+class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorService? = null) : ChangeStage {
     private val ks = cfg.changePairs.flatMap { listOf(it.first, it.second) }.distinct().sorted()
     private val kmax = ks.maxOrNull() ?: 0
-    val hasPairs = cfg.changePairs.isNotEmpty()
+    override val hasPairs = cfg.changePairs.isNotEmpty()
+    override val backend = "cpu"
     private val frames = ArrayDeque<Mat>()     // blurred frames, oldest first
     private val hs = ArrayDeque<Mat?>()        // hs[j]: frame j−1 → frame j (change resolution)
-    val mask = Mat()
-    /** Per baseline: noise s_k (levels) and mean registration tolerance ε_k (px, over tiles) of the last frame. */
-    val info = LinkedHashMap<Int, Pair<Double, Double>>()
+    override val mask = Mat()
+    override val info = LinkedHashMap<Int, Pair<Double, Double>>()
+    /** Per baseline: ε per tile (px) of the last frame, row-major (for the GPU comparison tests). */
+    internal val tileEps = LinkedHashMap<Int, FloatArray>()
 
     private val gx = Mat(); private val gy = Mat(); private val ax = Mat(); private val ay = Mat()
-    private val g8 = Mat(); private val gS8 = Mat(); private val gS = Mat(); private val gSSafe = Mat()
+    private val g8 = Mat()
+    private val gS8 = Mat(); private val gS = Mat(); private val gSSafe = Mat()
     private val labels = Mat(); private val stats = Mat(); private val centroids = Mat()
     private val dil3 = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0))
 
@@ -55,22 +77,18 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         val edgeF = Mat(); val ratio2 = Mat(); val sumR2 = Mat(); val sumE = Mat()
         val epsGrid = Mat(cfg.changeTilesY, cfg.changeTilesX, CvType.CV_32F)
         val out = Mat()
-        var s = 0.0; var eps = 0.0
+        var s = 0.0; var eps = 0.0; var e = FloatArray(0)
         /** ms: warp, valid, stats, thr. */
         val ms = DoubleArray(4)
     }
     private val scratch = ks.associateWith { Scratch() }
 
-    fun reset() {
+    override fun reset() {
         frames.forEach { it.release() }; frames.clear(); hs.forEach { it?.release() }; hs.clear()
         if (!mask.empty()) mask.setTo(Scalar(0.0))
     }
 
-    /**
-     * @param full luma at the change resolution; @param hWork previous → current homography at the work resolution;
-     * @param scale change-resolution px per work px. Returns blobs in work-resolution coordinates.
-     */
-    fun detect(full: Mat, hWork: Mat, scale: Double, timer: StageTimer, compute: Boolean = true): List<RawBlob> = timer.time("change") {
+    override fun detect(full: Mat, hWork: Mat, scale: Double, timer: StageTimer, compute: Boolean): List<RawBlob> = timer.time("change") {
         val tP = System.nanoTime()
         val cur = Mat(); Imgproc.GaussianBlur(full, cur, Size(3.0, 3.0), 0.0)
         val hFull = scaled(hWork, scale)
@@ -98,7 +116,7 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         } else todo.forEach { changedAgainst(it, t, cur, w, h) }
         timer.ms["change.baselines"] = (System.nanoTime() - tB) / 1e6 // wall time
         for (k in todo) {
-            val sc = scratch.getValue(k); info[k] = sc.s to sc.eps
+            val sc = scratch.getValue(k); info[k] = sc.s to sc.eps; tileEps[k] = sc.e.copyOf()
             listOf("warp", "valid", "stats", "thr").forEachIndexed { i, n -> timer.ms.merge("change.$n", sc.ms[i], Double::plus) }
         }
         val both = Mat()
@@ -110,7 +128,7 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         val bp = cfg.changeBorderPx
         mask.rowRange(0, bp).setTo(Scalar(0.0)); mask.rowRange(h - bp, h).setTo(Scalar(0.0))
         mask.colRange(0, bp).setTo(Scalar(0.0)); mask.colRange(w - bp, w).setTo(Scalar(0.0))
-        timer.time("change.cc") { components(scale, w, h) }
+        timer.time("change.cc") { components(mask, cfg, scale, labels, stats, centroids) }
     }
 
     /** Statistics are taken on a sample ≤ 320 px wide: cheap, and the distributions are the same. */
@@ -161,14 +179,15 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         val pxPerTile = ss.width * ss.height / (tx * ty)
         val e = FloatArray(tx * ty) { i ->
             // A tile with too few edges to measure gets ε max: it is flat (sky, wall), where G ≈ 0 and ε hardly matters.
-            if (ef[i] * pxPerTile < cfg.changeTileMinEdges) cfg.changeEpsMax.toFloat()
+            // The edge count is a float mean × area: round it (30 edges came out as 29.999998, D-037).
+            if (Math.round(ef[i] * pxPerTile) < cfg.changeTileMinEdges) cfg.changeEpsMax.toFloat()
             else (cfg.changeEpsPerRms * kotlin.math.sqrt(r2[i] / ef[i])).coerceIn(cfg.changeEpsMin, cfg.changeEpsMax).toFloat()
         }
         // ε map in 1/16 px steps as 8-bit, so the full-resolution threshold below is all 8-bit arithmetic (4× cheaper than float).
         sc.epsGrid.put(0, 0, FloatArray(e.size) { (e[it] * EPS_STEPS).toFloat() })
         Imgproc.resize(sc.epsGrid, sc.epsMapF, Size(w.toDouble(), h.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
         sc.epsMapF.convertTo(sc.epsMap, CvType.CV_8U)
-        sc.s = s; sc.eps = e.average()
+        sc.s = s; sc.eps = e.average(); sc.e = e
         lap(2)
         // Changed: D > K·s + ε·G (full resolution, 8-bit saturating: thresholds above 255 can't be exceeded anyway).
         Core.multiply(g8, sc.epsMap, sc.thr, 1.0 / EPS_STEPS); Core.add(sc.thr, Scalar(cfg.changeNoiseK * s - 0.5), sc.thr) // −0.5: integer D > x ⇔ D > round(x − 0.5)
@@ -183,32 +202,34 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         return v.size - 1
     }
 
-    private fun components(scale: Double, w: Int, h: Int): List<RawBlob> {
-        val n = Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids, 8, CvType.CV_32S)
-        if (n <= 1) return emptyList()
-        val st = IntArray(n * 5); stats.get(0, 0, st)
-        val c = DoubleArray(n * 2); centroids.get(0, 0, c)
-        // Size limits are set for 640 px wide; scale them with the resolution (area by the square).
-        val r = w / 640.0
-        val minArea = max(cfg.changeMinAreaPx.toDouble(), cfg.changeMinAreaPx * r * r * cfg.changeMinAreaScale)
-        val maxArea = cfg.changeMaxAreaFraction * w * h
-        val out = ArrayList<RawBlob>()
-        for (k in 1 until n) {
-            val a = st[k * 5 + 4]
-            if (a < minArea || a > maxArea) continue
-            // 1-px-thin lines are edges that slid along themselves (misregistration), not objects.
-            val bw = st[k * 5 + 2]; val bh = st[k * 5 + 3]
-            if (minOf(bw, bh) <= 1 && maxOf(bw, bh) >= 4) continue
-            out += RawBlob(
-                st[k * 5] / scale, st[k * 5 + 1] / scale, bw / scale, bh / scale,
-                c[k * 2] / scale, c[k * 2 + 1] / scale, a / (scale * scale), 0.0, 0.0, BlobSource.CHANGE,
-            )
-        }
-        return out
-    }
-
     companion object {
-        private const val EPS_STEPS = 16.0
+        const val EPS_STEPS = 16.0
+
+        /** Connected regions of [mask] → blobs in work-resolution coordinates (size limits, thin-line filter). */
+        fun components(mask: Mat, cfg: MotionConfig, scale: Double, labels: Mat, stats: Mat, centroids: Mat): List<RawBlob> {
+            val w = mask.cols(); val h = mask.rows()
+            val n = Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids, 8, CvType.CV_32S)
+            if (n <= 1) return emptyList()
+            val st = IntArray(n * 5); stats.get(0, 0, st)
+            val c = DoubleArray(n * 2); centroids.get(0, 0, c)
+            // Size limits are set for 640 px wide; scale them with the resolution (area by the square).
+            val r = w / 640.0
+            val minArea = max(cfg.changeMinAreaPx.toDouble(), cfg.changeMinAreaPx * r * r * cfg.changeMinAreaScale)
+            val maxArea = cfg.changeMaxAreaFraction * w * h
+            val out = ArrayList<RawBlob>()
+            for (k in 1 until n) {
+                val a = st[k * 5 + 4]
+                if (a < minArea || a > maxArea) continue
+                // 1-px-thin lines are edges that slid along themselves (misregistration), not objects.
+                val bw = st[k * 5 + 2]; val bh = st[k * 5 + 3]
+                if (minOf(bw, bh) <= 1 && maxOf(bw, bh) >= 4) continue
+                out += RawBlob(
+                    st[k * 5] / scale, st[k * 5 + 1] / scale, bw / scale, bh / scale,
+                    c[k * 2] / scale, c[k * 2 + 1] / scale, a / (scale * scale), 0.0, 0.0, BlobSource.CHANGE,
+                )
+            }
+            return out
+        }
 
         /** H at the work resolution → H at a resolution [s]× larger: S·H·S⁻¹. */
         fun scaled(h: Mat, s: Double): Mat {

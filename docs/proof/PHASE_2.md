@@ -204,3 +204,29 @@ runs during the change stage.
 == split, long pairs at 1280 every 2nd frame: total ms median 31.0, camera-only false blobs 0.000; 1px@0.5: 0.00, 1px@1.0: 0.01, 2px@0.5: 0.00, 2px@1.0: 0.97, 3px@0.5: 0.68, 2px@4.0: 1.00
 ```
 Full suite: 86 tests, 0 failures, lint clean. CI run 50422573099 green on `e190537`; APK artifact `motionscout-debug-apk` of that run.
+
+## Round 4: change stage on the GPU (D-037; version `0.2.3-phase2`)
+### `GpuChangeTest` (CI; shaders on Mesa llvmpipe through LWJGL; real output, local run 2026-12-19)
+```
+GPU: gpu: llvmpipe (LLVM 20.1.2, 256 bits) | OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5
+changed px: CPU 5150, union 5150, differing 0 (0.000 % of union)
+noise s: max relative difference 0.0000; tolerance ε per tile: max difference 0.0149 px
+blobs: CPU 121, GPU 121, CPU blobs with a GPU blob within 1 work px: 121
+1 px @ 1.0 px/f: recall CPU 0.50, GPU 0.50; false blobs/frame CPU 0.000, GPU 0.000
+2 px @ 0.5 px/f: recall CPU 0.93, GPU 0.93; false blobs/frame CPU 0.000, GPU 0.000
+2 px @ 2.0 px/f: recall CPU 1.00, GPU 1.00; false blobs/frame CPU 0.000, GPU 0.000
+3 px @ 0.5 px/f: recall CPU 0.99, GPU 0.99; false blobs/frame CPU 0.000, GPU 0.000
+4 px @ 4.0 px/f: recall CPU 1.00, GPU 1.00; false blobs/frame CPU 0.000, GPU 0.000
+camera only, GPU: false blobs/frame 0.000
+self-test: ... frames=40, changedPxCpu=4129, changedPxUnion=4129, differingPx=1, blobsCpu=138, blobsGpu=138, blobsMatched=138, pass=true
+```
+- `gpuMaskMatchesCpu`: 40 frames at 1280×960, handheld-like camera, two small movers. Asserts ≤ 1 % differing mask
+  pixels, noise within 1 %, tile tolerance within 0.02 px, ≥ 97 % of blobs matched.
+- `gpuEngineFindsSameSmallObjects`: the whole engine with the GPU stage vs the CPU stage on the D-036 benchmark.
+- `selfTestPasses`: the self-test the phone runs (probe section `GPU_CHANGE`).
+- The Mesa times (GPU ≈ 1.5× the CPU) are a software rasteriser on the build machine's CPU and say nothing about the
+  Adreno 830. The phone's own times come from the probe section and the HUD.
+- The comparison found a CPU rounding bug (30 edges read as 29.999998; D-037), fixed; the benchmark results above are
+  unchanged by the fix.
+
+Full suite: 89 tests, 0 failures, 2 skipped (local-only clip tests), lint clean (local).

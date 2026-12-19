@@ -55,6 +55,8 @@ data class MotionConfig(
     val smallObjects: Boolean = true,
     /** Change detection runs at the frame's own resolution, capped at this width (live: 1280, 4× the work resolution, D-036). */
     val changeMaxWidth: Int = 1280,
+    /** Run the change stage on the GPU (OpenGL ES 3.1 compute, D-037) where the app provides one; CPU otherwise. */
+    val gpuChange: Boolean = true,
     /**
      * Threads for the motion engine: > 1 runs the change stage concurrently with the flow stage, and its baselines in
      * parallel if [parallelBaselines] (D-036). Results are the same for any value; only the time changes.

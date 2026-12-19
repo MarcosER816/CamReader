@@ -17,8 +17,8 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2-phase2"
+        versionCode = 5
+        versionName = "0.2.3-phase2"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
@@ -65,6 +65,12 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
+    // D-037: the GPU change stage's shaders run in the JVM tests through LWJGL on Mesa's software GPU (EGL, GLES 3.1).
+    testImplementation(libs.lwjgl)
+    testImplementation(libs.lwjgl.opengles)
+    testImplementation(libs.lwjgl.egl)
+    testRuntimeOnly(variantOf(libs.lwjgl) { classifier("natives-linux") })
+    testRuntimeOnly(variantOf(libs.lwjgl.opengles) { classifier("natives-linux") })
 
     // Linux x86_64 OpenCV 4.13.0 natives so JVM unit tests can run the real vision code (the Android AAR has only
     // Android .so files). Java classes come from the AAR; only the native libraries are taken from these jars.
@@ -89,5 +95,6 @@ tasks.withType<Test>().configureEach {
     doFirst {
         environment("LD_LIBRARY_PATH", dir.get().absolutePath)
         systemProperty("opencv.java.lib", dir.get().resolve("libopencv_java.so").absolutePath)
+        System.getenv("MOTIONSCOUT_REQUIRE_GPU_TEST")?.let { environment("MOTIONSCOUT_REQUIRE_GPU_TEST", it) }
     }
 }

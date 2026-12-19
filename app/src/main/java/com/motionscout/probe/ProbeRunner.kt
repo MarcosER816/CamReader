@@ -7,6 +7,9 @@ import android.hardware.camera2.CameraManager
 import android.os.Build
 import androidx.lifecycle.LifecycleOwner
 import com.motionscout.BuildConfig
+import com.motionscout.motion.gpu.AndroidGl
+import com.motionscout.motion.gpu.GpuSelfTest
+import com.motionscout.motion.gpu.GpuSelfTestReport
 import com.motionscout.profile.DeviceCameraProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -19,7 +22,7 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
     var report: ProbeReport = newReport()
         private set
 
-    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT }
+    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE }
 
     suspend fun runAll(preview: SurfaceTexture?) {
         report = newReport()
@@ -43,6 +46,10 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
                 Section.PHYSICAL_STREAMS -> report = report.copy(physicalStreams = PhysicalStreamProbe(cm, onProgress = log).run(backLogicalId()))
                 Section.GYRO -> report = report.copy(gyro = GyroProbe(context.getSystemService(SensorManager::class.java)).run())
                 Section.OPENCV -> report = report.copy(openCv = withContext(Dispatchers.Default) { OpenCvProbe().run() })
+                Section.GPU_CHANGE -> report = report.copy(gpuChange = withContext(Dispatchers.Default) {
+                    if (!org.opencv.android.OpenCVLoader.initLocal()) GpuSelfTestReport(error = "OpenCV failed to load")
+                    else GpuSelfTest.run({ AndroidGl() })
+                })
                 Section.LITERT -> report = report.copy(liteRt = withContext(Dispatchers.Default) { LiteRtProbe(context, onProgress = log).run() })
             }
             log("ok: $section")

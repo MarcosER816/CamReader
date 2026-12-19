@@ -30,6 +30,8 @@ data class ProbeReport(
     val gyro: GyroReport? = null,
     val openCv: OpenCvReport? = null,
     val liteRt: LiteRtReport? = null,
+    /** D-037: GPU change stage vs CPU on synthetic frames, on this phone. */
+    val gpuChange: com.motionscout.motion.gpu.GpuSelfTestReport? = null,
     val errors: List<String> = emptyList(),
 )
 

@@ -15,12 +15,14 @@ import org.opencv.imgproc.Imgproc
  *
  * @param hFovFor horizontal FOV (deg) of the lens that produced a frame, for the gyro model; null = no gyro model.
  * @param gyro integrated device rotation (rad, device axes) between two camera timestamps; null when not covered.
+ * @param gpuChange makes the GPU change stage (D-037); null, or if it throws, the CPU [ChangeDetector] is used.
  */
 class MotionEngine(
     val cfg: MotionConfig = MotionConfig(),
     private val hFovFor: (Frame) -> Double? = { null },
     private val gyro: ((Long, Long) -> DoubleArray?)? = null,
     private val gyroAxes: GyroAxes = GyroAxes(DEFAULT_GYRO_AXES),
+    gpuChange: ((MotionConfig) -> ChangeStage)? = null,
 ) {
     private val ego = EgoMotionEstimator(cfg)
     private val residual = ResidualFlow(cfg)
@@ -32,7 +34,13 @@ class MotionEngine(
     /** The change stage itself, concurrently with the flow stage. */
     private val changeExec = if (cfg.threads > 1) daemonPool(2, "motion-change") else null
     /** All baselines at one resolution (frames ≤ changeCoarseWidth, or splitting off). */
-    private val change = ChangeDetector(cfg, basePool)
+    @Volatile private var change: ChangeStage = gpuChange?.let { f ->
+        try { f(cfg) } catch (e: Throwable) { changeError = "GPU change stage unavailable: ${e.javaClass.simpleName}: ${e.message}"; null }
+    } ?: ChangeDetector(cfg, basePool)
+    /** Why the GPU change stage is not in use (it failed to start, or failed on a frame); null if it is, or wasn't asked for. */
+    @Volatile var changeError: String? = null; private set
+    /** "cpu" or "gpu: <renderer>". */
+    val changeBackend: String get() = change.backend
     /** Split mode (D-036): short pairs at full resolution, long pairs at changeCoarseWidth. */
     private val changeFine = ChangeDetector(cfg.copy(changePairs = cfg.changePairs.filter { maxOf(it.first, it.second) <= 2 }), basePool)
     private val changeCoarse = ChangeDetector(cfg.copy(changePairs = cfg.changePairs.filter { maxOf(it.first, it.second) > 2 }), basePool)
@@ -53,7 +61,18 @@ class MotionEngine(
     val stats = StageStats()
 
     /** Stops the engine's worker threads (daemon threads; also safe to just drop the engine). */
-    fun close() { basePool?.shutdownNow(); changeExec?.shutdownNow() }
+    fun close() { basePool?.shutdownNow(); changeExec?.shutdownNow(); runCatching { change.close() } }
+
+    /** A GPU failure on a frame: switch to the CPU for good (the frame's change result is lost). */
+    private fun gpuFailed(e: Throwable): List<RawBlob> {
+        val failed = change
+        if (failed !is ChangeDetector) {
+            changeError = "GPU change stage failed, using the CPU: ${e.javaClass.simpleName}: ${e.message}"
+            change = ChangeDetector(cfg, basePool); runCatching { failed.close() }
+            return emptyList()
+        }
+        throw e
+    }
 
     fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); resetChange(); prevTs = Long.MIN_VALUE }
 
@@ -106,7 +125,12 @@ class MotionEngine(
                         val c = resized(input, cfg.changeCoarseWidth, coarseIn)
                         changeCoarse.detect(c, hCoarse, c.cols().toDouble() / w, coarseTimer, computeLong).also { hCoarse.release() }
                     }
-                } else jobs += { change.detect(input, hFine, input.cols().toDouble() / w, changeTimer).also { hFine.release() } }
+                } else {
+                    val stage = change
+                    jobs += {
+                        try { stage.detect(input, hFine, input.cols().toDouble() / w, changeTimer) } catch (e: Throwable) { gpuFailed(e) } finally { hFine.release() }
+                    }
+                }
                 if (changeExec != null) jobs.map { j -> val fut = changeExec.submit(java.util.concurrent.Callable(j)); { fut.get() } } else jobs
             }
             val changeTask: (() -> List<RawBlob>)? = if (changeTasks.isEmpty()) null else { { changeTasks.flatMap { it() } } }
@@ -222,4 +246,7 @@ data class MotionSummary(
     val egoMethods: Map<String, Int>,
     val blobsPerFrame: SummaryStat,
     val stageMs: Map<String, SummaryStat>,
+    /** "cpu" or "gpu: <renderer> | <GL version>" (D-037). */
+    val changeBackend: String = "cpu",
+    val changeError: String? = null,
 )
