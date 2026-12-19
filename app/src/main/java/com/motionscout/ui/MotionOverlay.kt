@@ -19,7 +19,6 @@ import kotlin.math.hypot
 
 private val MaskTint = 0x66FF3030
 private val Confirmed = Color(0xFFFF3B30)
-private val Candidate = Color(0x99FFD60A)
 private val Arrow = Color(0xFF00E5FF)
 private val Heading = Color(0xFF64FFDA)
 
@@ -54,7 +53,7 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
             val b = g.boxToView(x, y, w, h, minSide = 36f) // tiny objects stay visible
             drawRect(c, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), style = Stroke(width))
         }
-        r.candidates.forEach { box(it.x, it.y, it.w, it.h, Candidate, 2f) }
+        // D-041: candidates (not yet confirmed) are no longer drawn: they come and go by design, and read as flicker.
         // D-040: the heading point (epipole) while the phone travels, as a ring; nothing when it is outside the view.
         r.epipole?.takeIf { kotlin.math.abs(it[2]) > 1e-9 }?.let { e ->
             val ex = (e[0] / e[2]).toFloat(); val ey = (e[1] / e[2]).toFloat()
@@ -66,7 +65,8 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
             }
         }
         r.blobs.forEach { b ->
-            box(b.x, b.y, b.w, b.h, Confirmed, if (b.missed > 0) 2f else 5f) // thin = not seen this frame, predicted
+            // Same box whether seen this frame or kept at its predicted place (D-041); a kept one is only a little fainter.
+            box(b.x, b.y, b.w, b.h, if (b.missed > 0) Confirmed.copy(alpha = 0.7f) else Confirmed, 5f)
             val (cx, cy) = g.toView(b.cx.toFloat(), b.cy.toFloat()); val (dx, dy) = g.vectorToView(b.flowDx.toFloat() * 8f, b.flowDy.toFloat() * 8f)
             drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
         }

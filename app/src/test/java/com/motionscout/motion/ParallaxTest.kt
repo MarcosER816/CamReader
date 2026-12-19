@@ -16,16 +16,18 @@ import org.opencv.imgcodecs.Imgcodecs
 class ParallaxTest {
     @Before fun load() = TestOpenCv.load()
 
-    class Score(val falsePerFrame: Double, val recall: List<Double>, val epipoleFrames: Int, val frames: Int, val epipoleErrPx: Double?) {
-        override fun toString() = "false blobs/frame %.2f, mover recall %s, frames with an epipole %d of %d, epipole error median %s work px".format(
-            falsePerFrame, recall.joinToString { "%.2f".format(it) }, epipoleFrames, frames, epipoleErrPx?.let { "%.1f".format(it) } ?: "-")
+    /** [shown]: like [recall], boxes kept at their predicted place counted too (what the screen shows, D-041). */
+    class Score(val falsePerFrame: Double, val recall: List<Double>, val epipoleFrames: Int, val frames: Int, val epipoleErrPx: Double?,
+                val shown: List<Double> = emptyList()) {
+        override fun toString() = "false blobs/frame %.2f, mover recall %s (shown %s), frames with an epipole %d of %d, epipole error median %s work px".format(
+            falsePerFrame, recall.joinToString { "%.2f".format(it) }, shown.joinToString { "%.2f".format(it) }, epipoleFrames, frames, epipoleErrPx?.let { "%.1f".format(it) } ?: "-")
     }
 
     internal fun run(cfg: MotionConfig, scene: WalkScene, frames: Int = 60, dump: String? = null): Score {
         val engine = MotionEngine(cfg)
         val k = scene.width.toDouble() / cfg.workWidth
         var falses = 0; var evaluated = 0; var epi = 0; val errs = ArrayList<Double>(); val pars = ArrayList<Double>()
-        val hits = IntArray(scene.layers.count { it.mover }); val seenIn = IntArray(hits.size)
+        val hits = IntArray(scene.layers.count { it.mover }); val seenIn = IntArray(hits.size); val shownHits = IntArray(hits.size)
         for (i in 0 until frames) {
             val f = scene.frame(i)
             if (dump != null && i % 20 == 0) { val m = org.opencv.core.Mat(scene.height, scene.width, org.opencv.core.CvType.CV_8U); m.put(0, 0, f.luma()); Imgcodecs.imwrite("$dump/walk_$i.png", m) }
@@ -54,12 +56,26 @@ class ParallaxTest {
                 if (b[2] < 4 || b[0] > cfg.workWidth - 4) continue // outside the view
                 seenIn[j]++
                 if (seen.any { inBox(b, it.cx, it.cy) }) hits[j]++
+                if (r.blobs.any { inBox(b, it.cx, it.cy) }) shownHits[j]++
             }
         }
         engine.close()
         if (pars.isNotEmpty()) println("  fresh epipoles ${pars.size}, inlier parallax median %.2f, p10 %.2f, p90 %.2f work px".format(pars.sorted()[pars.size / 2], pars.sorted()[pars.size / 10], pars.sorted()[pars.size * 9 / 10]))
         return Score(falses.toDouble() / evaluated.coerceAtLeast(1), hits.indices.map { if (seenIn[it] == 0) Double.NaN else hits[it].toDouble() / seenIn[it] }, epi, evaluated,
-            errs.sorted().getOrNull(errs.size / 2))
+            errs.sorted().getOrNull(errs.size / 2), hits.indices.map { if (seenIn[it] == 0) Double.NaN else shownHits[it].toDouble() / seenIn[it] })
+    }
+
+    /** D-041: which tracker rule costs what in these scenes (MOTIONSCOUT_VARIANTS=1; informational). */
+    @Test fun trackerVariants() {
+        if (System.getenv("MOTIONSCOUT_VARIANTS") == null) return
+        val base = MotionConfig()
+        val v = linkedMapOf("v0.2.6" to base.d040Tracker(), "D-041" to base, "change age 3" to base.copy(minChangeTrackAge = 3),
+            "seen share 0" to base.copy(minTrackSeenFraction = 0.0), "no edge band" to base.copy(changeEdgeMarginFraction = 0.0),
+            "raw box size" to base.copy(boxSizeSmoothing = 0.0), "no pieces" to base.copy(pieceMarginFraction = -1.0), "keep 3" to base.copy(coastMaxFrames = 3))
+        for ((n, c) in v) {
+            println("variant $n: standing ${run(c, WalkScene(walkPerFrame = 0.0))}")
+            println("variant $n: walking  ${run(c, WalkScene())}")
+        }
     }
 
     @Test fun walkingForward() {

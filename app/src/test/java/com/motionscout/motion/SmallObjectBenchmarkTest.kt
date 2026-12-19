@@ -37,13 +37,19 @@ class SmallObjectBenchmarkTest {
 
     internal fun loadForOtherTests() = TestOpenCv.load()
 
-    private val old = MotionConfig(smallObjects = false, coastFrames = 0, mergeGapPx = -1.0, assocDistanceGate = false)
+    private val old = MotionConfig(smallObjects = false, coastFrames = 0, mergeGapPx = -1.0, assocDistanceGate = false).d040Tracker()
     private val new = MotionConfig()
 
     private fun homographies(): List<DoubleArray> = File(root, "testdata/phone/phase1_image_homographies.txt").readLines()
         .filter { it.isNotBlank() && !it.startsWith("#") }.map { l -> l.trim().split(Regex("\\s+")).drop(1).map { it.toDouble() }.toDoubleArray() }
 
-    class Score(val recall: Double, val fpPerFrame: Double, val msMedian: Double, val stages: Map<String, Double> = emptyMap())
+    /**
+     * [shown]: fraction of frames with a box (seen or kept) on the object; [dropouts]: times that box went away while the
+     * object was still in view; [ids]: different ids on the object (1 = never lost); [falseBoxes]: boxes elsewhere per
+     * frame, kept ones included (what Mark sees). D-041.
+     */
+    class Score(val recall: Double, val fpPerFrame: Double, val msMedian: Double, val stages: Map<String, Double> = emptyMap(),
+                val shown: Double = 0.0, val dropouts: Int = 0, val ids: Int = 0, val falseBoxes: Double = 0.0)
 
     /** One run: a dark square of [side] px moving [speed] px/frame through the scene (or none if side = 0). */
     private val textures = HashMap<Pair<Long, Int>, Mat>()
@@ -61,6 +67,7 @@ class SmallObjectBenchmarkTest {
         var cam = Mat(3, 3, CvType.CV_64F).apply { put(0, 0, 1.0, 0.0, -width.toDouble(), 0.0, 1.0, -height.toDouble(), 0.0, 0.0, 1.0) }
         val engine = if (!gpu) MotionEngine(cfg) else MotionEngine(cfg, gpuChange = { c -> GpuChangeDetector(c, GlThread("bench-gpu") { LwjglGl() }) })
         var hits = 0; var evaluated = 0; var fps = 0
+        var shownN = 0; var dropouts = 0; var wasShown = false; val idSet = HashSet<Int>(); var falseBoxes = 0
         val ms = ArrayList<Double>()
         val dir = doubleArrayOf(1.0 / hypot(1.0, 0.3), 0.3 / hypot(1.0, 0.3))
         for (i in 0 until frames) {
@@ -95,12 +102,21 @@ class SmallObjectBenchmarkTest {
             val hit = g != null && seen.any { hypot(it.cx - g.x / k, it.cy - g.y / k) <= tol }
             if (g != null) { evaluated++; if (hit) hits++ }
             fps += seen.count { b -> g == null || hypot(b.cx - g.x / k, b.cy - g.y / k) > tol }
+            // Everything drawn, kept boxes included (box tolerance: the object's centre inside the box, grown by tol).
+            fun covers(b: Blob) = g != null && g.x / k >= b.x - tol && g.x / k <= b.x + b.w + tol && g.y / k >= b.y - tol && g.y / k <= b.y + b.h + tol
+            val on = r.blobs.filter { covers(it) }
+            if (g != null) {
+                if (on.isNotEmpty()) { shownN++; idSet += on.map { it.id } } else if (wasShown) dropouts++
+                wasShown = on.isNotEmpty()
+            }
+            falseBoxes += r.blobs.count { !covers(it) }
         }
         if (gpu) check(engine.changeBackend.startsWith("gpu") && engine.changeError == null) { "GPU change stage not in use (${engine.changeBackend}): ${engine.changeError}" }
         engine.close()
         val n = (frames - 12).coerceAtLeast(1)
         return Score(if (evaluated == 0) 0.0 else hits.toDouble() / evaluated, fps.toDouble() / n, ms.sorted()[ms.size / 2],
-            engine.stats.summary().stageMs.mapValues { it.value.median ?: 0.0 })
+            engine.stats.summary().stageMs.mapValues { it.value.median ?: 0.0 },
+            if (evaluated == 0) 0.0 else shownN.toDouble() / evaluated, dropouts, idSet.size, falseBoxes.toDouble() / n)
     }
 
     /**
@@ -168,6 +184,42 @@ class SmallObjectBenchmarkTest {
         }
     }
 
+    /**
+     * D-041: boxes that come and go. For objects of 2–24 px at 0.5–4 px/frame, filmed with Mark's real handheld motion:
+     * frames with a box, drop-outs, ids per object, and false boxes. Informational (MOTIONSCOUT_STABILITY=1) unless
+     * asserted in [stableBoxes].
+     */
+    class Stability(val shown: Double, val dropouts: Int, val ids: Int, val objects: Int, val falseBoxes: Double, val cameraOnly: Double) {
+        override fun toString() = "shown %.3f, dropouts %d, ids %d (of %d objects), false boxes/frame with object %.3f, camera only %.3f".format(
+            shown, dropouts, ids, objects, falseBoxes, cameraOnly)
+    }
+
+    internal fun stability(cfg: MotionConfig, width: Int = 640): Stability {
+        val cells = listOf(2 to 0.5, 2 to 2.0, 4 to 1.0, 8 to 0.5, 8 to 4.0, 16 to 1.0, 24 to 2.0)
+        val r = cells.map { (s, v) -> run(cfg, s, v, width = width) }
+        val cam = run(cfg, 0, 0.0, width = width)
+        return Stability(r.map { it.shown }.average(), r.sumOf { it.dropouts }, r.sumOf { it.ids }, cells.size, r.map { it.falseBoxes }.average(), cam.falseBoxes)
+    }
+
+    /** D-041: one box per object that stays while the object is in view, without losing what was found. */
+    @Test fun stableBoxes() {
+        val old = stability(MotionConfig().d040Tracker()); val new = stability(MotionConfig())
+        println("stability at 640, v0.2.6 tracker: $old")
+        println("stability at 640, D-041 tracker: $new")
+        assertTrue("ids per object must drop by a third ($old → $new)", new.ids <= old.ids * 2 / 3)
+        assertTrue("drop-outs must not rise ($old → $new)", new.dropouts <= old.dropouts)
+        assertTrue("a box on the object ≥ 97 % of frames ($new)", new.shown >= 0.97)
+        assertTrue("false boxes must not rise ($old → $new)", new.falseBoxes <= old.falseBoxes + 1e-9 && new.cameraOnly <= old.cameraOnly + 1e-9)
+    }
+
+    @Test fun stabilityReport() {
+        if (System.getenv("MOTIONSCOUT_STABILITY") == null) return
+        for (w in listOf(640, 1280)) {
+            println("stability at $w, v0.2.6 tracker: ${stability(MotionConfig().d040Tracker(), w)}")
+            println("stability at $w, D-041 tracker: ${stability(MotionConfig(), w)}")
+        }
+    }
+
     @Test fun timingOnly() {
         if (System.getenv("MOTIONSCOUT_TIMING_ONLY") == null) return
         val r = run(new, 0, 0.0)
@@ -202,3 +254,7 @@ class SmallObjectBenchmarkTest {
         assertTrue(newR.values.map { it.fpPerFrame }.average() < 0.02)
     }
 }
+
+/** The tracker as it was before D-041 (v0.2.6), for before/after comparisons. */
+internal fun MotionConfig.d040Tracker() = copy(minChangeTrackAge = 0, minTrackSeenFraction = 0.0, changeEdgeMarginFraction = 0.0, coastMaxFrames = coastFrames,
+    boxSizeSmoothing = 0.0, pieceMarginFraction = -1.0)

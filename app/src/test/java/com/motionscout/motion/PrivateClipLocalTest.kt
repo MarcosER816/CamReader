@@ -74,15 +74,26 @@ class PrivateClipLocalTest {
         TestOpenCv.load()
         val (fs, gyro) = frames()
         // MOTIONSCOUT_OLD=1: the Phase 2 engine as first shipped (no small-object path, IoU-only matching), for comparison.
-        val cfg = if (System.getenv("MOTIONSCOUT_OLD") != null) MotionConfig(smallObjects = false, coastFrames = 0, mergeGapPx = -1.0, assocDistanceGate = false)
+        val cfg = if (System.getenv("MOTIONSCOUT_OLD") != null) MotionConfig(smallObjects = false, coastFrames = 0, mergeGapPx = -1.0, assocDistanceGate = false).d040Tracker()
             else MotionConfig(parallaxFilter = System.getenv("MOTIONSCOUT_NO_PARALLAX") == null) // D-040 on/off
+                .let { if (System.getenv("MOTIONSCOUT_OLD_TRACKER") != null) it.d040Tracker() else it } // D-041 on/off
         val engine = MotionEngine(cfg, hFovFor = { ULTRAWIDE_HFOV }, gyro = { a, b -> gyro.integrate(a, b) })
         val bus = com.motionscout.pipeline.FrameBus()
         val log = StringBuilder()
         var idx = -1
-        bus.subscribe("motion") { f -> idx++; engine.process(f)?.let { r ->
+        // MOTIONSCOUT_UPSCALE=2: frames upscaled 2× (cubic), so the change stage runs at 1280 as on the phone (the
+        // compact clips are 640×480; the hand's tremor and the rolling shutter scale with it, sensor noise doesn't).
+        val up = System.getenv("MOTIONSCOUT_UPSCALE")?.toIntOrNull() ?: 1
+        fun scaled(f: Frame): Frame {
+            if (up == 1) return f
+            val m = org.opencv.core.Mat(f.height, f.width, org.opencv.core.CvType.CV_8U); m.put(0, 0, f.luma())
+            val o = org.opencv.core.Mat(); org.opencv.imgproc.Imgproc.resize(m, o, org.opencv.core.Size(f.width * up.toDouble(), f.height * up.toDouble()), 0.0, 0.0, org.opencv.imgproc.Imgproc.INTER_CUBIC)
+            val d = ByteArray(f.width * up * f.height * up); o.get(0, 0, d)
+            return Frame(f.timestampNs, f.width * up, f.height * up, com.motionscout.pipeline.PixelFormat.GRAY8, d, f.rotationDegrees, f.meta, f.arrivalNs)
+        }
+        bus.subscribe("motion") { f0 -> idx++; val f = scaled(f0); engine.process(f)?.let { r ->
             log.append("$idx ${r.ego.method} inl=${r.ego.inliers}/${r.ego.tracked} thr=${"%.2f".format(r.thresholdPx)} blobs=${r.blobs.size} cand=${r.candidates.size} epi=${r.epipole?.let { e -> "%.4f,%.4f,%.6f".format(e[0], e[1], e[2]) }} par=${r.parallaxPx?.let { "%.2f".format(it) }}")
-            r.blobs.forEach { b -> log.append(" [#${b.id}${b.source.name.first()} ${"%.1f".format(b.x)},${"%.1f".format(b.y)} ${"%.1f".format(b.w)}x${"%.1f".format(b.h)} a=${"%.0f".format(b.area)} flow=(${"%.1f".format(b.flowDx)},${"%.1f".format(b.flowDy)}) rate=${b.areaRate?.let { "%.3f".format(it) }}]") }
+            r.blobs.forEach { b -> log.append(" [#${b.id}${b.source.name.first()} ${"%.1f".format(b.x)},${"%.1f".format(b.y)} ${"%.1f".format(b.w)}x${"%.1f".format(b.h)} a=${"%.0f".format(b.area)} flow=(${"%.1f".format(b.flowDx)},${"%.1f".format(b.flowDy)}) rate=${b.areaRate?.let { "%.3f".format(it) }} m=${b.missed}]") }
             log.append("\n") } }
         BundleReader(File(path!!)).use { com.motionscout.pipeline.ReplaySource(it, bus).run() }
         val s = engine.stats.summary()

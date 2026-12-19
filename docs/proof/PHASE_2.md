@@ -341,3 +341,61 @@ parallel with the dense flow: median wait 0.0–0.3 ms, p95 5–7 ms.
 Full suite: 100 tests, 0 failures, 2 skipped (local-only clip tests); EpipoleTest 7, ParallaxTest 2, GpuChangeTest 4 ran;
 lint 0 errors (10 warnings, same as before). CI run 50504940632 green on `097228e`; APK artifact `motionscout-debug-apk`
 of that run.
+
+## Round 8: boxes that stay; less tremor noise (D-041; version `0.2.7-phase2`)
+Mark's report on v0.2.6 (walking, no JSON or clip sent): "too much noise (maybe from the tremors in the hand) … the boxes
+appear and disappear constantly in a bigger or smaller target".
+
+### What the noise was (Mark's earlier clips upscaled 2× so the change stage runs at 1280, as on the phone)
+On the walking clip, 116 of 168 change tracks lived ≤ 6 frames: confirmed after 3 sightings, kept 3, then gone. About
+two thirds of them were in the outer band of the picture, where the ultrawide's distortion makes the homography fit
+worst. The overlay also drew every unconfirmed candidate.
+
+### Stability benchmark (`SmallObjectBenchmarkTest.stableBoxes`, asserted at 640; 7 objects of 2–24 px at 0.5–4 px/frame on Mark's real handheld motion; real output, local run 2026-12-19)
+```
+stability at 640, v0.2.6 tracker: shown 0.996, dropouts 2, ids 23 (of 7 objects), false boxes/frame with object 0.011, camera only 0.000
+stability at 640, D-041 tracker: shown 0.992, dropouts 0, ids 12 (of 7 objects), false boxes/frame with object 0.000, camera only 0.000
+stability at 1280, v0.2.6 tracker: shown 0.989, dropouts 5, ids 27 (of 7 objects), false boxes/frame with object 0.027, camera only 0.000
+stability at 1280, D-041 tracker: shown 0.996, dropouts 0, ids 8 (of 7 objects), false boxes/frame with object 0.000, camera only 0.000
+Objects ≤ 8 px: mean recall OLD 0.043 → NEW 0.998
+Mean recall, objects 1–4 px at 1280: change at 640 0.583 → at 1280 0.855
+```
+"shown" counts kept boxes too (what the screen shows); "dropouts" counts a box going away while its object is still in
+view; "ids" counts different ids on the objects (7 = never lost).
+
+### Tracker rules (`BlobAssociatorTest`, 7 tests)
+- A 4-frame tremor flash is never shown.
+- Change blobs are shown at their 5th sighting and flow blobs at their 3rd; in the edge band, at the 10th.
+- An object unseen for 8 frames keeps its box and id, and comes back with the same id.
+- A box goes within 3 frames once its object's predicted place leaves the picture.
+- Two pieces inside one object's box give one box.
+- Masks alternating 16 ↔ 24 px give a box that swings < 4 px.
+
+### Mark's three earlier clips (local, 2× upscaled, images not committed; v0.2.6 → v0.2.7)
+| clip | boxes per frame, median / p95 / max | change tracks (of them ≤ 6 frames) | change box-frames | flow tracks, box-frames |
+|---|---|---|---|---|
+| walking, phone at the floor (150938) | 3 / 12 / 18 → 2 / 4 / 8 | 168 (116) → 30 (20) | 1015 → 229 | 21, 242 → 16, 293 |
+| waving arm (165951) | 1 / 4 / 9 → 1 / 2 / 2 | 37 (28) → 1 (0) | 206 → 10 | 42, 272 → 13, 259 |
+| corridor (170307) | 1 / 4 / 18 → 1 / 2 / 3 | 58 (36) → 16 (10) | 434 → 294 | — |
+
+Tried and dropped: confirming a steadily moving change blob after 3 frames brought the change tracks back to
+35 / 15 / 68 (corridor / arm / walking): tremor artefacts drift steadily too.
+
+### Walking scene (`ParallaxTest`; recall counts boxes seen this frame, "shown" counts kept boxes too)
+```
+standing (handheld sway), parallax filter on:  false blobs/frame 0.00, mover recall 0.28, 0.26, 0.96 (shown 0.44, 0.28, 0.98)
+walking, parallax filter on:  false blobs/frame 0.04, mover recall 0.00, 0.10, 0.96 (shown 0.00, 0.10, 0.98), frames with an epipole 50 of 50, epipole error median 5.3 work px
+```
+Round 7 (v0.2.6) for comparison: standing 0.06 false, recall 0.30, 0.42, 0.98 (shown 0.34, 0.50, 0.96); walking 0.08
+false, recall 0.00, 0.12–0.16, 0.82–0.84. The cost is the 2 px object at 15 m (D-041, "Costs").
+
+### Public street clips (`MotionPublicClipsTest`, clean; boxes per frame median, tracks, longest)
+| clip | v0.2.7 |
+|---|---|
+| crosswalk_close_call (riding) | 3, 35 tracks, longest 72 |
+| appleton_mass_ave (riding) | 1, 11 tracks, longest 33 |
+| alewife_intersection (fixed) | 2, 13 tracks, longest 57 |
+| red_light_cyclist (fixed) | 4, 22 tracks, longest 88 |
+
+Full suite: 110 tests, 0 failures, 2 skipped (local-only clip tests); lint 0 errors (10 warnings, same as before).
+

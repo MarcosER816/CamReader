@@ -697,3 +697,51 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     time is not measured yet.
   - The HUD shows `parallax filter: ON, heading x,y, hidden n` (or `off (not travelling)`), and a ring at the heading
     point when it is in view.
+
+## D-041 Boxes that stay: stricter confirmation, keep a box while its object is in view, steady box size (Phase 2, Mark: "too much noise (maybe from the tremors in the hand) … the boxes appear and disappear constantly in a bigger or smaller target … at least not in objects that don't get out of the picture and only move")
+- **What was measured first** (Mark's three clips replayed with frames upscaled 2×, so the change stage runs at 1280 as on
+  the phone; `MOTIONSCOUT_UPSCALE=2` in `PrivateClipLocalTest`): on the walking clip, 116 of 168 change tracks lived
+  ≤ 6 frames: confirmed after 3 sightings, kept 3 frames, then gone. That is the "appear and disappear" Mark saw. About
+  two thirds of them sat in the outer band of the picture. The ultrawide (96.9°) has strong lens distortion there, so
+  one homography fits worst there, and the hand's tremor turns that misfit into change.
+  - The overlay also drew every unconfirmed candidate as a yellow box: noise that blinks by design.
+  - In the small-object benchmark the same object got a new id about 3 times on average (23 ids for 7 objects at 640).
+- **Change** (`BlobAssociator`, `MotionConfig`):
+  1. **Confirmation:** a change blob must be seen in 5 frames (`minChangeTrackAge`, flow blobs still 3) and in ≥ 70 % of
+     the frames since its track started. In the outer 6 % of the picture (`changeEdgeMarginFraction`) a change blob needs
+     10 frames, unless it moves out of that band first. Once shown, a track stays shown for the rest of its life: no
+     blinking at the threshold.
+  2. **Keeping:** a shown object that is not seen is kept at its predicted place for clamp(seen/2, 3, 15) frames instead
+     of a fixed 3, and dropped as soon as that place leaves the picture. Its own motion fades by 0.85 per unseen frame,
+     and the match gate grows by 1 px per unseen frame. A kept box is covered (and ended) only by a blob of its own kind.
+  3. **Pieces:** several blobs of the same kind inside a shown track's predicted box (+25 % per side) are one
+     measurement of it: one box, one id, when the mask breaks up. A blob that matches another track of about its own size
+     is not a piece, so a small thing passing a big one keeps its box.
+  4. **Size:** the box size is smoothed (0.6 old + 0.4 new) around the measured centre, so it no longer pumps.
+  5. **Overlay:** candidates are no longer drawn. Kept boxes are drawn at the same width, slightly fainter.
+  - Tried and changed: absorbing pieces of any kind let a flow box grow over the small object next to it (its
+    shown share fell 0.50 → 0.04 in the walking scene). Pieces are now of the track's own kind.
+  - Tried and dropped: confirming a change track after 3 frames when its own motion was steady. On Mark's clips it
+    doubled the change tracks (walking 30 → 68, arm 1 → 15): tremor artefacts drift steadily too.
+- **Results** (proof: PHASE_2 round 8):
+
+  | | v0.2.6 | v0.2.7 |
+  |---|---|---|
+  | Benchmark, 7 objects of 2–24 px, 640 / 1280: ids | 23 / 27 | 12 / 8 |
+  | Benchmark: drop-outs | 2 / 5 | 0 / 0 |
+  | Benchmark: frames with a box on the object | 0.996 / 0.989 | 0.992 / 0.996 |
+  | Benchmark: false boxes per frame | 0.011 / 0.027 | 0.000 / 0.000 |
+  | Mark's walking clip (2×): change tracks | 168 | 30 |
+  | Mark's walking clip: boxes per frame, p95 / max | 12 / 18 | 4 / 8 |
+  | Waving arm: tracks | 42 flow + 37 change | 13 flow + 1 change |
+  | Waving arm: frames with the arm's box | 272 | 259 |
+  | Corridor: change tracks | 58 | 16 |
+  | Corridor: boxes per frame, p95 / max | 4 / 18 | 2 / 3 |
+
+  Recall for objects ≤ 8 px is unchanged at 0.998.
+- **Costs (honest):**
+  - A small change object is shown after 5 frames (~170 ms at 30 fps) instead of 3 (~100 ms), and after 10 frames
+    (~330 ms) in the outer band of the picture.
+  - In the walking scene, the 2 px object at 15 m is shown on 0.28 of frames instead of 0.50 (standing). Its track is cut
+    each time it passes the person and car, and each restart now costs 5 frames.
+  - A kept box can stay up to 15 frames (0.5 s) after its object stopped moving or was hidden behind something.

@@ -185,8 +185,9 @@ class MotionEngine(
                 for (d in if (split) listOf(changeFine, changeCoarse) else listOf(change)) d.markOverlay(overlayMask)
                 flowRaw + small
             }
-            val tracks = timer.time("blobs") { associator.associate(raw, hArr) }
-            val confirmed = tracks.filter { it.age >= cfg.minTrackAge }
+            val tracks = timer.time("blobs") { associator.associate(raw, hArr, w, hh) }
+            val shown = associator.confirmed
+            val confirmed = tracks.filter { it.id in shown }
             // Parallax (D-040): motion along the epipolar line, with the epipole also supported away from this blob.
             val hidden = parallaxExplained(tracks, confirmed, ep)
             val blobs = if (hidden.isEmpty()) confirmed else confirmed.filter { it !in hidden }
@@ -194,7 +195,7 @@ class MotionEngine(
             for (b in hidden) clearBox(mask, w, hh, b) // no tint where nothing is reported
             val arrows = timer.time("arrows") { arrows(mask, w, hh) }
             e.h.release()
-            MotionResult(f.timestampNs, w, hh, f.rotationDegrees, egoInfo, blobs, tracks.filter { it.age < cfg.minTrackAge }, mask,
+            MotionResult(f.timestampNs, w, hh, f.rotationDegrees, egoInfo, blobs, tracks.filter { it.id !in shown }, mask,
                 segmenter.noiseFloorPx, segmenter.thresholdPx, arrows, LinkedHashMap(timer.ms), ep?.e?.copyOf(), hidden, epipoleFresh?.medianParallaxPx)
         }
         (result.stageMs as MutableMap<String, Double>)["total"] = (System.nanoTime() - t0) / 1e6

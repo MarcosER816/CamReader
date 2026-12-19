@@ -46,6 +46,21 @@ data class MotionConfig(
     val assocDistanceGate: Boolean = true,
     /** A confirmed object missing from the mask is kept (at its predicted position) for this many frames: no flicker. */
     val coastFrames: Int = 3,
+    /** D-041: a confirmed object seen for n frames is kept up to clamp(n/2, [coastFrames], this) frames while unseen. */
+    val coastMaxFrames: Int = 15,
+    /** D-041: a kept box's own motion is multiplied by this each unseen frame. */
+    val coastVelocityDamping: Double = 0.85,
+    /** D-041: change blobs (which hand tremor fakes for a few frames) must be seen in this many frames before shown. */
+    val minChangeTrackAge: Int = 5,
+    /** D-041: a change blob within this share of the width from the picture's edge needs [minEdgeChangeTrackAge] frames. */
+    val changeEdgeMarginFraction: Double = 0.06,
+    val minEdgeChangeTrackAge: Int = 10,
+    /** D-041: and in at least this share of the frames since the track started. */
+    val minTrackSeenFraction: Double = 0.7,
+    /** D-041: reported box size = this·previous + (1−this)·measured (0 = raw mask box). */
+    val boxSizeSmoothing: Double = 0.6,
+    /** D-041: blobs inside a confirmed track's predicted box grown by this share per side are pieces of it (< 0: off). */
+    val pieceMarginFraction: Double = 0.25,
     /** Flow blobs closer than this (work px) with similar own motion are one object (a person splitting into pieces). */
     val mergeGapPx: Double = 3.0,
     val mergeFlowPx: Double = 1.0,
