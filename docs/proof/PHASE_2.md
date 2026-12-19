@@ -398,4 +398,6 @@ false, recall 0.00, 0.12–0.16, 0.82–0.84. The cost is the 2 px object at 15 
 | red_light_cyclist (fixed) | 4, 22 tracks, longest 88 |
 
 Full suite: 110 tests, 0 failures, 2 skipped (local-only clip tests); lint 0 errors (10 warnings, same as before).
+CI run 50520839107 green on `e5480d6` (same 110 tests and the same stability numbers); APK artifact `motionscout-debug-apk`
+of that run.
 
