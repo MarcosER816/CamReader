@@ -230,3 +230,27 @@ self-test: ... frames=40, changedPxCpu=4129, changedPxUnion=4129, differingPx=1,
   unchanged by the fix.
 
 Full suite: 89 tests, 0 failures, 2 skipped (local-only clip tests), lint clean. CI run 50430263310 green on `b766f5b` (GpuChangeTest: 3 tests, 0 skipped, on Mesa in CI); APK artifact `motionscout-debug-apk` of that run.
+
+## Round 5: GPU review and faster passes (D-038; version `0.2.4-phase2`)
+### Exactness (CI; Mesa llvmpipe; real output, local run 2026-12-19)
+```
+GPU: gpu: llvmpipe (LLVM 20.1.2, 256 bits) | OpenGL ES 3.2 Mesa 25.2.8-0ubuntu0.24.04.5, prep fused
+changed px: CPU 5150, union 5150, differing 0 (0.000 % of union)
+blobs: CPU 121, GPU 121, ...; frames with an identical blob list (same order): 38 of 38
+GPU: gpu: llvmpipe ..., prep three_pass
+changed px: CPU 5150, union 5150, differing 0 (0.000 % of union)
+blobs: CPU 121, GPU 121, ...; frames with an identical blob list (same order): 38 of 38
+44 % of the view changed: 118422 changed px (list holds 76800): full-mask path, same mask and blobs as the CPU
+sparse regions = OpenCV regions on 30 random masks (9171 regions)
+```
+Engine benchmark with the GPU stage: recall CPU = GPU in every cell (1 px @ 1.0: 0.50; 2 px @ 0.5: 0.93; …), 0 false
+blobs. The CPU benchmarks (640 and 1280) are unchanged by the fixed blob order.
+
+### Time on Mesa (software GPU on the build machine, idle machine; says nothing certain about the Adreno 830)
+| | before (0.2.3) | after (0.2.4) |
+|---|---|---|
+| GPU change step, median per frame (self-test) | 44 ms | 25 ms |
+| per pass | not measured | prep 7.9 (3-pass; fused 23.3), sample 4.9, params 0.3, final 11.3, read-back 0.07 |
+| CPU side: regions | ≈ 2 ms (full-frame scan) | 0.18 ms (list of changed pixels) |
+
+Full suite: 91 tests, 0 failures, 2 skipped (local-only clip tests), lint clean (local).

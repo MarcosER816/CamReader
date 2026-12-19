@@ -30,6 +30,8 @@ interface ChangeStage {
      * work-resolution coordinates.
      */
     fun detect(full: Mat, hWork: Mat, scale: Double, timer: StageTimer, compute: Boolean = true): List<RawBlob>
+    /** ORs the last frame's changed pixels into [overlay] (a smaller CV_8U image): any changed pixel marks its cell. */
+    fun markOverlay(overlay: Mat)
     fun close() {}
 }
 
@@ -67,7 +69,7 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
     private val gx = Mat(); private val gy = Mat(); private val ax = Mat(); private val ay = Mat()
     private val g8 = Mat()
     private val gS8 = Mat(); private val gS = Mat(); private val gSSafe = Mat()
-    private val labels = Mat(); private val stats = Mat(); private val centroids = Mat()
+    private val labels = Mat(); private val stats = Mat(); private val centroids = Mat(); private val small = Mat()
     private val dil3 = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0))
 
     /** Working buffers of one baseline (one per baseline, so baselines can run on different threads). */
@@ -202,33 +204,83 @@ class ChangeDetector(private val cfg: MotionConfig, private val pool: ExecutorSe
         return v.size - 1
     }
 
+    override fun markOverlay(overlay: Mat) = markFromMask(mask, overlay, small)
+
+    /** Statistics of one 8-connected region, as cv::connectedComponentsWithStats gives them. */
+    class Region(val left: Int, val top: Int, val width: Int, val height: Int, val area: Int, val cx: Double, val cy: Double)
+
     companion object {
         const val EPS_STEPS = 16.0
 
+        /** Regions in a fixed order (top, left, area, cy, cx), so the CPU and GPU paths hand the tracker the same list. */
+        private val regionOrder = compareBy<Region>({ it.top }, { it.left }, { it.area }, { it.cy }, { it.cx })
+
         /** Connected regions of [mask] → blobs in work-resolution coordinates (size limits, thin-line filter). */
         fun components(mask: Mat, cfg: MotionConfig, scale: Double, labels: Mat, stats: Mat, centroids: Mat): List<RawBlob> {
-            val w = mask.cols(); val h = mask.rows()
             val n = Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids, 8, CvType.CV_32S)
             if (n <= 1) return emptyList()
             val st = IntArray(n * 5); stats.get(0, 0, st)
             val c = DoubleArray(n * 2); centroids.get(0, 0, c)
+            val regions = (1 until n).map { k -> Region(st[k * 5], st[k * 5 + 1], st[k * 5 + 2], st[k * 5 + 3], st[k * 5 + 4], c[k * 2], c[k * 2 + 1]) }
+            return blobs(regions, cfg, scale, mask.cols(), mask.rows())
+        }
+
+        /** Regions → blobs: size limits, the thin-line filter, work-resolution coordinates. */
+        fun blobs(regions: List<Region>, cfg: MotionConfig, scale: Double, w: Int, h: Int): List<RawBlob> {
             // Size limits are set for 640 px wide; scale them with the resolution (area by the square).
             val r = w / 640.0
             val minArea = max(cfg.changeMinAreaPx.toDouble(), cfg.changeMinAreaPx * r * r * cfg.changeMinAreaScale)
             val maxArea = cfg.changeMaxAreaFraction * w * h
             val out = ArrayList<RawBlob>()
-            for (k in 1 until n) {
-                val a = st[k * 5 + 4]
-                if (a < minArea || a > maxArea) continue
+            for (g in regions.sortedWith(regionOrder)) {
+                if (g.area < minArea || g.area > maxArea) continue
                 // 1-px-thin lines are edges that slid along themselves (misregistration), not objects.
-                val bw = st[k * 5 + 2]; val bh = st[k * 5 + 3]
-                if (minOf(bw, bh) <= 1 && maxOf(bw, bh) >= 4) continue
+                if (minOf(g.width, g.height) <= 1 && maxOf(g.width, g.height) >= 4) continue
                 out += RawBlob(
-                    st[k * 5] / scale, st[k * 5 + 1] / scale, bw / scale, bh / scale,
-                    c[k * 2] / scale, c[k * 2 + 1] / scale, a / (scale * scale), 0.0, 0.0, BlobSource.CHANGE,
+                    g.left / scale, g.top / scale, g.width / scale, g.height / scale,
+                    g.cx / scale, g.cy / scale, g.area / (scale * scale), 0.0, 0.0, BlobSource.CHANGE,
                 )
             }
             return out
+        }
+
+        /**
+         * 8-connected regions of a sparse pixel set ([idx]: y·w + x, first [n] entries, any order; sorted in place):
+         * the same regions and statistics as connectedComponentsWithStats on the full mask, at a cost that grows with
+         * the number of changed pixels instead of the frame size.
+         */
+        fun sparseRegions(idx: IntArray, n: Int, w: Int): List<Region> {
+            if (n == 0) return emptyList()
+            java.util.Arrays.sort(idx, 0, n)
+            val parent = IntArray(n) { it }
+            fun find(a: Int): Int { var r = a; while (parent[r] != r) { parent[r] = parent[parent[r]]; r = parent[r] }; return r }
+            for (i in 0 until n) {
+                val p = idx[i]; val x = p % w
+                // Neighbours earlier in raster order: left, and the three above.
+                for (q in intArrayOf(if (x > 0) p - 1 else -1, if (x > 0) p - w - 1 else -1, p - w, if (x < w - 1) p - w + 1 else -1)) {
+                    if (q < 0) continue
+                    val j = java.util.Arrays.binarySearch(idx, 0, i, q)
+                    if (j >= 0) { val a = find(i); val b = find(j); if (a != b) parent[maxOf(a, b)] = minOf(a, b) }
+                }
+            }
+            val acc = HashMap<Int, LongArray>() // root → minx, miny, maxx, maxy, area, Σx, Σy
+            for (i in 0 until n) {
+                val x = (idx[i] % w).toLong(); val y = (idx[i] / w).toLong()
+                val a = acc.getOrPut(find(i)) { longArrayOf(x, y, x, y, 0, 0, 0) }
+                a[0] = minOf(a[0], x); a[1] = minOf(a[1], y); a[2] = maxOf(a[2], x); a[3] = maxOf(a[3], y)
+                a[4]++; a[5] += x; a[6] += y
+            }
+            return acc.values.map { a ->
+                Region(a[0].toInt(), a[1].toInt(), (a[2] - a[0] + 1).toInt(), (a[3] - a[1] + 1).toInt(), a[4].toInt(), a[5].toDouble() / a[4], a[6].toDouble() / a[4])
+            }
+        }
+
+        /** Overlay cells of a full-resolution mask (INTER_AREA: a cell is marked if any of its pixels is). */
+        fun markFromMask(mask: Mat, overlay: Mat, tmp: Mat) {
+            if (mask.empty()) return
+            Imgproc.resize(mask, tmp, overlay.size(), 0.0, 0.0, Imgproc.INTER_AREA)
+            Imgproc.threshold(tmp, tmp, 0.0, 255.0, Imgproc.THRESH_BINARY)
+            Core.bitwise_or(overlay, tmp, overlay)
         }
 
         /** H at the work resolution → H at a resolution [s]× larger: S·H·S⁻¹. */

@@ -532,3 +532,54 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   new `GPU_CHANGE` section runs the same CPU-vs-GPU self-test on the phone and times both.
 - **Also verified:** LWJGL `eglGetPlatformDisplay` rejects native display 0, which Mesa's surfaceless platform needs; the
   test calls the function pointer directly.
+
+## D-038 GPU change stage: review, spec limits, faster passes (Phase 2, Mark: "Can it be made even faster on the GPU? Search for bugs")
+- **Bugs found and fixed:**
+  1. *Outside what ES 3.1 guarantees.* The spec (tables 20.45–20.47) guarantees only 128 invocations per workgroup,
+     4 storage blocks per compute shader, 4 storage-buffer bindings and 32 KB of shared memory. The shaders used
+     256-invocation workgroups and bindings 0–6, so a driver at the minimum would have refused them (the app would then
+     have fallen back to the CPU). Now: ≤ 128 invocations, ≤ 4 blocks, bindings 0–3 (each pass binds its own buffers).
+     The limits are queried and reported (`limits` in the probe JSON).
+  2. *GPU setup on the UI thread.* The engine made the GPU stage in its constructor, which runs in the survey screen's
+     `remember` (main thread): EGL setup and 6 shader compiles while the screen opens. Now made on first use, on the
+     motion thread.
+  3. *The reason for a CPU fallback was lost.* `changeError` was assigned inside the initializer of a property declared
+     before it, so its own `= null` initializer then cleared it: a GPU that failed to start showed "cpu" with no reason.
+  4. *Shutdown counted as a GPU failure.* An interrupt or a closed GL thread at shutdown switched the stage to the CPU and
+     reported "GPU failed". Now rethrown.
+  5. A garbled doc comment in `GpuChangeDetector`.
+  6. *CPU and GPU could hand the tracker blobs in different orders* (OpenCV labels regions in its own scan order). Both
+     paths now sort regions by (top, left, area, cy, cx). This is the only change to the CPU path's behaviour.
+- **Wasted work removed:**
+  1. *Read-back.* The full 1.2 MB mask came back every frame and was copied 3 times, then the CPU scanned all
+     1.2 M pixels for regions and resized the mask for the overlay. Now the final pass also appends each changed pixel
+     to a list (usually a few hundred entries); the CPU reads only that and finds the 8-connected regions in time
+     proportional to their number (`ChangeDetector.sparseRegions`, exactly the same regions and statistics as
+     `connectedComponentsWithStats`: `SparseRegionsTest`, 9,171 regions). Above 76,800 changed pixels (1/16 of the
+     frame) it reads the full mask instead (`gpuFullMaskFallbackMatchesCpu`).
+  2. *Final pass:* a pair's second baseline is tested only if the first said "changed", and the noise-only bound
+     D ≤ round(K·s − ½) is tested before interpolating ε (ε·G ≥ 0 can only raise the threshold); the parameters are read
+     once per workgroup into shared memory. Same result, about half the per-pixel work.
+  3. *Prep:* blur, gradient and dilation as one pass through shared memory (no intermediate 1.2 MB buffer, 2 fewer
+     dispatches), or as three plain passes. Which is faster depends on the GPU: on Mesa's software renderer the fused one
+     is 3× slower (its barriers are done in software). So both are kept, timed on the device at the first frame
+     (median of 5 after 2 warm-ups) and the faster one is used. The HUD and the probe JSON say which.
+  4. *Statistics pass:* each thread counts small differences (D < 8, most of them) in its own shared-memory slots instead
+     of all threads hitting the same few histogram bins atomically.
+  5. *Barriers:* `GL_SHADER_STORAGE_BARRIER_BIT` between passes and `GL_BUFFER_UPDATE_BARRIER_BIT` before mapping (ES 3.1
+     §7.11.2), instead of `GL_ALL_BARRIER_BITS`, which flushes every cache.
+  6. *Histograms* are cleared by the parameter pass after use, instead of 4 uploads from the CPU per frame.
+  7. *Upload:* one native copy into a direct buffer (`Mat` wrapping it), instead of two copies through a Java array.
+  8. *Engine:* the motion-arrow arrays (2 × 300 KB) are reused instead of allocated every frame (GC pressure).
+- **Measured on Mesa llvmpipe (software GPU on the build machine; NOT the phone):** GPU change step per frame
+  44 ms → 25 ms median (self-test). Per pass now: prep 7.9 (3-pass chosen; fused 23), sample 4.9, params 0.3, final
+  11.3, read-back 0.07, upload 0.2; CPU-side regions 0.18 ms. Masks unchanged: 0 of 5,150 pixels differ from the CPU
+  with either prep variant, identical blob lists in 38 of 38 frames.
+- **Not done, and why:**
+  - *Ring as textures with `textureGather`* (one instruction for the 4 bilinear taps, 2-D cache layout): likely faster on
+    Adreno, but it can't be measured here (Mesa is no guide), and it is a larger change. Decide from the phone's
+    per-pass profile: worth it if `gpu.final` dominates.
+  - *Starting the prep pass before ego-motion is known* (it only needs the frame): saves at most the prep time, and only
+    if the change stage is the slower branch; the phone's `change.wait` will tell.
+  - *Profile on the phone:* the probe section `gpu change` now reports the time of each pass (`gpuPassesMs`), the CPU-side
+    parts (`gpuStagesMs`), the prep choice and the device limits.

@@ -26,16 +26,30 @@ interface Gl {
     fun upload(buffer: Int, offsetBytes: Int, data: ByteBuffer)
     fun bindStorage(index: Int, buffer: Int)
     fun dispatch(x: Int, y: Int, z: Int)
-    /** Makes shader writes visible to later shaders and to [read]. */
-    fun barrier()
+    /** Makes shader writes to storage buffers visible to later shaders (SHADER_STORAGE_BARRIER_BIT). */
+    fun barrierStorage()
+    /** Makes shader writes visible to [read] (BUFFER_UPDATE_BARRIER_BIT, which covers mapping, ES 3.1 §7.11.2). */
+    fun barrierForRead()
     /** Copies [into].remaining() bytes from [offsetBytes] of the buffer into [into]. Waits for the GPU. */
     fun read(buffer: Int, offsetBytes: Int, into: ByteBuffer)
+    /** Waits until the GPU has finished all work (only for profiling). */
+    fun finish()
     fun deleteBuffer(buffer: Int)
     fun deleteProgram(program: Int)
     /** Renderer and version strings, for the diagnostics. */
     fun describe(): String
+    fun limits(): GlLimits
     /** Destroys the context. */
     fun release()
+}
+
+/**
+ * Compute limits of the context. ES 3.1 guarantees only 128 invocations per workgroup, 4 storage blocks per compute
+ * shader, 4 storage-buffer bindings and 32 KB of shared memory (spec tables 20.45–20.47); the shaders stay inside those.
+ */
+@kotlinx.serialization.Serializable
+data class GlLimits(val workGroupInvocations: Int, val computeStorageBlocks: Int, val storageBufferBindings: Int, val sharedMemoryBytes: Int) {
+    fun meetsEs31Minimum() = workGroupInvocations >= 128 && computeStorageBlocks >= 4 && storageBufferBindings >= 4 && sharedMemoryBytes >= 32768
 }
 
 /** One thread that owns a GL context; [run] executes a block there and waits for it. */

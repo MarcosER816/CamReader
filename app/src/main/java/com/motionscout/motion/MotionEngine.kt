@@ -22,7 +22,7 @@ class MotionEngine(
     private val hFovFor: (Frame) -> Double? = { null },
     private val gyro: ((Long, Long) -> DoubleArray?)? = null,
     private val gyroAxes: GyroAxes = GyroAxes(DEFAULT_GYRO_AXES),
-    gpuChange: ((MotionConfig) -> ChangeStage)? = null,
+    private val gpuChange: ((MotionConfig) -> ChangeStage)? = null,
 ) {
     private val ego = EgoMotionEstimator(cfg)
     private val residual = ResidualFlow(cfg)
@@ -33,22 +33,29 @@ class MotionEngine(
     private val basePool = if (cfg.threads > 1 && cfg.parallelBaselines) daemonPool(cfg.threads, "motion-change-k") else null
     /** The change stage itself, concurrently with the flow stage. */
     private val changeExec = if (cfg.threads > 1) daemonPool(2, "motion-change") else null
-    /** All baselines at one resolution (frames ≤ changeCoarseWidth, or splitting off). */
-    @Volatile private var change: ChangeStage = gpuChange?.let { f ->
-        try { f(cfg) } catch (e: Throwable) { changeError = "GPU change stage unavailable: ${e.javaClass.simpleName}: ${e.message}"; null }
-    } ?: ChangeDetector(cfg, basePool)
     /** Why the GPU change stage is not in use (it failed to start, or failed on a frame); null if it is, or wasn't asked for. */
     @Volatile var changeError: String? = null; private set
-    /** "cpu" or "gpu: <renderer>". */
-    val changeBackend: String get() = change.backend
+    @Volatile private var changeImpl: ChangeStage? = null
+    /**
+     * All baselines at one resolution (frames ≤ changeCoarseWidth, or splitting off). Made on first use, i.e. on the
+     * motion thread: the GPU stage's EGL setup and shader compiles must not run on the UI thread (D-038).
+     */
+    private val change: ChangeStage
+        get() = changeImpl ?: synchronized(this) {
+            changeImpl ?: (gpuChange?.let { f ->
+                try { f(cfg) } catch (e: Throwable) { changeError = "GPU change stage unavailable: ${e.javaClass.simpleName}: ${e.message}"; null }
+            } ?: ChangeDetector(cfg, basePool)).also { changeImpl = it }
+        }
+    /** "cpu" or "gpu: <renderer>" (never starts the stage: safe on the UI thread). */
+    val changeBackend: String get() = changeImpl?.backend ?: if (gpuChange != null) "starting" else "cpu"
     /** Split mode (D-036): short pairs at full resolution, long pairs at changeCoarseWidth. */
     private val changeFine = ChangeDetector(cfg.copy(changePairs = cfg.changePairs.filter { maxOf(it.first, it.second) <= 2 }), basePool)
     private val changeCoarse = ChangeDetector(cfg.copy(changePairs = cfg.changePairs.filter { maxOf(it.first, it.second) > 2 }), basePool)
     private val coarseIn = Mat()
     private var longCounter = 0L
     private val changeIn = Mat()
-    private val changeSmall = Mat()
     private val overlayMask = Mat()
+    private var rx = FloatArray(0); private var ry = FloatArray(0)
     private val timer = StageTimer()
     private val src = Mat()
     private var prev = Mat()
@@ -61,14 +68,15 @@ class MotionEngine(
     val stats = StageStats()
 
     /** Stops the engine's worker threads (daemon threads; also safe to just drop the engine). */
-    fun close() { basePool?.shutdownNow(); changeExec?.shutdownNow(); runCatching { change.close() } }
+    fun close() { basePool?.shutdownNow(); changeExec?.shutdownNow(); changeImpl?.let { runCatching { it.close() } } }
 
-    /** A GPU failure on a frame: switch to the CPU for good (the frame's change result is lost). */
+    /** A GPU failure on a frame: switch to the CPU for good (the frame's change result is lost). Shutdown is not a failure. */
     private fun gpuFailed(e: Throwable): List<RawBlob> {
-        val failed = change
-        if (failed !is ChangeDetector) {
+        if (e is InterruptedException || e is java.util.concurrent.RejectedExecutionException || e is java.util.concurrent.CancellationException) throw e
+        val failed = changeImpl
+        if (failed != null && failed !is ChangeDetector) {
             changeError = "GPU change stage failed, using the CPU: ${e.javaClass.simpleName}: ${e.message}"
-            change = ChangeDetector(cfg, basePool); runCatching { failed.close() }
+            changeImpl = ChangeDetector(cfg, basePool); runCatching { failed.close() }
             return emptyList()
         }
         throw e
@@ -76,7 +84,7 @@ class MotionEngine(
 
     fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); resetChange(); prevTs = Long.MIN_VALUE }
 
-    private fun resetChange() { change.reset(); changeFine.reset(); changeCoarse.reset() }
+    private fun resetChange() { changeImpl?.reset(); changeFine.reset(); changeCoarse.reset() }
 
     /** Processes one frame; returns null for the first frame of a sequence (nothing to compare with yet). */
     fun process(f: Frame): MotionResult? {
@@ -154,11 +162,7 @@ class MotionEngine(
                         }
                     }
                 // Overlay: change mask(s) at the work resolution (any changed pixel marks the work pixel).
-                for (d in if (split) listOf(changeFine, changeCoarse) else listOf(change)) {
-                    Imgproc.resize(d.mask, changeSmall, curr.size(), 0.0, 0.0, Imgproc.INTER_AREA)
-                    Imgproc.threshold(changeSmall, changeSmall, 0.0, 255.0, Imgproc.THRESH_BINARY)
-                    Core.bitwise_or(overlayMask, changeSmall, overlayMask)
-                }
+                for (d in if (split) listOf(changeFine, changeCoarse) else listOf(change)) d.markOverlay(overlayMask)
                 flowRaw + small
             }
             val tracks = timer.time("blobs") { associator.associate(raw, egoInfo.h.toDoubleArray()) }
@@ -190,8 +194,8 @@ class MotionEngine(
     /** Residual vectors on a grid inside the motion mask (x, y, dx, dy). */
     private fun arrows(mask: ByteArray, w: Int, h: Int): FloatArray {
         val step = cfg.arrowStepPx
-        val rx = FloatArray(w * h); residual.rx.get(0, 0, rx)
-        val ry = FloatArray(w * h); residual.ry.get(0, 0, ry)
+        if (rx.size != w * h) { rx = FloatArray(w * h); ry = FloatArray(w * h) } // reused: 2 × 300 KB per frame otherwise
+        residual.rx.get(0, 0, rx); residual.ry.get(0, 0, ry)
         val out = ArrayList<Float>()
         var y = step / 2
         while (y < h) {

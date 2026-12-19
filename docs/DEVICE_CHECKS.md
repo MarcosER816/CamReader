@@ -81,7 +81,7 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 - The Phase 1 re-check answer: is the preview as wide as the stock camera at 0.6×?
 - Optional: the clip zip from step 8.
 
-### Phase 2 round 4 (build 0.2.3-phase2: small objects at 1280×960 on the GPU, stable boxes, D-035–D-037)
+### Phase 2 round 5 (build 0.2.4-phase2: small objects at 1280×960 on the GPU, stable boxes, D-035–D-038)
 1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md`.
 2. Overlay: the red tint now also marks what the new small-object detector found, and every confirmed object gets a red box
    (tiny ones a box of at least 36 screen px, so they stay visible). A **thin** red box is an object
@@ -91,9 +91,10 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 4. **S2 — Walker again (old M2):** someone walks across at 3–10 m, then again far away (20 m or more). One box that stays
    with them, without flicker?
 5. **S3 — Pan over a still scene (old M1):** slow handheld pan. How many false boxes, and where?
-6. **G1 — GPU:** the HUD line `change stage:` should say `gpu: Adreno …`. If it says `cpu`, note the text in brackets.
+6. **G1 — GPU:** the HUD line `change stage:` should say `gpu: Adreno …, prep fused` (or `prep three_pass`). It says
+   `starting` until the first frames are analysed. If it says `cpu`, note the text in brackets.
    Then on the Probe screen tap only the button **gpu change**, then **Copy JSON** (it compares GPU and CPU on the phone
-   and times both, about 10 s).
+   and times both, each GPU pass separately, about 15 s).
 7. **S4 — Rate:** `motion … fps` in the HUD (target ≥ 20; it was 30 at 640×480; analysis is now 1280×960), and the `motion ms` line.
 8. **Export stats** and send the JSON. Optional: a 10 s clip of S1 (Rec 10s, Share bundle; COMPACT clips are 640×480 gray).
 

@@ -43,17 +43,21 @@ class GpuChangeTest {
 
     /** Same frames and homographies into both detectors; compare masks, noise, tolerance and blobs frame by frame. */
     @Test fun gpuMaskMatchesCpu() {
+        gpu!!.close()
+        for (prep in GpuChangeDetector.Prep.entries) maskMatchesCpu(GpuChangeDetector(MotionConfig(), LwjglGl.tryThread().first!!, prepChoice = prep))
+    }
+
+    private fun maskMatchesCpu(gpuDet: GpuChangeDetector) {
         val w = 1280; val h = 960; val scale = w / 320.0
         val cfg = MotionConfig()
         val cpu = ChangeDetector(cfg)
-        val gpuDet = GpuChangeDetector(cfg, gpu!!)
         println("GPU: ${gpuDet.backend}")
         val tex = SyntheticScene.texture(5, w + 400, h + 300, 1.0)
         val noise = Mat(h, w, CvType.CV_16S)
         var camPrev: Mat? = null
         var diffPx = 0L; var unionPx = 0L; var cpuPx = 0L
         var blobsCpu = 0; var blobsMatched = 0; var blobsGpu = 0
-        var maxSRel = 0.0; var maxEpsAbs = 0.0
+        var maxSRel = 0.0; var maxEpsAbs = 0.0; var identicalFrames = 0; var framesCompared = 0
         val timer = StageTimer()
         for (i in 0 until 40) {
             // Handheld-like camera: drift, sway and a slight roll; two small objects (3 px and 8 px) moving.
@@ -85,11 +89,13 @@ class GpuChangeTest {
             cpuPx += Core.countNonZero(cpu.mask)
             blobsCpu += bc.size; blobsGpu += bg.size
             blobsMatched += bc.count { c -> bg.any { g -> hypot(g.cx - c.cx, g.cy - c.cy) < 1.0 } }
+            if (bc.map { listOf(it.x, it.y, it.w, it.h, it.area) } == bg.map { listOf(it.x, it.y, it.w, it.h, it.area) }) identicalFrames++
+            framesCompared++
         }
         val timing = timer.ms.entries.joinToString { "${it.key} %.1f".format(it.value) }
         println("changed px: CPU $cpuPx, union $unionPx, differing $diffPx (%.3f %% of union)".format(100.0 * diffPx / unionPx.coerceAtLeast(1)))
         println("noise s: max relative difference %.4f; tolerance ε per tile: max difference %.4f px".format(maxSRel, maxEpsAbs))
-        println("blobs: CPU $blobsCpu, GPU $blobsGpu, CPU blobs with a GPU blob within 1 work px: $blobsMatched")
+        println("blobs: CPU $blobsCpu, GPU $blobsGpu, CPU blobs with a GPU blob within 1 work px: $blobsMatched; frames with an identical blob list (same order): $identicalFrames of $framesCompared")
         println("time summed over 40 frames (ms; GPU on a software rasteriser, not the phone): $timing")
         gpuDet.close()
         assertTrue("objects must be found at all ($cpuPx px)", cpuPx > 500)
@@ -97,6 +103,28 @@ class GpuChangeTest {
         assertTrue("noise differs by ${maxSRel * 100} %", maxSRel <= 0.01)
         assertTrue("tolerance differs by $maxEpsAbs px", maxEpsAbs <= 0.02)
         assertTrue("blobs matched $blobsMatched of $blobsCpu (GPU $blobsGpu)", blobsMatched >= 0.97 * blobsCpu && abs(blobsGpu - blobsCpu) <= 0.03 * blobsCpu + 1)
+    }
+
+    /** More changed pixels than the list holds (a 44 % of the view changes at once): the GPU reads the full mask instead. */
+    @Test fun gpuFullMaskFallbackMatchesCpu() {
+        val w = 1280; val h = 960; val scale = w / 320.0
+        val cfg = MotionConfig()
+        val cpu = ChangeDetector(cfg); val gpuDet = GpuChangeDetector(cfg, gpu!!)
+        val a = SyntheticScene.texture(11, w, h, 1.0)
+        val b = a.clone(); SyntheticScene.texture(12, w, h, 1.0).submat(150, 750, 200, 1100).copyTo(b.submat(150, 750, 200, 1100))
+        val id = ChangeDetector.scaled(Mat.eye(3, 3, CvType.CV_64F), 1.0 / scale); val timer = StageTimer()
+        var changed = 0
+        for (i in 0 until 12) {
+            val img = if (i < 10) a else b
+            val bc = cpu.detect(img, id, scale, timer, true); val bg = gpuDet.detect(img, id, scale, timer, true)
+            val x = Mat(); org.opencv.core.Core.bitwise_xor(cpu.mask, gpuDet.mask, x)
+            val diff = org.opencv.core.Core.countNonZero(x); changed = org.opencv.core.Core.countNonZero(cpu.mask)
+            assertTrue("frame $i: masks differ on $diff px", diff <= 0.001 * changed + 2)
+            assertEquals("frame $i blobs", bc.map { listOf(it.x, it.y, it.w, it.h, it.area) }, bg.map { listOf(it.x, it.y, it.w, it.h, it.area) })
+        }
+        println("44 % of the view changed: $changed changed px (list holds ${gpuDet.cap}): full-mask path, same mask and blobs as the CPU")
+        gpuDet.close()
+        assertTrue("the cut must overflow the list ($changed ≤ ${w * h / 16})", changed > w * h / 16)
     }
 
     /** The self-test the phone's probe screen runs (GPU_CHANGE) passes here too. */

@@ -60,7 +60,6 @@ class SmallObjectBenchmarkTest {
         val r640 = width / 640.0
         var cam = Mat(3, 3, CvType.CV_64F).apply { put(0, 0, 1.0, 0.0, -width.toDouble(), 0.0, 1.0, -height.toDouble(), 0.0, 0.0, 1.0) }
         val engine = if (!gpu) MotionEngine(cfg) else MotionEngine(cfg, gpuChange = { c -> GpuChangeDetector(c, GlThread("bench-gpu") { LwjglGl() }) })
-        if (gpu) check(engine.changeBackend.startsWith("gpu")) { "GPU change stage not in use: ${engine.changeError}" }
         var hits = 0; var evaluated = 0; var fps = 0
         val ms = ArrayList<Double>()
         val dir = doubleArrayOf(1.0 / hypot(1.0, 0.3), 0.3 / hypot(1.0, 0.3))
@@ -97,7 +96,7 @@ class SmallObjectBenchmarkTest {
             if (g != null) { evaluated++; if (hit) hits++ }
             fps += seen.count { b -> g == null || hypot(b.cx - g.x / k, b.cy - g.y / k) > tol }
         }
-        if (gpu) check(engine.changeError == null) { engine.changeError!! }
+        if (gpu) check(engine.changeBackend.startsWith("gpu") && engine.changeError == null) { "GPU change stage not in use (${engine.changeBackend}): ${engine.changeError}" }
         engine.close()
         val n = (frames - 12).coerceAtLeast(1)
         return Score(if (evaluated == 0) 0.0 else hits.toDouble() / evaluated, fps.toDouble() / n, ms.sorted()[ms.size / 2],

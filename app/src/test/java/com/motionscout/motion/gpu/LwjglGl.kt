@@ -74,7 +74,8 @@ class LwjglGl : Gl {
 
     override fun bindStorage(index: Int, buffer: Int) = GLES30.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, index, buffer)
     override fun dispatch(x: Int, y: Int, z: Int) = GLES31.glDispatchCompute(x, y, z)
-    override fun barrier() = GLES31.glMemoryBarrier(GLES31.GL_ALL_BARRIER_BITS)
+    override fun barrierStorage() = GLES31.glMemoryBarrier(GLES31.GL_SHADER_STORAGE_BARRIER_BIT)
+    override fun barrierForRead() = GLES31.glMemoryBarrier(GLES31.GL_BUFFER_UPDATE_BARRIER_BIT)
 
     override fun read(buffer: Int, offsetBytes: Int, into: ByteBuffer) {
         GLES20.glBindBuffer(GLES31.GL_SHADER_STORAGE_BUFFER, buffer)
@@ -84,8 +85,12 @@ class LwjglGl : Gl {
         GLES30.glUnmapBuffer(GLES31.GL_SHADER_STORAGE_BUFFER)
     }
 
+    override fun finish() = GLES20.glFinish()
     override fun deleteBuffer(buffer: Int) = GLES20.glDeleteBuffers(buffer)
     override fun deleteProgram(program: Int) = GLES20.glDeleteProgram(program)
+    override fun limits() = GlLimits(GLES20.glGetInteger(GLES31.GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS), GLES20.glGetInteger(GLES31.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS),
+        GLES20.glGetInteger(GLES31.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS), GLES20.glGetInteger(GLES31.GL_MAX_COMPUTE_SHARED_MEMORY_SIZE))
+
     override fun describe(): String = "${GLES20.glGetString(GLES20.GL_RENDERER)} | ${GLES20.glGetString(GLES20.GL_VERSION)}"
 
     override fun release() {

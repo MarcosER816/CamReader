@@ -189,6 +189,19 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
 - Mesa 25.2.8 (Ubuntu 24.04 packages `libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri`): renderer "llvmpipe (LLVM 20.1.2,
   256 bits)", "OpenGL ES 3.2 Mesa 25.2.8", surfaceless platform `EGL_PLATFORM_SURFACELESS_MESA` = 0x31DD.
 
+## OpenGL ES 3.1 compute limits (verified 2026-12-19, D-038)
+- Spec: OpenGL ES 3.1 (March 17, 2014), copy at
+  https://developer.nvidia.com/docs/drive/drive-os/archives/6.0.3/linux/sdk/api_reference/es_spec_3.1.pdf (the Khronos
+  registry copy returned a bot challenge to automated download). Minimums: MAX_COMPUTE_WORK_GROUP_INVOCATIONS 128,
+  MAX_COMPUTE_WORK_GROUP_SIZE 128 (x, y) / 64 (z), MAX_COMPUTE_SHARED_MEMORY_SIZE 32768, MAX_COMPUTE_SHADER_STORAGE_BLOCKS 4,
+  MAX_SHADER_STORAGE_BUFFER_BINDINGS 4, MAX_COMBINED_SHADER_STORAGE_BLOCKS 4, MAX_SHADER_STORAGE_BLOCK_SIZE 2^27,
+  MAX_COMPUTE_UNIFORM_COMPONENTS 512 (tables 20.45–20.47).
+- §7.11.2: SHADER_STORAGE_BARRIER_BIT orders shader buffer accesses; BUFFER_UPDATE_BARRIER_BIT makes shader writes
+  visible to buffer commands of §6.2, 6.3 (mapping) and 6.5.
+- Also confirmed by Arm's compute guide (https://arm-software.github.io/opengl-es-sdk-for-android/compute_intro.html):
+  at least 128 invocations per workgroup.
+- Mesa llvmpipe 25.2.8 reports 1024 invocations, 16 compute storage blocks, 80 bindings, 32 KB shared memory.
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).

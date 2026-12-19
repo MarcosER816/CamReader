@@ -3,12 +3,20 @@ package com.motionscout.motion.gpu
 import com.motionscout.motion.MotionConfig
 
 /**
- * GLSL ES 3.10 compute shaders of [GpuChangeDetector]. Images are uint arrays with 4 pixels per uint (little end
- * first), frames of the ring at slot × (W·H/4). Bindings: 0 raw upload, 1 ring of blurred frames, 2 gradient,
- * 3 dilated gradient G, 4 statistics, 5 parameters (s, ε per tile × 16), 6 mask.
- * Each full-resolution invocation handles 4 horizontally adjacent pixels (one uint).
+ * GLSL ES 3.10 compute shaders of [GpuChangeDetector] (D-037, D-038). Images are uint arrays with 4 pixels per uint
+ * (lowest byte first); the ring holds the blurred frames at slot × (W·H/4).
+ *
+ * Stays inside what ES 3.1 guarantees on every device: ≤ 128 invocations per workgroup, ≤ 4 storage blocks per shader,
+ * bindings 0–3 only (each pass binds its own buffers), shared memory well under 32 KB.
+ *
+ * Passes: [prep] (blur + gradient + dilation, fused through shared memory), [sample] (statistics per tile),
+ * [params] (noise s, tolerance ε per tile), [final] (threshold, pairs, mask and the list of changed pixels).
  */
 internal object Shaders {
+    /** Output tile of the full-resolution passes: 16 × 8 invocations, each 4 horizontally adjacent pixels. */
+    const val TILE_W = 64
+    const val TILE_H = 8
+
     private const val HEAD = """#version 310 es
 precision highp float;
 precision highp int;
@@ -18,13 +26,81 @@ precision highp int;
 uniform int uW;
 uniform int uH;
 uniform int uCur;
-int rf(int i, int n) { return i < 0 ? -i : (i >= n ? 2 * n - 2 - i : i); } // BORDER_REFLECT_101
+int rf(int i, int n) { return clamp(i < 0 ? -i : (i >= n ? 2 * n - 2 - i : i), 0, n - 1); } // BORDER_REFLECT_101
 """
 
     private fun f(v: Double) = "%.9e".format(java.util.Locale.ROOT, v)
 
+    /**
+     * Blur (3×3 Gaussian, bit-exact 1-2-1/16, reflect-101) → ring; Sobel |gx|/8 + |gy|/8 (round half to even) on the
+     * blurred frame (reflect-101); 3×3 dilation (outside ignored) → G. One pass: each stage's halo lives in shared memory.
+     * Reflection commutes with the symmetric blur and with |Sobel|, so the halo values equal the reflected ones.
+     */
+    fun prep() = HEAD + """
+#define TW $TILE_W
+#define TH $TILE_H
+#define RW (TW + 6)
+#define RH (TH + 6)
+#define BW (TW + 4)
+#define BH (TH + 4)
+#define GW (TW + 2)
+#define GH (TH + 2)
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer Raw { uint raw[]; };
+layout(std430, binding = 1) writeonly buffer Ring { uint ring[]; };
+layout(std430, binding = 2) writeonly buffer G8 { uint g8[]; };
+$FRAME
+shared uint sR[RW * RH];
+shared uint sB[BW * BH];
+shared uint sG[GW * GH];
+uint R(int x, int y) { return sR[y * RW + x]; }
+uint B(int x, int y) { return sB[y * BW + x]; }
+uint half8(int v) { return uint(min(255.0, roundEven(float(abs(v)) * 0.125))); } // convertScaleAbs(·, 0.125)
+void main() {
+    int x0 = int(gl_WorkGroupID.x) * TW; int y0 = int(gl_WorkGroupID.y) * TH;
+    int l = int(gl_LocalInvocationIndex);
+    for (int i = l; i < RW * RH; i += 128) {
+        int X = rf(x0 - 3 + i % RW, uW); int Y = rf(y0 - 3 + i / RW, uH);
+        uint k = uint(Y * uW + X); sR[i] = (raw[k >> 2] >> ((k & 3u) * 8u)) & 255u;
+    }
+    barrier();
+    for (int i = l; i < BW * BH; i += 128) {
+        int x = i % BW + 1; int y = i / BW + 1;
+        uint s = R(x - 1, y - 1) + 2u * R(x, y - 1) + R(x + 1, y - 1)
+               + 2u * (R(x - 1, y) + 2u * R(x, y) + R(x + 1, y))
+               + R(x - 1, y + 1) + 2u * R(x, y + 1) + R(x + 1, y + 1);
+        sB[i] = (s + 8u) >> 4;
+    }
+    barrier();
+    for (int i = l; i < GW * GH; i += 128) {
+        int x = i % GW + 1; int y = i / GW + 1;
+        int sx = int(B(x + 1, y - 1) + 2u * B(x + 1, y) + B(x + 1, y + 1)) - int(B(x - 1, y - 1) + 2u * B(x - 1, y) + B(x - 1, y + 1));
+        int sy = int(B(x - 1, y + 1) + 2u * B(x, y + 1) + B(x + 1, y + 1)) - int(B(x - 1, y - 1) + 2u * B(x, y - 1) + B(x + 1, y - 1));
+        sG[i] = min(255u, half8(sx) + half8(sy));
+    }
+    barrier();
+    int lx = int(gl_LocalInvocationID.x); int ly = int(gl_LocalInvocationID.y);
+    int y = y0 + ly; int xg = x0 + 4 * lx;
+    if (y >= uH || xg >= uW) return;
+    uint vb = 0u; uint vg = 0u;
+    for (int j = 0; j < 4; j++) {
+        int x = xg + j; int tx = 4 * lx + j;
+        vb |= sB[(ly + 2) * BW + tx + 2] << (uint(j) * 8u);
+        uint m = 0u;
+        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+            if (x + dx >= 0 && x + dx < uW && y + dy >= 0 && y + dy < uH) m = max(m, sG[(ly + 1 + dy) * GW + tx + 1 + dx]); // dilate ignores the outside
+        }
+        vg |= m << (uint(j) * 8u);
+    }
+    uint o = uint(y * (uW / 4) + xg / 4);
+    ring[uint(uCur) * uint(uW * uH / 4) + o] = vb;
+    g8[o] = vg;
+}
+"""
+
+    /** Unfused alternative to [prep], pass 1 of 3: blur raw → ring. Bindings: 0 raw, 1 ring. */
     fun blur() = HEAD + """
-layout(local_size_x = 16, local_size_y = 16) in;
+layout(local_size_x = 16, local_size_y = 8) in;
 layout(std430, binding = 0) readonly buffer Raw { uint raw[]; };
 layout(std430, binding = 1) writeonly buffer Ring { uint ring[]; };
 $FRAME
@@ -36,23 +112,22 @@ void main() {
     uint v = 0u;
     for (int i = 0; i < 4; i++) {
         int x = gx * 4 + i; int x0 = rf(x - 1, uW); int x2 = rf(x + 1, uW);
-        uint s = p(x0, y0) + 2u * p(x, y0) + p(x2, y0)
-               + 2u * (p(x0, y) + 2u * p(x, y) + p(x2, y))
-               + p(x0, y2) + 2u * p(x, y2) + p(x2, y2);
+        uint s = p(x0, y0) + 2u * p(x, y0) + p(x2, y0) + 2u * (p(x0, y) + 2u * p(x, y) + p(x2, y)) + p(x0, y2) + 2u * p(x, y2) + p(x2, y2);
         v |= ((s + 8u) >> 4) << (uint(i) * 8u);
     }
     ring[uint(uCur) * uint(uW * uH / 4) + uint(y * (uW / 4) + gx)] = v;
 }
 """
 
+    /** Unfused pass 2 of 3: |Sobel|/8 of the blurred frame → gradient. Bindings: 0 ring, 1 gradient. */
     fun grad() = HEAD + """
-layout(local_size_x = 16, local_size_y = 16) in;
-layout(std430, binding = 1) readonly buffer Ring { uint ring[]; };
-layout(std430, binding = 2) writeonly buffer Grad { uint gr[]; };
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer Ring { uint ring[]; };
+layout(std430, binding = 1) writeonly buffer Grad { uint gr[]; };
 $FRAME
 uint base;
 int p(int x, int y) { uint i = uint(y * uW + x); return int((ring[base + (i >> 2)] >> ((i & 3u) * 8u)) & 255u); }
-uint half8(int v) { return uint(min(255.0, roundEven(float(abs(v)) * 0.125))); } // convertScaleAbs(·, 0.125)
+uint half8(int v) { return uint(min(255.0, roundEven(float(abs(v)) * 0.125))); }
 void main() {
     int gx = int(gl_GlobalInvocationID.x); int y = int(gl_GlobalInvocationID.y);
     if (gx * 4 >= uW || y >= uH) return;
@@ -69,10 +144,11 @@ void main() {
 }
 """
 
+    /** Unfused pass 3 of 3: 3×3 dilation of the gradient → G. Bindings: 0 gradient, 1 G. */
     fun dilate() = HEAD + """
-layout(local_size_x = 16, local_size_y = 16) in;
-layout(std430, binding = 2) readonly buffer Grad { uint gr[]; };
-layout(std430, binding = 3) writeonly buffer G8 { uint g8[]; };
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer Grad { uint gr[]; };
+layout(std430, binding = 1) writeonly buffer G8 { uint g8[]; };
 uniform int uW;
 uniform int uH;
 uint p(int x, int y) { uint i = uint(y * uW + x); return (gr[i >> 2] >> ((i & 3u) * 8u)) & 255u; }
@@ -84,7 +160,7 @@ void main() {
         int x = gx * 4 + i; uint m = 0u;
         for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
             int xx = x + dx; int yy = y + dy;
-            if (xx >= 0 && xx < uW && yy >= 0 && yy < uH) m = max(m, p(xx, yy)); // dilate ignores the outside
+            if (xx >= 0 && xx < uW && yy >= 0 && yy < uH) m = max(m, p(xx, yy));
         }
         v |= m << (uint(i) * 8u);
     }
@@ -129,68 +205,91 @@ bool inQuad(int b, int x, int y) {
 }
 """
 
-    /** One workgroup per (tile, baseline): histogram of D, and per G level the count and ΣD² of valid pixels. */
+    /**
+     * One workgroup per (tile, baseline): histogram of D, and per G level the count and ΣD² of valid pixels.
+     * The histogram is accumulated into the stats buffer, which [params] clears again after use.
+     */
     fun sample(nk: Int, tx: Int, ty: Int) = HEAD + """
 #define TX $tx
 #define TY $ty
 #define T ${tx * ty}
 #define STRIDE ${256 + 2 * tx * ty * 256}
-layout(local_size_x = 256) in;
-layout(std430, binding = 1) readonly buffer Ring { uint ring[]; };
-layout(std430, binding = 3) readonly buffer G8 { uint g8[]; };
-layout(std430, binding = 4) buffer Stat { uint stat[]; };
+layout(local_size_x = 128) in;
+layout(std430, binding = 0) readonly buffer Ring { uint ring[]; };
+layout(std430, binding = 1) readonly buffer G8 { uint g8[]; };
+layout(std430, binding = 2) buffer Stat { uint stat[]; };
 $FRAME
 uniform int uF;
 uniform int uSW;
 uniform int uSH;
 ${warp(nk)}
+#define LOWD 8
 shared uint hist[256];
 shared uint cnt[256];
 shared uint sd2[256];
+// Most D are small (noise), so all threads would hit the same few histogram bins: each thread counts D < LOWD in its
+// own slots (no atomics, no contention), summed once at the end.
+shared uint lowD[LOWD * 128];
 uint g(int x, int y) { uint i = uint(y * uW + x); return (g8[i >> 2] >> ((i & 3u) * 8u)) & 255u; }
 void main() {
     uint l = gl_LocalInvocationID.x;
-    hist[l] = 0u; cnt[l] = 0u; sd2[l] = 0u;
+    for (uint j = l; j < 256u; j += 128u) { hist[j] = 0u; cnt[j] = 0u; sd2[j] = 0u; }
+    for (uint j = 0u; j < uint(LOWD); j++) lowD[j * 128u + l] = 0u;
     barrier();
     int tx = int(gl_WorkGroupID.x); int ty = int(gl_WorkGroupID.y); int b = int(gl_WorkGroupID.z);
     if (uActive[b] != 0) {
         int x0 = tx * uSW / TX; int x1 = (tx + 1) * uSW / TX; int y0 = ty * uSH / TY; int y1 = (ty + 1) * uSH / TY;
         int tw = x1 - x0; int n = tw * (y1 - y0);
-        for (int i = int(l); i < n; i += 256) {
+        for (int i = int(l); i < n; i += 128) {
             int x = (x0 + i % tw) * uF; int y = (y0 + i / tw) * uF; // INTER_NEAREST sample
             if (!inQuad(b, x, y)) continue;
             uint d = uint(abs(cur(x, y) - warpAt(b, x, y))); uint gg = g(x, y);
-            atomicAdd(hist[d], 1u); atomicAdd(cnt[gg], 1u); atomicAdd(sd2[gg], d * d);
+            if (d < uint(LOWD)) lowD[d * 128u + l] += 1u; else atomicAdd(hist[d], 1u);
+            atomicAdd(cnt[gg], 1u); atomicAdd(sd2[gg], d * d);
         }
     }
     barrier();
+    if (l < uint(LOWD)) { uint c = 0u; for (uint j = 0u; j < 128u; j++) c += lowD[l * 128u + j]; hist[l] = c; }
+    barrier();
     uint base = uint(b * STRIDE); uint t = uint(ty * TX + tx);
-    if (hist[l] != 0u) atomicAdd(stat[base + l], hist[l]);
-    stat[base + 256u + t * 256u + l] = cnt[l];
-    stat[base + 256u + uint(T * 256) + t * 256u + l] = sd2[l];
+    for (uint j = l; j < 256u; j += 128u) {
+        if (hist[j] != 0u) atomicAdd(stat[base + j], hist[j]);
+        stat[base + 256u + t * 256u + j] = cnt[j];
+        stat[base + 256u + uint(T * 256) + t * 256u + j] = sd2[j];
+    }
 }
 """
 
-    /** One workgroup per baseline: s from the histogram median, then ε per tile (stored × 16). */
-    fun params(cfg: MotionConfig, tx: Int, ty: Int) = HEAD + """
+    /**
+     * Par buffer layout (std430): float par[NK·(1+T)] (per baseline s, then ε × 16 per tile), uint count, uint list[].
+     * [final] appends the index of each changed pixel to the list.
+     */
+    private fun parBlock(nk: Int, tiles: Int, binding: Int) =
+        "layout(std430, binding = $binding) buffer Par { float par[${nk * (1 + tiles)}]; uint count; uint list[]; };"
+
+    /** One workgroup per baseline: s from the histogram median, then ε per tile; clears the histogram and the list. */
+    fun params(cfg: MotionConfig, nk: Int, tx: Int, ty: Int) = HEAD + """
 #define T ${tx * ty}
 #define STRIDE ${256 + 2 * tx * ty * 256}
 layout(local_size_x = 64) in;
-layout(std430, binding = 4) readonly buffer Stat { uint stat[]; };
-layout(std430, binding = 5) writeonly buffer Par { float par[]; };
+layout(std430, binding = 0) buffer Stat { uint stat[]; };
+${parBlock(nk, tx * ty, 1)}
 shared float sS;
 void main() {
     int b = int(gl_WorkGroupID.x); uint base = uint(b * STRIDE);
-    if (gl_LocalInvocationID.x == 0u) {
+    uint l = gl_LocalInvocationID.x;
+    if (l == 0u) {
         uint tot = 0u;
         for (int i = 0; i < 256; i++) tot += stat[base + uint(i)];
         float halfTot = 0.5 * float(tot); uint c = 0u; int med = 255;
         for (int i = 0; i < 256; i++) { c += stat[base + uint(i)]; if (float(c) >= halfTot) { med = i; break; } }
         sS = max(1.0, float(med) / 0.6745);
         par[b * (1 + T)] = sS;
+        if (b == 0) count = 0u;
     }
     barrier();
-    int t = int(gl_LocalInvocationID.x);
+    for (uint j = l; j < 256u; j += 64u) stat[base + j] = 0u; // ready for the next frame
+    int t = int(l);
     if (t >= T) return;
     float thr = 8.0 * sS; float r2 = 0.0; uint n = 0u;
     uint c0 = base + 256u + uint(t * 256); uint d0 = base + 256u + uint(T * 256) + uint(t * 256);
@@ -203,53 +302,76 @@ void main() {
 }
 """
 
-    /** Per pixel: changed against each baseline (D > K·s + ε·G, inside the valid quad), pairs, border → mask. */
+    /**
+     * Per pixel: changed against a baseline when inside its valid quad and D > K·s + ε·G; changed when changed against
+     * both baselines of a pair; border cleared. Writes the mask and appends changed pixels to the list (up to uCap).
+     * Lazy: a pair's second baseline is only tested if the first said yes, and the cheap noise-only bound D ≤ round(K·s − ½)
+     * is tested before interpolating ε (ε·G ≥ 0, so it can only raise the threshold).
+     */
     fun final(cfg: MotionConfig, nk: Int, tx: Int, ty: Int, ks: List<Int>): String {
-        val pairs = cfg.changePairs.joinToString(" || ") { (a, b) -> "(c[${ks.indexOf(a)}] && c[${ks.indexOf(b)}])" }.ifEmpty { "false" }
+        val pairs = cfg.changePairs.joinToString(" || ") { (a, b) -> "(ch(${ks.indexOf(a)}, x, y) && ch(${ks.indexOf(b)}, x, y))" }.ifEmpty { "false" }
         return HEAD + """
 #define TX $tx
 #define TY $ty
 #define T ${tx * ty}
 #define NK $nk
-layout(local_size_x = 16, local_size_y = 16) in;
-layout(std430, binding = 1) readonly buffer Ring { uint ring[]; };
-layout(std430, binding = 3) readonly buffer G8 { uint g8[]; };
-layout(std430, binding = 5) readonly buffer Par { float par[]; };
-layout(std430, binding = 6) writeonly buffer Mask { uint outMask[]; };
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer Ring { uint ring[]; };
+layout(std430, binding = 1) readonly buffer G8 { uint g8[]; };
+${parBlock(nk, tx * ty, 2)}
+layout(std430, binding = 3) writeonly buffer Mask { uint outMask[]; };
 $FRAME
 uniform int uBorder;
+uniform int uCap;
 ${warp(nk)}
+shared float sPar[NK * (1 + T)];
+shared int sBase[NK];
 uint g(int x, int y) { uint i = uint(y * uW + x); return (g8[i >> 2] >> ((i & 3u) * 8u)) & 255u; }
-float gridAt(int b, int i, int j) { return par[b * (1 + T) + 1 + j * TX + i]; }
-// cv::resize INTER_LINEAR of the TX×TY ε grid to W×H, then convertTo(CV_8U).
+// cv::resize INTER_LINEAR of the TX×TY ε grid (× 16) to W×H, then convertTo(CV_8U).
 int epsAt(int b, int x, int y) {
     float fx = (float(x) + 0.5) * float(TX) / float(uW) - 0.5; float fy = (float(y) + 0.5) * float(TY) / float(uH) - 0.5;
     int sx = int(floor(fx)); float ax = fx - float(sx); int sy = int(floor(fy)); float ay = fy - float(sy);
     if (sx < 0) { sx = 0; ax = 0.0; } if (sx >= TX - 1) { sx = TX - 1; ax = 0.0; }
     if (sy < 0) { sy = 0; ay = 0.0; } if (sy >= TY - 1) { sy = TY - 1; ay = 0.0; }
-    int sx1 = min(sx + 1, TX - 1); int sy1 = min(sy + 1, TY - 1);
-    float v = (1.0 - ay) * ((1.0 - ax) * gridAt(b, sx, sy) + ax * gridAt(b, sx1, sy))
-            + ay * ((1.0 - ax) * gridAt(b, sx, sy1) + ax * gridAt(b, sx1, sy1));
+    int sx1 = min(sx + 1, TX - 1); int sy1 = min(sy + 1, TY - 1); int o = b * (1 + T) + 1;
+    float v = (1.0 - ay) * ((1.0 - ax) * sPar[o + sy * TX + sx] + ax * sPar[o + sy * TX + sx1])
+            + ay * ((1.0 - ax) * sPar[o + sy1 * TX + sx] + ax * sPar[o + sy1 * TX + sx1]);
     return int(clamp(roundEven(v), 0.0, 255.0));
 }
+int memo[NK]; // per pixel: 0 not tested, 1 unchanged, 2 changed
+int cv; int gg;
+bool ch(int b, int x, int y) {
+    if (memo[b] == 0) {
+        bool c = false;
+        if (uActive[b] != 0 && inQuad(b, x, y)) {
+            int d = abs(cv - warpAt(b, x, y));
+            if (d > sBase[b]) {
+                int t1 = int(min(255.0, roundEven(float(gg) * float(epsAt(b, x, y)) * 0.0625)));
+                c = d > min(255, t1 + sBase[b]);
+            }
+        }
+        memo[b] = c ? 2 : 1;
+    }
+    return memo[b] == 2;
+}
 void main() {
+    int l = int(gl_LocalInvocationIndex);
+    for (int i = l; i < NK * (1 + T); i += 128) sPar[i] = par[i];
+    if (l < NK) sBase[l] = int(roundEven(${f(cfg.changeNoiseK)} * par[l * (1 + T)] - 0.5)); // K·s − ½, rounded as cv::add does
+    barrier();
     int gx = int(gl_GlobalInvocationID.x); int y = int(gl_GlobalInvocationID.y);
     if (gx * 4 >= uW || y >= uH) return;
     uint v = 0u;
     for (int i = 0; i < 4; i++) {
         int x = gx * 4 + i;
         if (x < uBorder || y < uBorder || x >= uW - uBorder || y >= uH - uBorder) continue;
-        bool c[NK];
-        int gg = int(g(x, y)); int cv = cur(x, y);
-        for (int b = 0; b < NK; b++) {
-            c[b] = false;
-            if (uActive[b] == 0 || !inQuad(b, x, y)) continue;
-            float s = par[b * (1 + T)];
-            int t1 = int(min(255.0, roundEven(float(gg) * float(epsAt(b, x, y)) * 0.0625)));
-            int thr = min(255, t1 + int(roundEven(${f(cfg.changeNoiseK)} * s - 0.5)));
-            c[b] = abs(cv - warpAt(b, x, y)) > thr;
+        for (int b = 0; b < NK; b++) memo[b] = 0;
+        cv = cur(x, y); gg = int(g(x, y));
+        if ($pairs) {
+            v |= 255u << (uint(i) * 8u);
+            uint at = atomicAdd(count, 1u);
+            if (at < uint(uCap)) list[at] = uint(y * uW + x);
         }
-        if ($pairs) v |= 255u << (uint(i) * 8u);
     }
     outMask[uint(y * (uW / 4) + gx)] = v;
 }

@@ -32,6 +32,14 @@ data class GpuSelfTestReport(
     /** Median time of one detect() call (ms), all baselines, after a warm-up. */
     val cpuMsMedian: Double? = null,
     val gpuMsMedian: Double? = null,
+    /** GPU detector, per part (median ms): CPU side ("change.upload", "change.gpu" = GPU work and read-back, "change.cc"). */
+    val gpuStagesMs: Map<String, Double> = emptyMap(),
+    /** Same frames through a profiled GPU detector that waits after each pass ("gpu.prep", "gpu.sample", …). */
+    val gpuPassesMs: Map<String, Double> = emptyMap(),
+    val limits: GlLimits? = null,
+    /** Prep variant this GPU chose, and the timing it chose by (ms, median). */
+    val prepMode: String? = null,
+    val prepTimesMs: Map<String, Double> = emptyMap(),
     val pass: Boolean = false,
     val error: String? = null,
 )
@@ -49,6 +57,7 @@ object GpuSelfTest {
             return GpuSelfTestReport(error = "GPU start: ${e.javaClass.simpleName}: ${e.message}")
         }
         val cpu = ChangeDetector(cfg)
+        val prof = try { GpuChangeDetector(cfg, GlThread("gpu-selftest-profile", makeGl), profile = true) } catch (e: Throwable) { null }
         return try {
             Core.setRNGSeed(7)
             val tex = Mat(h + 300, w + 400, CvType.CV_8U)
@@ -62,6 +71,7 @@ object GpuSelfTest {
             var cpuPx = 0L; var unionPx = 0L; var diffPx = 0L; var bc = 0; var bg = 0; var bm = 0
             val cpuMs = ArrayList<Double>(); val gpuMs = ArrayList<Double>()
             val x = Mat(); val u = Mat(); val timer = StageTimer()
+            val stages = HashMap<String, ArrayList<Double>>(); val passes = HashMap<String, ArrayList<Double>>()
             for (i in 0 until frames) {
                 val a = 0.002 * sin(i * 0.3)
                 val cam = Mat(3, 3, CvType.CV_64F).apply {
@@ -78,9 +88,15 @@ object GpuSelfTest {
                 var t0 = System.nanoTime()
                 val blobsC = cpu.detect(img, hWork, scale, timer, true)
                 val tc = (System.nanoTime() - t0) / 1e6
+                val gt = StageTimer()
                 t0 = System.nanoTime()
-                val blobsG = gpu.detect(img, hWork, scale, timer, true)
+                val blobsG = gpu.detect(img, hWork, scale, gt, true)
                 val tg = (System.nanoTime() - t0) / 1e6
+                val pt = StageTimer(); prof?.detect(img, hWork, scale, pt, true)
+                if (i >= 10) {
+                    for (k in listOf("change.upload", "change.gpu", "change.cc")) gt.ms[k]?.let { stages.getOrPut(k) { ArrayList() } += it }
+                    for ((k, v) in pt.ms) if (k.startsWith("gpu.")) passes.getOrPut(k) { ArrayList() } += v
+                }
                 camPrev?.release(); camPrev = cam; img.release(); hFull.release(); hWork.release()
                 if (cpu.info.isEmpty()) continue
                 if (i >= 10) { cpuMs += tc; gpuMs += tg } // after warm-up and once all baselines run
@@ -91,11 +107,13 @@ object GpuSelfTest {
                 bm += blobsC.count { c -> blobsG.any { g -> hypot(g.cx - c.cx, g.cy - c.cy) < 1.0 } }
             }
             val pass = cpuPx > 500 && diffPx <= 0.01 * unionPx && bm >= 0.97 * bc && kotlin.math.abs(bg - bc) <= 0.03 * bc + 1
-            GpuSelfTestReport(gpu.backend.removePrefix("gpu: "), w, h, frames, cpuPx, unionPx, diffPx, bc, bg, bm, Stats.median(cpuMs), Stats.median(gpuMs), pass)
+            GpuSelfTestReport(gpu.backend.removePrefix("gpu: "), w, h, frames, cpuPx, unionPx, diffPx, bc, bg, bm, Stats.median(cpuMs), Stats.median(gpuMs),
+                stages.mapValues { Stats.median(it.value) ?: 0.0 }.toSortedMap(), passes.mapValues { Stats.median(it.value) ?: 0.0 }.toSortedMap(), gpu.limits,
+                gpu.prepMode.name, LinkedHashMap(gpu.prepTimesMs), pass)
         } catch (e: Throwable) {
             GpuSelfTestReport(renderer = gpu.backend.removePrefix("gpu: "), error = "${e.javaClass.simpleName}: ${e.message}")
         } finally {
-            gpu.close()
+            gpu.close(); prof?.close()
         }
     }
 }

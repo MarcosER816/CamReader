@@ -72,7 +72,8 @@ class AndroidGl : Gl {
 
     override fun bindStorage(index: Int, buffer: Int) = GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, index, buffer)
     override fun dispatch(x: Int, y: Int, z: Int) = GLES31.glDispatchCompute(x, y, z)
-    override fun barrier() = GLES31.glMemoryBarrier(GLES31.GL_ALL_BARRIER_BITS)
+    override fun barrierStorage() = GLES31.glMemoryBarrier(GLES31.GL_SHADER_STORAGE_BARRIER_BIT)
+    override fun barrierForRead() = GLES31.glMemoryBarrier(GLES31.GL_BUFFER_UPDATE_BARRIER_BIT)
 
     override fun read(buffer: Int, offsetBytes: Int, into: ByteBuffer) {
         GLES31.glBindBuffer(GLES31.GL_SHADER_STORAGE_BUFFER, buffer)
@@ -83,8 +84,15 @@ class AndroidGl : Gl {
         GLES31.glUnmapBuffer(GLES31.GL_SHADER_STORAGE_BUFFER)
     }
 
+    override fun finish() = GLES31.glFinish()
     override fun deleteBuffer(buffer: Int) = GLES31.glDeleteBuffers(1, intArrayOf(buffer), 0)
     override fun deleteProgram(program: Int) = GLES31.glDeleteProgram(program)
+
+    override fun limits(): GlLimits {
+        fun i(p: Int) = IntArray(1).also { GLES31.glGetIntegerv(p, it, 0) }[0]
+        return GlLimits(i(GLES31.GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS), i(GLES31.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS),
+            i(GLES31.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS), i(GLES31.GL_MAX_COMPUTE_SHARED_MEMORY_SIZE))
+    }
 
     override fun describe(): String = "${GLES31.glGetString(GLES31.GL_RENDERER)} | ${GLES31.glGetString(GLES31.GL_VERSION)}"
 
