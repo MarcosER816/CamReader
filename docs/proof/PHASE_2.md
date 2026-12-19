@@ -229,4 +229,4 @@ self-test: ... frames=40, changedPxCpu=4129, changedPxUnion=4129, differingPx=1,
 - The comparison found a CPU rounding bug (30 edges read as 29.999998; D-037), fixed; the benchmark results above are
   unchanged by the fix.
 
-Full suite: 89 tests, 0 failures, 2 skipped (local-only clip tests), lint clean (local).
+Full suite: 89 tests, 0 failures, 2 skipped (local-only clip tests), lint clean. CI run 50430263310 green on `b766f5b` (GpuChangeTest: 3 tests, 0 skipped, on Mesa in CI); APK artifact `motionscout-debug-apk` of that run.
