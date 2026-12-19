@@ -1,0 +1,12 @@
+{
+  "_comment": "Single vocabulary config (Phase 3, D-044). yoloe: words baked into the open-vocabulary export, in class-id order; each must be mapped in app Taxonomy.kt (a unit test checks labels.json against it). scene_groups: ADE20K class ids summed into the scene model's output channels, in channel order; ids not listed go to OTHER. Re-export with models/export_models.py after any change.",
+  "yoloe": ["drone", "helicopter", "fish", "trailer", "floating plant"],
+  "scene_model": "yolo26n-sem-ade20k.pt",
+  "scene_imgsz": 320,
+  "scene_groups": {
+    "sky": [2],
+    "water": [21, 26, 60, 109, 113, 128],
+    "ground": [3, 6, 9, 11, 13, 16, 28, 29, 34, 46, 52, 53, 54, 59, 61, 68, 91, 94, 121, 140],
+    "object": [12, 20, 76, 80, 83, 90, 102, 103, 116, 126, 127]
+  }
+}

@@ -12,6 +12,9 @@ Each clip exists twice, from the same excerpt:
 - `color/<id>.mp4`: colour 640×480 (4:3 centre crop, like the phone's analysis stream), 30 fps, 120 frames, H.264
   CRF 16, no audio. For detection and object search, which need colour.
 
+`detections/<id>.json` (Phase 3, D-044) holds no images: the shipped models' detections and scene maps for every frame of
+`color/<id>.mp4`, written by `models/detect_clips.py` for the offline replay test.
+
 Each excerpt keeps its source's licence. The CC BY-SA excerpts are shared under the same licence.
 
 | Bundle | Source | Author | Date | Licence | Excerpt | Source SHA-1 |

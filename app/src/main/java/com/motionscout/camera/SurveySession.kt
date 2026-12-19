@@ -12,6 +12,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.motionscout.BuildConfig
 import com.motionscout.bundle.BundleManifest
+import com.motionscout.detect.DetectModel
+import com.motionscout.detect.DetectSummary
+import com.motionscout.detect.DetectionPipeline
+import com.motionscout.detect.LiteRtRunner
+import com.motionscout.probe.ModelLabels
 import com.motionscout.motion.MotionEngine
 import com.motionscout.motion.MotionSummary
 import com.motionscout.motion.MotionWorker
@@ -45,8 +50,32 @@ class SurveySession(private val context: Context) {
 
     val expectedSurveyLens: String? = profile.lenses.firstOrNull { it.role == com.motionscout.profile.LensRole.ULTRAWIDE }?.id
 
+    private val openCvLoaded = org.opencv.android.OpenCVLoader.initLocal()
+
+    /**
+     * Phase 3 (D-044): detectors + scene model on their own thread, fed by the motion results (null without OpenCV,
+     * which the preprocessing uses). [detectEnabled] pauses it (and the colour frames it needs).
+     */
+    private val detectExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "detect") }
+    private val runner = LiteRtRunner(context)
+    val detection: DetectionPipeline? = if (!openCvLoaded) null else runCatching {
+        val labels = ProbeJson.decodeFromString(ModelLabels.serializer(), context.assets.open("models/labels.json").bufferedReader().use { it.readText() }).models
+        DetectionPipeline(
+            runner,
+            names = mapOf(
+                DetectModel.COCO to labels.getValue(DetectModel.COCO.asset),
+                DetectModel.OPEN_VOCAB to labels.getValue(DetectModel.OPEN_VOCAB.asset),
+            ),
+            executor = detectExec,
+        )
+    }.getOrNull()
+    @Volatile var detectEnabled = true
+    /** Detectors on the GPU (CPU as fallback) or on the CPU only: the device check compares their latency (D-044). */
+    @Volatile var detectGpu = true
+        set(v) { field = v; detectExec.execute { runCatching { runner.setUseGpu(v); runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } } }
+
     /** Phase 2: ego-motion-compensated motion segmentation, on its own thread (null if OpenCV failed to load). */
-    val motion: MotionWorker? = if (org.opencv.android.OpenCVLoader.initLocal()) MotionWorker(
+    val motion: MotionWorker? = if (openCvLoaded) MotionWorker(
         MotionEngine(
             hFovFor = { f -> f.meta?.physicalCameraId?.let { id -> profile.lenses.firstOrNull { it.id == id }?.hFovDeg } },
             gyro = { t0, t1 ->
@@ -59,18 +88,34 @@ class SurveySession(private val context: Context) {
             // D-037: change stage on the GPU (OpenGL ES 3.1 compute); falls back to the CPU if it can't start.
             gpuChange = { c -> if (c.gpuChange) GpuChangeDetector(c, GlThread("motion-gpu") { AndroidGl() }) else error("GPU change stage off in MotionConfig") },
         ),
+        onResult = { r -> if (detectEnabled) detection?.onMotion(r) },
     ) else null
     val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null
+    val detectLoadError: String? = when {
+        !openCvLoaded -> "OpenCV not loaded"
+        detection == null -> "labels.json missing or unreadable"
+        else -> null
+    }
 
     init {
-        camera.wantChroma = { recorder.wantsChroma }
+        // Detection needs colour (COCO models on grey lose accuracy); the motion stage reads the luma plane only.
+        camera.wantChroma = { recorder.wantsChroma || (detectEnabled && detection != null) }
         bus.subscribe("clip-recorder", recorder::onFrame)
+        detection?.let { d ->
+            bus.subscribe("detect", d::onFrame)
+            // First GPU compiles take ~2 s per model (D-006): do them on the detection thread now, not on the first object.
+            detectExec.execute { runCatching { runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } }
+        }
         motion?.let { m -> bus.subscribe("motion", m::submit) }
     }
 
     fun start() { gyro.start(); accel.start(); thermal.start() }
     fun stop() { recorder.stop(); gyro.stop(); accel.stop(); thermal.stop() }
-    fun shutdown() { motion?.shutdown() }
+    fun shutdown() {
+        motion?.shutdown()
+        detectExec.execute { detection?.close() ?: runner.close() }
+        detectExec.shutdown()
+    }
 
     /** Records [seconds] of frames; [onDone] gets a line for the log. */
     fun record(seconds: Int, preset: ClipPreset, onDone: (String) -> Unit): Boolean {
@@ -125,6 +170,9 @@ class SurveySession(private val context: Context) {
                 )
             },
             motionLoadError = motionLoadError,
+            detection = detection?.summary(),
+            detectEnabled = detectEnabled,
+            detectGpu = detectGpu,
         )
         val json = ProbeJson.encodeToString(Phase1Report.serializer(), report)
         val name = "motionscout_report_${stamp()}.json"
@@ -179,6 +227,11 @@ data class Phase1Report(
     /** Phase 2 motion analysis (null if OpenCV did not load). */
     val motion: MotionReport? = null,
     val motionLoadError: String? = null,
+    /** Phase 3 detection, classification and scene context (D-044); null without OpenCV. */
+    val detection: DetectSummary? = null,
+    val detectEnabled: Boolean = false,
+    /** The HUD switch: GPU (with CPU fallback) or CPU only. */
+    val detectGpu: Boolean = true,
 )
 
 @Serializable

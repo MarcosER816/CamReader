@@ -155,3 +155,20 @@ Round 5 (0.2.4) was never run on the phone; this round replaces it.
 
 **Paste back:** the JSON; S1 yes/no and what the object was; S2 yes/no, any flicker; S3 how many false boxes and where;
 S4 the fps and the `motion ms` line; G1 the `change stage` line and the probe JSON after **gpu change**.
+
+## Phase 3 — detection, classification, scene context (build 0.3.0-phase3, D-044; also runs Phase 2 round 10)
+The motion part is the same as 0.2.9, so the Phase 2 round 10 checks (W1, B1, B2, clip, above) can be done with this build.
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_3.md`.
+2. **D0 — Start:** open the survey screen and wait 10 s (the models compile for the GPU once). The HUD line `detect:` must
+   show `coco GPU … ms  open GPU … ms  scene GPU … ms`, and no `⚠ … GPU failed` line. Copy the line.
+3. **D1 — Street, moving:** point at a street with people walking and cars driving by. Do the red boxes on moving people
+   and cars carry the right label (`person`, `car`, …)? yes / mostly / no. A mover with no name says `unknown` (amber).
+4. **D2 — Parked:** parked cars and people standing still: do any of them get a box with a label? none / some / many.
+5. **D3 — Sky:** if a bird or a plane passes, does its box say `bird` or `airplane` with `· sky`? yes / no / nothing passed.
+6. **D4 — Latency:** with `Det GPU`, wait 10 s and copy the `detect:` line. Tap `Det GPU` (it turns to `Det CPU`), wait 10 s
+   (the models reload on the CPU) and copy the line again. Then **Export stats** (it holds both: `modelMs` "COCO GPU" and
+   "COCO CPU"). Tap back to `Det GPU`.
+7. Phase 2 round 10: W1, B1, export stats, clip, B2 as listed in round 10 above.
+
+**Paste back:** both JSON files; the D0 line; D1 yes/mostly/no; D2 none/some/many; D3 yes/no/nothing; the two D4 lines;
+W1, B1, B2 and the clip as in round 10.

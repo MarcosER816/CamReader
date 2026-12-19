@@ -1,0 +1,265 @@
+{
+ "_comment": "Image-level labels (the class is in the picture; no boxes). Chosen by viewing each picture. hard = the object is a few pixels wide. See ATTRIBUTION.md.",
+ "images": [
+  {
+   "file": "helicopter_flickr-ows-ParkPolicehelicopteroverhead-6467316443.jpg",
+   "class": "helicopter",
+   "hard": false,
+   "title": "Park Police helicopter overhead",
+   "creator": "JBrazito",
+   "page": "https://archive.org/details/flickr-ows-ParkPolicehelicopteroverhead-6467316443",
+   "source_url": "https://archive.org/download/flickr-ows-ParkPolicehelicopteroverhead-6467316443/6467316443_5dc7bed05c_o.jpg",
+   "license": "http://creativecommons.org/licenses/by/2.0/",
+   "source_sha1": "15d9d10c8cd48e22e684d939ed9a4b085aaf7b1b",
+   "source_size": [
+    3072,
+    2304
+   ],
+   "size": [
+    640,
+    480
+   ],
+   "sha256": "d5bb4a38d81e4ffe38e4a412e785b785fbb6e5474368b477f38ae115b3292c61"
+  },
+  {
+   "file": "helicopter_ccoron_000069.jpg",
+   "class": "helicopter",
+   "hard": false,
+   "title": "HC-1 Sea King Helicopter in Flight over Coronado",
+   "creator": "U. S. Navy",
+   "page": "https://archive.org/details/ccoron_000069",
+   "source_url": "https://archive.org/download/ccoron_000069/ccoron_000069_access.jpg",
+   "license": "http://creativecommons.org/publicdomain/mark/1.0/",
+   "source_sha1": "2b56e27d47f982e1ba90376f3659497e092cff2a",
+   "source_size": [
+    4112,
+    3332
+   ],
+   "size": [
+    640,
+    519
+   ],
+   "sha256": "6641ebaf3adeef6633adcf958b6ca04bfc0f562cae9cdf7a89d11d93ce6f9a90"
+  },
+  {
+   "file": "helicopter_propix.493884626.jpg",
+   "class": "helicopter",
+   "hard": false,
+   "title": "Huey Helicopter",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493884626",
+   "source_url": "https://archive.org/download/propix.493884626/huey-helicopter_493884626_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "96c070b993ae19037d30b8bd44f77c310b75aff3",
+   "source_size": [
+    499,
+    640
+   ],
+   "size": [
+    499,
+    640
+   ],
+   "sha256": "b59c9a669a7a8ae1a2f0b503cfdca5ac4b2a42cfdcb79f871411550b01bd8d31"
+  },
+  {
+   "file": "helicopter_propix.493995804.jpg",
+   "class": "helicopter",
+   "hard": false,
+   "title": "MIL Mi-6 HOOK HELICOPTER",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493995804",
+   "source_url": "https://archive.org/download/propix.493995804/mil-mi-6-hook-helicopter_493995804_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "be8e6ffbc1ee091e771ad4e7d96ff28fa1c685ba",
+   "source_size": [
+    640,
+    437
+   ],
+   "size": [
+    640,
+    437
+   ],
+   "sha256": "ced2960727ab1004aa6df41f048080226a09b76919f991b915f189c341bb197d"
+  },
+  {
+   "file": "helicopter_helicopter-in-the-sky.jpg",
+   "class": "helicopter",
+   "hard": true,
+   "title": "Helicopter in the sky",
+   "creator": "Matthew Paul Argall",
+   "page": "https://archive.org/details/helicopter-in-the-sky",
+   "source_url": "https://archive.org/download/helicopter-in-the-sky/Helicopter%20in%20the%20sky.JPG",
+   "license": "https://creativecommons.org/licenses/by/4.0/",
+   "source_sha1": "28e453a84c42eb9d3925cf578ae08952c6a67602",
+   "source_size": [
+    6000,
+    4000
+   ],
+   "size": [
+    640,
+    427
+   ],
+   "sha256": "2ce0ccce28f2e75fac6d906ff58282e52b6db34322828a61903c8ebf97d8c25a"
+  },
+  {
+   "file": "drone_emfcamp_photo_7924981082.jpg",
+   "class": "drone",
+   "hard": false,
+   "title": "emf camp - Aircraft Quadcopter",
+   "creator": "Mr ATM",
+   "page": "https://archive.org/details/emfcamp_photo_7924981082",
+   "source_url": "https://archive.org/download/emfcamp_photo_7924981082/7924981082.jpg",
+   "license": "https://creativecommons.org/licenses/by/2.0/",
+   "source_sha1": "6837f4c2340974b4dca3e9277b1f88eb701952a1",
+   "source_size": [
+    2276,
+    1432
+   ],
+   "size": [
+    640,
+    403
+   ],
+   "sha256": "75d3abc242592fc9f4d6ff8d71aa528da1cfd7a1a39d18f2d5afc1042e4b2787"
+  },
+  {
+   "file": "drone_dsc-7423_drone-watcher.jpg",
+   "class": "drone",
+   "hard": true,
+   "title": "Drone Watcher",
+   "creator": "Enoch Leung",
+   "page": "https://archive.org/details/dsc-7423_drone-watcher",
+   "source_url": "https://archive.org/download/dsc-7423_drone-watcher/__ia_thumb.jpg",
+   "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "source_sha1": "d8f14eec11183d41cdfddb5609dbb122710e1c9b",
+   "source_size": [
+    180,
+    120
+   ],
+   "size": [
+    180,
+    120
+   ],
+   "sha256": "6259116e5442b329d2c19108d0d9eba8aa67d5f64d3dbb8bfe99b01215e6b1da"
+  },
+  {
+   "file": "fish_propix.493829363.jpg",
+   "class": "fish",
+   "hard": false,
+   "title": "Angel Fish",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493829363",
+   "source_url": "https://archive.org/download/propix.493829363/angel-fish_493829363_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "fc09dba6c97707b24b89ff58ec161a02382ed68f",
+   "source_size": [
+    640,
+    426
+   ],
+   "size": [
+    640,
+    426
+   ],
+   "sha256": "376dd26df7273e26859197b863b5632d5986955f3c3eb09a70ce8653fac641ba"
+  },
+  {
+   "file": "fish_propix.493830649.jpg",
+   "class": "fish",
+   "hard": false,
+   "title": "Butterfly Fish",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493830649",
+   "source_url": "https://archive.org/download/propix.493830649/butterfly-fish_493830649_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "6bab980e4d474be14c6e6075d09f2bbb16d8ca33",
+   "source_size": [
+    640,
+    411
+   ],
+   "size": [
+    640,
+    411
+   ],
+   "sha256": "2df2301cdd01b4e48db0219acd02b0d32996399cbd6f71b2d27820c3ff1c2fea"
+  },
+  {
+   "file": "fish_propix.493831937.jpg",
+   "class": "fish",
+   "hard": false,
+   "title": "Surgeon Fish",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493831937",
+   "source_url": "https://archive.org/download/propix.493831937/surgeon-fish_493831937_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "881934e064b088690e070cbc439b6c0bf155b9aa",
+   "source_size": [
+    640,
+    426
+   ],
+   "size": [
+    640,
+    426
+   ],
+   "sha256": "55c07e5884e90a3a61bcb590f0da242cda13d0d7d474bb053924625d3dc7cc88"
+  },
+  {
+   "file": "fish_propix.493878199.jpg",
+   "class": "fish",
+   "hard": false,
+   "title": "Trumpet Fish, Underwater",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493878199",
+   "source_url": "https://archive.org/download/propix.493878199/trumpet-fish-underwater_493878199_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "74e62c93bc50ae1e0627f02f3bf6de3f77db2ddd",
+   "source_size": [
+    640,
+    418
+   ],
+   "size": [
+    640,
+    418
+   ],
+   "sha256": "699be24d0b6bbcc23a08693c35320a31cfd4e6ea417347c42b0d966b15a4d9c7"
+  },
+  {
+   "file": "fish_propix.493809864.jpg",
+   "class": "fish",
+   "hard": false,
+   "title": "Wrasse Fish",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493809864",
+   "source_url": "https://archive.org/download/propix.493809864/wrasse-fish_493809864_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "e18313d022c0444586683e5f146fbadde8b2e0af",
+   "source_size": [
+    640,
+    426
+   ],
+   "size": [
+    640,
+    426
+   ],
+   "sha256": "d2de710790db21c07f2db1872cd75ad925aa95e30f6689c0146796edb94a177d"
+  },
+  {
+   "file": "fish_propix.493838953.jpg",
+   "class": "fish",
+   "hard": false,
+   "title": "Puffer, Panamanian Reef, Underwater",
+   "creator": null,
+   "page": "https://archive.org/details/propix.493838953",
+   "source_url": "https://archive.org/download/propix.493838953/puffer-panamanian-reef-underwater_493838953_o.jpg",
+   "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_sha1": "7a483a8545f9b48bffcd4645d8f9a02050ddc643",
+   "source_size": [
+    640,
+    418
+   ],
+   "size": [
+    640,
+    418
+   ],
+   "sha256": "df1bb2cdfec202d953e126c0ab7e56f34a9bdc322c8158c43b7f339970659b27"
+  }
+ ]
+}

@@ -170,6 +170,13 @@
    "fish",
    "trailer",
    "floating plant"
+  ],
+  "scene_regions.tflite": [
+   "sky",
+   "water",
+   "ground",
+   "object",
+   "other"
   ]
  }
 }

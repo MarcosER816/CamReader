@@ -1,0 +1,28 @@
+{
+ "goldens": [
+  {
+   "json": "yolo26n__000000000036.json",
+   "bin": "yolo26n__000000000036.bin"
+  },
+  {
+   "json": "yolo26n_w8a32__000000000036.json",
+   "bin": "yolo26n_w8a32__000000000036.bin"
+  },
+  {
+   "json": "yoloe26n_seg_custom__helicopter_ccoron_000069.json",
+   "bin": "yoloe26n_seg_custom__helicopter_ccoron_000069.bin"
+  },
+  {
+   "json": "yoloe26n_seg_custom__fish_propix.493829363.json",
+   "bin": "yoloe26n_seg_custom__fish_propix.493829363.bin"
+  },
+  {
+   "json": "scene__helicopter_flickr-ows-ParkPolicehelicopteroverhead-6467316443.json",
+   "bin": "scene__helicopter_flickr-ows-ParkPolicehelicopteroverhead-6467316443.bin"
+  },
+  {
+   "json": "scene__fish_propix.493829363.json",
+   "bin": "scene__fish_propix.493829363.bin"
+  }
+ ]
+}

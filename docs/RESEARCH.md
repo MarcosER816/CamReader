@@ -279,6 +279,33 @@ Applied now to the motion boxes (no detector yet). Checked from the abstracts an
   rotation; they also correct the rolling shutter from it, and calibrate the gyro/camera time offset and focal length
   from one video. D-043 uses only the rotation (rolling-shutter correction: not done yet). Checked from the summary page.
 
+## Phase 3 models and data (checked 2026-12-19, D-044)
+- **YOLO26 detection output.** The NMS-free (end-to-end) export of `yolo26n.tflite` has one detection output (1, 1000, 6):
+  rows x1, y1, x2, y2, score, class in model-input pixels, sorted by score (Phase 0 metadata: `end2end: true`). YOLOE-26-seg
+  adds 32 mask coefficients per row (1, 1000, 38) and a (1, 32, 160, 160) prototype output. Verified, not assumed: the
+  committed golden tensors decode in the app exactly as Ultralytics 8.4.247's own `predict()` reports them on the same
+  `.tflite` (it loads them with `ai_edge_litert`), see `docs/proof/PHASE_3.md`.
+- **Ultralytics LetterBox** resizes with `cv2.INTER_LINEAR`, centres the image and pads with 114; the app does the same
+  with OpenCV 4.13 (validation now uses `opencv-python-headless==4.13.0.92`, the app's OpenCV version).
+- **Scene model:** `yolo26n-sem-ade20k.pt`, https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-sem-ade20k.pt
+  (3.3 MB, task "semantic", 150 ADE20K classes; names read from the checkpoint). In Ultralytics 8.4.247
+  `ultralytics/nn/modules/head.py`, class `SemanticSegment`: in eval mode `forward` returns logits [B, nc, H/8, W/8]; with
+  `export = True` it upsamples them ×8 (`F.interpolate(..., scale_factor=8, mode="bilinear")`) and, for some formats,
+  bakes an argmax. The app's wrapper keeps the 1/8 logits, applies softmax and a fixed group sum, and is converted with
+  `litert-torch` 0.11.1 (`litert_torch.convert(module, (sample,))`, then `.export(path)`); two exports gave the same
+  SHA-256 (the conversion is deterministic). ADE20K has no underwater scenes: the labelled underwater fish pictures read as
+  ground or other (report in the proof).
+- **COCO128** (https://github.com/ultralytics/assets/releases/download/v0.0.0/coco128.zip, SHA-256
+  `61e5e302…aeb8e`): the first 128 images of COCO train2017 with labels (126 have both image and label). The models were
+  trained on COCO train2017, so its hit rates are an upper bound: a check of the shipped files, preprocessing and
+  decoding, not an accuracy measurement.
+- **Open-vocabulary pictures** (`testdata/labeled/`): found with the Internet Archive search API
+  (`https://archive.org/advancedsearch.php`, `licenseurl:*creativecommons*`), licences and SHA-1 from the item metadata;
+  CC BY-NC and ND items left out. Only two usable drone pictures were found. Wikimedia Commons was tried again
+  (category "Quadcopters in flight") and answered HTTP 429, so it was not used.
+- **LiteRT CompiledModel** (`com.google.ai.edge.litert` 2.5.0, as D-006): `CompiledModel.create(assets, path,
+  Options(Accelerator.GPU).disableAutoFallbackToCpu(), env)`; the app picks the output it needs by size, as the probe does.
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).
@@ -289,7 +316,7 @@ Applied now to the motion boxes (no detector yet). Checked from the abstracts an
 
 - `actions/checkout@v6`, `actions/setup-java@v5` (Temurin 21, Gradle cache), `actions/setup-python@v6`, `actions/upload-artifact@v6` (v5 ran but warned: Node 20 deprecated).
   Latest tags could not be read from github.com in the sandbox; these majors are confirmed by the CI run itself (see proof).
-- Python validation deps: `ai-edge-litert==2.4.1`, `numpy==2.5.5`, `pillow==13.0.0`.
+- Python validation deps: `ai-edge-litert==2.4.1`, `numpy==2.5.5`, `pillow==13.0.0`, `opencv-python-headless==4.13.0.92` (D-044).
 
 ## Test data
 - Ultralytics `coco8.zip` (https://github.com/ultralytics/assets/releases/download/v0.0.0/coco8.zip, SHA-256

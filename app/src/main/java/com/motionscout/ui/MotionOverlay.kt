@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.nativeCanvas
+import com.motionscout.detect.AppClass
+import com.motionscout.detect.Region
+import com.motionscout.detect.TrackLabel
 import com.motionscout.motion.MotionResult
 import com.motionscout.motion.OverlayGeometry
 import kotlin.math.hypot
@@ -21,13 +25,18 @@ private val MaskTint = 0x66FF3030
 private val Confirmed = Color(0xFFFF3B30)
 private val Arrow = Color(0xFF00E5FF)
 private val Heading = Color(0xFF64FFDA)
+private val LabelPaint = android.graphics.Paint().apply { color = android.graphics.Color.WHITE; textSize = 34f; isAntiAlias = true; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+private val LabelBack = android.graphics.Paint().apply { color = 0xAA000000.toInt() }
+private val UnknownPaint = android.graphics.Paint(LabelPaint).apply { color = 0xFFFFB300.toInt() }
 
 /**
  * Phase 2 debug overlay: motion-mask tint (flow and small-object change), residual-flow arrows (×4), confirmed (red;
  * thin = briefly not seen, predicted) and candidate (yellow) boxes. Boxes are at least 36 px on screen.
+ * Phase 3 (D-044): each box's class from the detectors (amber "unknown" for a mover no detector names) and its region
+ * (sky / water; ground is not marked).
  */
 @Composable
-fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
+fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap()) {
     val maskImage: ImageBitmap? = remember(result) {
         result?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
             val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, 1f, 1f)
@@ -69,6 +78,17 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
             box(b.x, b.y, b.w, b.h, if (b.missed > 0) Confirmed.copy(alpha = 0.7f) else Confirmed, 5f)
             val (cx, cy) = g.toView(b.cx.toFloat(), b.cy.toFloat()); val (dx, dy) = g.vectorToView(b.flowDx.toFloat() * 8f, b.flowDy.toFloat() * 8f)
             drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
+            labels[b.id]?.let { l ->
+                val text = l.cls.label + when (l.region) { Region.SKY -> " · sky"; Region.WATER -> " · water"; else -> "" }
+                val r0 = g.boxToView(b.x, b.y, b.w, b.h, minSide = 36f)
+                val paint = if (l.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint
+                val tw = paint.measureText(text)
+                val ty = if (r0[1] > 44f) r0[1] - 8f else r0[3] + 36f
+                drawContext.canvas.nativeCanvas.apply {
+                    drawRect(r0[0] - 4f, ty - 32f, r0[0] + tw + 4f, ty + 8f, LabelBack)
+                    drawText(text, r0[0], ty, paint)
+                }
+            }
         }
     }
 }

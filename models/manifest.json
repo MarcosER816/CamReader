@@ -38,6 +38,24 @@
       },
       "sha256": "f9debfd8071f1927623f656305c8448bbfb7d2133cf43f06d126fdc331e7d961",
       "bytes": 11138692
+    },
+    "scene_regions.tflite": {
+      "source": "yolo26n-sem-ade20k.pt",
+      "kind": "scene",
+      "imgsz": 320,
+      "channels": [
+        "sky",
+        "water",
+        "ground",
+        "object",
+        "other"
+      ],
+      "export": {
+        "format": "litert-torch",
+        "wrapper": "softmax over the 150 ADE20K classes, summed per group, at 1/8 resolution"
+      },
+      "sha256": "af761972c9172dbf1dcb356a7b80f824220e3cb181e2ee3bd9c7501ca0cca162",
+      "bytes": 6380912
     }
   }
 }

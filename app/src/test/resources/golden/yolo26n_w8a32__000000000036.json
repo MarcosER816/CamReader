@@ -1,0 +1,45 @@
+{
+ "model": "yolo26n_w8a32.tflite",
+ "kind": "detect",
+ "image": "app/src/main/assets/samples/000000000036.jpg",
+ "size": 640,
+ "shape": [
+  1,
+  1000,
+  6
+ ],
+ "image_size": [
+  481,
+  640
+ ],
+ "letterbox": {
+  "scale": 1.0,
+  "padX": 79,
+  "padY": 0,
+  "newW": 481,
+  "newH": 640
+ },
+ "reference_source": "Ultralytics predict() on the same .tflite (conf 0.25), boxes in image px",
+ "reference": [
+  {
+   "label": "person",
+   "score": 0.9137,
+   "box": [
+    173.97,
+    154.16,
+    477.91,
+    640.0
+   ]
+  },
+  {
+   "label": "umbrella",
+   "score": 0.8486,
+   "box": [
+    0.0,
+    55.02,
+    449.25,
+    471.85
+   ]
+  }
+ ]
+}

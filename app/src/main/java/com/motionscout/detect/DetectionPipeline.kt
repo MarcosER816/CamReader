@@ -1,0 +1,202 @@
+package com.motionscout.detect
+
+import com.motionscout.core.Yolo
+import com.motionscout.motion.Blob
+import com.motionscout.motion.MotionResult
+import com.motionscout.pipeline.Frame
+import com.motionscout.pipeline.SummaryStat
+import kotlinx.serialization.Serializable
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Phase 3 (D-044): detection, classification and scene context on top of the motion tracks. Frames come from the
+ * frame bus ([onFrame]), motion results from the motion thread ([onMotion]); jobs run on [executor] (one detection
+ * thread; null = inline, for tests and replay), one at a time, on the frame the motion result is for. The motion
+ * pipeline never waits for it. [labels] is the newest class per track id for the overlay.
+ */
+class DetectionPipeline(
+    private val runner: ModelRunner,
+    /** Class names per detection model (assets/models/labels.json). */
+    private val names: Map<DetectModel, List<String>>,
+    val schedCfg: SchedulerConfig = SchedulerConfig(),
+    fusionCfg: FusionConfig = FusionConfig(),
+    private val executor: Executor? = null,
+    /** Raw detections below this score are dropped right after decoding. */
+    private val decodeMinScore: Float = 0.25f,
+) {
+    private val lock = Any()
+    private val fusion = ClassFusion(fusionCfg)
+    private val scheduler = DetectScheduler(schedCfg)
+    private val pre = DetectPreprocess()
+    private val frames = ArrayDeque<Frame>()
+    private val busy = AtomicBoolean(false)
+    private var inDetect = FloatArray(0)
+    private var inScene = FloatArray(0)
+    @Volatile var scene: SceneMap? = null; private set
+    /** Newest label per track id (tracks of the last motion frame). */
+    @Volatile var labels: Map<Int, TrackLabel> = emptyMap(); private set
+    /** Detections of the last pass (work px), for the overlay's debug layer and the stats. */
+    @Volatile var lastDetections: List<ObjectDet> = emptyList(); private set
+    @Volatile var lastError: String? = null; private set
+    val stats = DetectStats()
+
+    /** Frame bus subscriber: keeps the last few frames, so a job can run on the frame its motion result describes. */
+    fun onFrame(f: Frame) = synchronized(frames) {
+        frames.addLast(f)
+        while (frames.size > KEEP_FRAMES) frames.removeFirst()
+    }
+
+    private fun frameAt(ts: Long): Frame? = synchronized(frames) { frames.lastOrNull { it.timestampNs == ts } }
+
+    /** Motion thread: update fusion and labels, then start a job if the detection thread is free. Returns at once. */
+    fun onMotion(r: MotionResult) {
+        val f = frameAt(r.timestampNs)
+        val job = synchronized(lock) {
+            fusion.onFrame(r.blobs)
+            val scale = if (f != null) f.width.toDouble() / r.width else null
+            scene?.let { m -> if (scale != null) for (b in r.blobs) fusion.setRegion(b.id, m.regionOf(frameBox(b, scale))) }
+            labels = r.blobs.mapNotNull { b -> fusion.label(b.id)?.let { b.id to it } }.toMap()
+            stats.onFrame(labels.values)
+            if (f == null) { stats.noFrame++; return }
+            if (!busy.compareAndSet(false, true)) { stats.busyFrames++; return }
+            scheduler.next(fusion.frame, r.blobs, f.width, f.height, f.rotationDegrees, f.width.toDouble() / r.width) { fusion.label(it) }
+                ?: run { busy.set(false); return }
+        }
+        val task = Runnable {
+            try { execute(job, f!!, r) } catch (e: Throwable) {
+                lastError = "${e.javaClass.simpleName}: ${e.message}"; stats.errors++
+            } finally { busy.set(false) }
+        }
+        executor?.execute(task) ?: task.run()
+    }
+
+    private fun execute(job: DetectJob, f: Frame, r: MotionResult) {
+        val toWork = r.width.toDouble() / f.width
+        val t0 = System.nanoTime()
+        job.sceneView?.let { v ->
+            inScene = pre.prepare(f, v, inScene)
+            val out = runner.run(DetectModel.SCENE, inScene, f, v)
+            if (out != null) {
+                val g = v.size / 8
+                scene = SceneMap(out, g, out.size / SceneMap.CHANNELS.size / g, v, f.timestampNs)
+                stats.model(DetectModel.SCENE, runner.backend(DetectModel.SCENE), runner.lastMs(DetectModel.SCENE))
+            }
+        }
+        val dets = ArrayList<ObjectDet>()
+        val v = job.view
+        if (v != null && job.models.isNotEmpty()) {
+            inDetect = pre.prepare(f, v, inDetect)
+            for (m in job.models) {
+                val out = runner.run(m, inDetect, f, v) ?: continue
+                stats.model(m, runner.backend(m), runner.lastMs(m))
+                dets += decode(out, m, v, toWork)
+            }
+        }
+        pre.forget() // the frame's buffers are not needed any more
+        val ms = (System.nanoTime() - t0) / 1e6
+        if (v == null) { stats.pass(job.kind, ms, null); return }
+        val covered = doubleArrayOf(v.cropX * toWork, v.cropY * toWork, (v.cropX + v.cropW) * toWork, (v.cropY + v.cropH) * toWork)
+        synchronized(lock) {
+            val outcome = fusion.onDetections(r.blobs, dets, covered)
+            lastDetections = dets
+            stats.pass(job.kind, ms, outcome)
+        }
+    }
+
+    /** NMS-free rows → detections in work px. Unmapped labels (a vocabulary change not in Taxonomy) count as OTHER. */
+    fun decode(out: FloatArray, m: DetectModel, v: DetectView, toWork: Double): List<ObjectDet> {
+        val stride = out.size / MAX_DET
+        val labelNames = names[m] ?: names[DetectModel.COCO].orEmpty()
+        return Yolo.decode(out, stride, labelNames, decodeMinScore).map { d ->
+            val b = v.boxToFrame(doubleArrayOf(d.box[0].toDouble(), d.box[1].toDouble(), d.box[2].toDouble(), d.box[3].toDouble()))
+            ObjectDet(d.label, Taxonomy.map(d.label) ?: AppClass.OTHER, d.score, b[0] * toWork, b[1] * toWork, b[2] * toWork, b[3] * toWork, m)
+        }
+    }
+
+    private fun frameBox(b: Blob, scale: Double) = doubleArrayOf(b.x * scale, b.y * scale, (b.x + b.w) * scale, (b.y + b.h) * scale)
+
+    fun summary(): DetectSummary = stats.summary(lastError)
+
+    fun close() { pre.close(); runner.close() }
+
+    companion object { const val KEEP_FRAMES = 8 }
+}
+
+/** Counters and timings of the detection pipeline (bounded), for the diagnostics export and the HUD. */
+class DetectStats(private val keep: Int = 600) {
+    /** Per model and accelerator ("COCO GPU", "COCO CPU"): the HUD's GPU-vs-CPU switch keeps both (D-044). */
+    private val modelMs = LinkedHashMap<String, ArrayDeque<Double>>()
+    private val backends = LinkedHashMap<DetectModel, String>()
+    private val passMs = LinkedHashMap<DetectJob.Kind, ArrayDeque<Double>>()
+    private val passes = LinkedHashMap<DetectJob.Kind, Long>()
+    private val shownClasses = LinkedHashMap<String, Long>()
+    private val regions = LinkedHashMap<String, Long>()
+    var noFrame = 0L
+    var busyFrames = 0L
+    var errors = 0L
+    private var matched = 0L
+    private var unmatched = 0L
+    private var ignored = 0L
+    private var used = 0L
+
+    private fun key(m: DetectModel, backend: String) = "${m.name} ${backend.substringBefore(" (")}"
+
+    @Synchronized fun model(m: DetectModel, backend: String, ms: Double) {
+        backends[m] = backend
+        modelMs.getOrPut(key(m, backend)) { ArrayDeque() }.let { q -> q.addLast(ms); if (q.size > keep) q.removeFirst() }
+    }
+
+    @Synchronized fun pass(kind: DetectJob.Kind, ms: Double, o: PassOutcome?) {
+        passes.merge(kind, 1L, Long::plus)
+        passMs.getOrPut(kind) { ArrayDeque() }.let { q -> q.addLast(ms); if (q.size > keep) q.removeFirst() }
+        if (o != null) { matched += o.matchedBlobs; unmatched += o.unmatchedBlobs; ignored += o.ignoredDetections; used += o.usedDetections }
+    }
+
+    /** Per motion frame: the shown labels (track-frames per class and region). */
+    @Synchronized fun onFrame(labels: Collection<TrackLabel>) {
+        for (l in labels) { shownClasses.merge(l.cls.label, 1L, Long::plus); regions.merge(l.region.name, 1L, Long::plus) }
+    }
+
+    @Synchronized fun backend(m: DetectModel): String? = backends[m]
+
+    /** Median ms of [m] on the accelerator it ran on last. */
+    @Synchronized fun medianMs(m: DetectModel): Double? =
+        backends[m]?.let { b -> modelMs[key(m, b)] }?.let { com.motionscout.core.Stats.median(it.toList()) }
+
+    @Synchronized fun summary(lastError: String?) = DetectSummary(
+        backends = backends.mapKeys { it.key.name },
+        modelMs = modelMs.entries.associate { it.key to SummaryStat.of(it.value.toList()) },
+        passes = passes.mapKeys { it.key.name },
+        passMs = passMs.entries.associate { it.key.name to SummaryStat.of(it.value.toList()) },
+        matchedBlobs = matched, unmatchedBlobs = unmatched, ignoredDetections = ignored, usedDetections = used,
+        trackFramesByClass = LinkedHashMap(shownClasses), trackFramesByRegion = LinkedHashMap(regions),
+        framesWithoutImage = noFrame, framesWhileBusy = busyFrames, errors = errors, lastError = lastError,
+    )
+}
+
+@Serializable
+data class DetectSummary(
+    /** Per model: "GPU", "CPU", or "CPU (GPU failed: …)". */
+    val backends: Map<String, String>,
+    /** Per model and accelerator ("COCO GPU", "COCO CPU"), inference ms (input write + run + output read). */
+    val modelMs: Map<String, SummaryStat>,
+    /** Passes run per kind (FULL frame, CROP around a small blob, SCENE only). */
+    val passes: Map<String, Long>,
+    /** Whole pass ms per kind (preprocessing + models + decoding). */
+    val passMs: Map<String, SummaryStat>,
+    /** Blob judgements in passes: a detection matched / none did. */
+    val matchedBlobs: Long,
+    val unmatchedBlobs: Long,
+    /** Detections no motion blob overlapped (parked cars, people standing still): ignored. */
+    val ignoredDetections: Long,
+    val usedDetections: Long,
+    /** Shown labels, counted per track per motion frame. */
+    val trackFramesByClass: Map<String, Long>,
+    val trackFramesByRegion: Map<String, Long>,
+    val framesWithoutImage: Long,
+    /** Motion frames that arrived while a detection job was running (no new job started). */
+    val framesWhileBusy: Long,
+    val errors: Long,
+    val lastError: String?,
+)

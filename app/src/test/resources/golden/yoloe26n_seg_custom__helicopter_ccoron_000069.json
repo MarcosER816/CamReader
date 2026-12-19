@@ -1,0 +1,35 @@
+{
+ "model": "yoloe26n_seg_custom.tflite",
+ "kind": "detect",
+ "image": "testdata/labeled/helicopter_ccoron_000069.jpg",
+ "size": 640,
+ "shape": [
+  1,
+  1000,
+  38
+ ],
+ "image_size": [
+  640,
+  519
+ ],
+ "letterbox": {
+  "scale": 1.0,
+  "padX": 0,
+  "padY": 60,
+  "newW": 640,
+  "newH": 519
+ },
+ "reference_source": "Ultralytics predict() on the same .tflite (conf 0.25), boxes in image px",
+ "reference": [
+  {
+   "label": "helicopter",
+   "score": 0.5426,
+   "box": [
+    184.28,
+    92.02,
+    607.59,
+    239.41
+   ]
+  }
+ ]
+}

@@ -853,3 +853,59 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - **Not done yet** (needs Mark's walking clip with the accelerometer): telling a mover from parallax by the direction
   along the epipolar line (static things always move away from the heading point when walking forward; that needs the
   gyro-derotated flow at every pixel), rolling-shutter correction, and tuning the walk thresholds on real steps.
+
+## D-044 Phase 3: detection, classification and scene context (Mark: "Start PHASE 3 — Detection, classification & scene context … Don't stop until done; then give me the device checklist")
+- **Started before Phase 2 is DONE**, at Mark's explicit request (as D-032 did for Phase 2). Phase 2 stays AWAITING DEVICE
+  VERIFICATION (round 10, v0.2.9); its code is unchanged by Phase 3 (the motion engine only gains a listener).
+- **Models.** COCO: `yolo26n.tflite` (the Phase 0 export) on the GPU, with LiteRT's own silent CPU fallback switched off so
+  a "GPU" time really is one (D-006); if the GPU can't compile or run a model, the app moves that model to the CPU itself
+  and the HUD says why. The CPU fallback runs the **same file**, not the int8-weight `yolo26n_w8a32.tflite` that D-006
+  measured as twice as fast on the CPU: on the Phase 3 check the int8 weights lose the easy boat (score 0.64 → 0.13) and
+  find fewer people, cars and dogs in coco128 (157 vs 161 of 254, 6 vs 7 of 46, 7 vs 8 of 9). The int8 file stays only as
+  a probe comparison, reported in CI, not failed. Open vocabulary: `yoloe26n_seg_custom.tflite` (Phase 0), its words now
+  in **one config file**, `models/vocabulary.json`, read by the export recipe and checked against the shipped model and
+  `Taxonomy.kt` (a vocabulary change that is not mapped fails CI). Scene: new `scene_regions.tflite`, see below.
+- **Output format, verified.** YOLO26 is NMS-free end-to-end: the export's detection output is (1, 1000, 6), rows x1, y1,
+  x2, y2, score, class in model-input pixels, sorted by score; YOLOE adds 32 mask coefficients per row (1, 1000, 38) and a
+  (1, 32, 160, 160) prototype output, which the app does not read (boxes only). Checked with golden tensors: the shipped
+  models' raw outputs, decoded by the app, give the same labels, scores (±0.01) and boxes (±1.5 px, Ultralytics clips
+  boxes to the image) as Ultralytics' own predictor on the same files (`models/make_golden.py`, `GoldenDecodeTest`).
+- **Preprocessing.** The frame (I420 colour: the camera now delivers chroma while detection is on; grey frames are
+  repeated in R, G, B) is cropped, turned upright by the frame's rotation (the models expect upright people), and
+  letterboxed with cv2 INTER_LINEAR and grey 114, as Ultralytics' LetterBox does. The app's result equals the Python
+  reference bit for bit on synthetic frames (all rotations, crops, I420 and grey; `DetectPreprocessTest`, max difference 0).
+- **Scene context** (MASTER_PROMPT: sky / water / ground mask at 1–2 Hz). The Phase 0 candidate (D-008) is Ultralytics'
+  `yolo26n-sem-ade20k.pt` (YOLO26n semantic segmentation, ADE20K, 150 classes). Its export path upsamples the logits ×8 to
+  150 × H × W (61 MB of floats for one 320 px frame), so the shipped file is a wrapper converted with litert-torch: the
+  network's own 1/8-resolution logits, softmax, and a fixed 1×1 sum into sky, water, ground, object and other
+  (`models/vocabulary.json` lists the ADE20K ids per group; ids not listed are "other"). Input 320 × 320, output
+  (1, 5, 40, 40), 6.4 MB, 20–26 ms on the desktop CPU. It runs every 15 frames (2 Hz at 30 fps), with a detection job.
+- **Region of a blob** (`SceneMap.regionOf`): sky, water or ground must hold at least 40 % of the scene cells (the object's
+  own cells don't vote; walls, trees and buildings are "other") in **two** windows: around the object (box grown by half
+  its larger side) and under it (from its middle to one side length below). If the two disagree it is UNSURE, which
+  changes nothing. The window around alone called some cars at the horizon "sky" (street replays: 5 of 2,007 car, truck,
+  person, bus and bicycle detections, and 534 unsure); the window under alone called a helicopter over the sea "water" and
+  an aeroplane above an airfield "ground". With both: 0 street detections in the sky, and 7 of 8 hand-picked COCO cases
+  right (airliner and birds in the sky, boats on a lake, buses, a car and a bicycle on the ground); the 8th (airliner on
+  the apron) is unsure.
+- **Region → class.** `Taxonomy.kt` maps all 80 COCO classes and the 5 open-vocabulary words to the app classes (§0.5):
+  person, car, bicycle, motorcycle, bus, truck, trailer, dog, cat, bird, animal (horse, sheep, cow, elephant, bear, zebra,
+  giraffe), airplane, helicopter, drone, boat, fish, floating plant, other (train and 61 static or household things), and
+  unknown (no detector's class). Per region: a class the region lists keeps its weight; an animal on water is "animal"
+  (a duck); anything else is suspicious there and counts as other (or animal) at weight 0.3: a "car" in the sky, a "fish"
+  on the road.
+- **When the detectors run** (`DetectScheduler`; one job at a time on its own thread, never queued, so a slow detector
+  only runs less often and the motion thread never waits): a full-frame COCO pass every 3 frames; at once when a new blob
+  appears; a new blob smaller than 96 px (frame px) first gets a 320 × 320 crop around it, scaled up to 640 (a 20 px object
+  becomes 40 px), with both detectors; an unlabelled or unknown small track gets another crop after 15 frames. The open
+  vocabulary model runs on crops and on every second full pass, and only while some track has no COCO class or is in the
+  sky or on water.
+- **Fusion** (`ClassFusion`): a detection counts only where a motion blob overlaps it (IoU ≥ 0.3, or ≥ 60 % of the smaller
+  box inside the larger, the smaller at least 2 % of the larger: a waving arm inside a person's box, not a speck on a
+  parked car), so still things the detectors see (parked cars, traffic lights) are ignored. Per track, class evidence
+  (score, ×0.5 for "other") adds up over passes and fades ×0.8 per pass; a class is shown at 0.3 and replaced only by one
+  with 1.3× its evidence (no flicker between two classes). A blob no detection matched for **K = 12 frames** (and at least
+  2 passes looked at it, so a slow detector can't make everything unknown) is **unknown**, still tracked and shown. A
+  shown class is kept 30 frames (1 s) after its last matching detection (blur, a missed pass), then the mover is unknown.
+- **Not done:** instance masks (YOLOE's prototypes are not read); the scene map is not moved with the camera between
+  scene passes (≤ 0.5 s old: the windows are wide); still people are never labelled (they are not movers, by design).

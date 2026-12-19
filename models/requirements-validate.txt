@@ -2,3 +2,5 @@
 ai-edge-litert==2.4.1
 numpy==2.5.5
 pillow==13.0.0
+# Same OpenCV as the app (4.13.0): the app's letterbox/colour conversion reference (D-044).
+opencv-python-headless==4.13.0.92

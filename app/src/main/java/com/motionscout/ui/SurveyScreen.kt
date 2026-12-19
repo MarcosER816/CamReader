@@ -100,6 +100,9 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     var clipUri by remember { mutableStateOf<Uri?>(null) }
     var overlay by remember { mutableStateOf(true) }
     var motionResult by remember { mutableStateOf<com.motionscout.motion.MotionResult?>(null) }
+    var trackLabels by remember { mutableStateOf<Map<Int, com.motionscout.detect.TrackLabel>>(emptyMap()) }
+    var detectOn by remember { mutableStateOf(session.detectEnabled) }
+    var detectGpu by remember { mutableStateOf(session.detectGpu) }
     fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
 
     DisposableEffect(Unit) {
@@ -119,8 +122,8 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
 
     LaunchedEffect(overlay) {
         // Overlay refresh ~15 Hz from the motion thread's newest result (the overlay is a debug view).
-        while (overlay) { motionResult = session.motion?.latest; delay(66) }
-        motionResult = null
+        while (overlay) { motionResult = session.motion?.latest; trackLabels = if (session.detectEnabled) session.detection?.labels.orEmpty() else emptyMap(); delay(66) }
+        motionResult = null; trackLabels = emptyMap()
     }
 
     LaunchedEffect(Unit) {
@@ -141,7 +144,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             }
         },
     )
-    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize())
+    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels)
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
@@ -170,6 +173,12 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                         .onFailure { note("stats export failed: ${it.message}") }
                 }) { Text("Export stats") }
                 OutlinedButton(onClick = { overlay = !overlay }) { Text(if (overlay) "Overlay on" else "Overlay off") }
+                OutlinedButton(enabled = session.detection != null, onClick = {
+                    detectOn = !detectOn; session.detectEnabled = detectOn
+                }) { Text(if (detectOn) "Detect on" else "Detect off") }
+                OutlinedButton(enabled = session.detection != null && detectOn, onClick = {
+                    detectGpu = !detectGpu; session.detectGpu = detectGpu
+                }) { Text(if (detectGpu) "Det GPU" else "Det CPU") }
                 OutlinedButton(enabled = !recording, onClick = onOpenProbe) { Text("Probe") }
             }
         }
@@ -213,6 +222,20 @@ private fun hudLines(s: SurveySession): List<String> {
             "parallax filter: ON${if (r.epipoleGyro) " (gyro)" else ""}, heading $at, hidden ${r.parallaxHidden.count { it.missed == 0 }}" + (r.parallaxPx?.let { String.format(Locale.US, ", parallax %.1f px", it) } ?: "")
         },
         s.motion?.lastError?.let { "motion error: $it" },
+        // Phase 3 (D-044): which accelerator each model really ran on, and its median time.
+        s.detection?.let { d ->
+            if (!s.detectEnabled) return@let "detect: off"
+            fun m(model: com.motionscout.detect.DetectModel, name: String) =
+                d.stats.backend(model)?.let { b -> "$name ${b.substringBefore(" (")} ${f1(d.stats.medianMs(model))} ms" } ?: "$name –"
+            "detect: " + listOf(m(com.motionscout.detect.DetectModel.COCO, "coco"), m(com.motionscout.detect.DetectModel.OPEN_VOCAB, "open"),
+                m(com.motionscout.detect.DetectModel.SCENE, "scene")).joinToString("  ")
+        } ?: "detect OFF: ${s.detectLoadError}",
+        s.detection?.takeIf { s.detectEnabled }?.let { d ->
+            val shown = d.labels.values.groupingBy { it.cls.label }.eachCount().entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" }
+            "labels: ${shown.ifEmpty { "–" }}" + (d.lastError?.let { "  error: $it" } ?: "")
+        },
+        s.detection?.let { d -> listOf(com.motionscout.detect.DetectModel.COCO, com.motionscout.detect.DetectModel.OPEN_VOCAB, com.motionscout.detect.DetectModel.SCENE)
+            .firstNotNullOfOrNull { d.stats.backend(it)?.takeIf { b -> "GPU failed" in b } }?.let { "⚠ $it" } },
         if (rec.isRecording) "REC ${(rec.progress * 100).toInt()}%" else null,
         s.camera.lastError?.let { "error: $it" },
     )

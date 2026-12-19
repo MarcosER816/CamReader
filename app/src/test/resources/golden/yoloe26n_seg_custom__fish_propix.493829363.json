@@ -1,0 +1,45 @@
+{
+ "model": "yoloe26n_seg_custom.tflite",
+ "kind": "detect",
+ "image": "testdata/labeled/fish_propix.493829363.jpg",
+ "size": 640,
+ "shape": [
+  1,
+  1000,
+  38
+ ],
+ "image_size": [
+  640,
+  426
+ ],
+ "letterbox": {
+  "scale": 1.0,
+  "padX": 0,
+  "padY": 107,
+  "newW": 640,
+  "newH": 426
+ },
+ "reference_source": "Ultralytics predict() on the same .tflite (conf 0.25), boxes in image px",
+ "reference": [
+  {
+   "label": "fish",
+   "score": 0.3942,
+   "box": [
+    131.76,
+    90.65,
+    409.66,
+    325.97
+   ]
+  },
+  {
+   "label": "fish",
+   "score": 0.3637,
+   "box": [
+    10.23,
+    7.64,
+    107.23,
+    106.84
+   ]
+  }
+ ]
+}

@@ -45,11 +45,14 @@ class LiteRtProbe(
         val accels = runCatching { env.getAvailableAccelerators().map { it.name } }.getOrElse { listOf("error: ${it.message}") }
         val labels = json.decodeFromString(ModelLabels.serializer(), asset("models/labels.json"))
         val expected = json.decodeFromString(SampleExpectation.serializer(), asset("samples/expected.json"))
-        val (input, letterbox) = loadSample(expected.image)
+        val inputs = HashMap<Int, Pair<FloatArray, Letterbox>>()
         val runs = ArrayList<LiteRtRun>()
         for (model in labels.models.keys) for (acc in listOf(Accelerator.GPU, Accelerator.CPU)) {
             onProgress("LiteRT $model on ${acc.name}")
-            runs += runOne(env, model, acc, input, letterbox, labels.models.getValue(model), expected.detections[model])
+            // The scene model (D-044) takes 320 px and outputs region probabilities: timed, not decoded.
+            val scene = model == com.motionscout.detect.DetectModel.SCENE.asset
+            val (input, letterbox) = inputs.getOrPut(if (scene) com.motionscout.detect.DetectModel.SCENE.inputSize else 640) { loadSample(expected.image, if (scene) 320 else 640) }
+            runs += runOne(env, model, acc, input, letterbox, labels.models.getValue(model), if (scene) null else expected.detections[model], scene)
         }
         env.close()
         return LiteRtReport(accels, runs)
@@ -60,7 +63,7 @@ class LiteRtProbe(
     @android.annotation.SuppressLint("RestrictedApi")
     private fun runOne(
         env: Environment, model: String, acc: Accelerator, input: FloatArray, lb: Letterbox,
-        names: List<String>, expected: List<Detection>?,
+        names: List<String>, expected: List<Detection>?, scene: Boolean = false,
     ): LiteRtRun {
         var cm: CompiledModel? = null
         return try {
@@ -91,10 +94,12 @@ class LiteRtProbe(
             }
             // The detection tensor is MAX_DET rows of 6 (+32 mask coefficients for YOLOE); output order
             // is not guaranteed to match Python's, so pick it by shape, not by index.
-            val det = all.firstOrNull { it.size % MAX_DET == 0 && it.size / MAX_DET in 6..64 }
-                ?: error("no detection output among sizes ${all.map { it.size }}")
-            val stride = det.size / MAX_DET
-            val dets = Yolo.decode(det, stride, names, 0.25f).take(10).map { it.copy(box = lb.unmap(it.box)) }
+            val dets = if (scene) emptyList() else {
+                val det = all.firstOrNull { it.size % MAX_DET == 0 && it.size / MAX_DET in 6..64 }
+                    ?: error("no detection output among sizes ${all.map { it.size }}")
+                val stride = det.size / MAX_DET
+                Yolo.decode(det, stride, names, 0.25f).take(10).map { it.copy(box = lb.unmap(it.box)) }
+            }
             ins.forEach { it.close() }; outs.forEach { it.close() }
             LiteRtRun(
                 model = model, accelerator = acc.name, ok = true, initMs = initMs, fullyAccelerated = full,
@@ -113,9 +118,9 @@ class LiteRtProbe(
         }
     }
 
-    private fun loadSample(name: String): Pair<FloatArray, Letterbox> {
+    private fun loadSample(name: String, size: Int): Pair<FloatArray, Letterbox> {
         val src = context.assets.open("samples/$name").use { BitmapFactory.decodeStream(it) }
-        val lb = Letterbox.of(src.width, src.height)
+        val lb = Letterbox.of(src.width, src.height, size)
         val dst = androidx.core.graphics.createBitmap(lb.size, lb.size)
         Canvas(dst).apply {
             drawColor(Color.rgb(Letterbox.PAD_VALUE, Letterbox.PAD_VALUE, Letterbox.PAD_VALUE))

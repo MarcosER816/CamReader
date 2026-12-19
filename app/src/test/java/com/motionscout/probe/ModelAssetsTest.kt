@@ -34,6 +34,7 @@ class ModelAssetsTest {
         assertEquals(80, labels.models.getValue("yolo26n.tflite").size)
         assertEquals("person", labels.models.getValue("yolo26n.tflite")[0])
         assertEquals(listOf("drone", "helicopter", "fish", "trailer", "floating plant"), labels.models.getValue("yoloe26n_seg_custom.tflite"))
+        assertEquals(listOf("sky", "water", "ground", "object", "other"), labels.models.getValue("scene_regions.tflite")) // D-044
         val exp = json.decodeFromString(SampleExpectation.serializer(), File(assets, "samples/expected.json").readText())
         assertTrue(File(assets, "samples/${exp.image}").exists())
         assertEquals(setOf("person", "umbrella"), exp.detections.getValue("yolo26n.tflite").map { it.label }.toSet())
