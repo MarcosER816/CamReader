@@ -253,4 +253,4 @@ blobs. The CPU benchmarks (640 and 1280) are unchanged by the fixed blob order.
 | per pass | not measured | prep 7.9 (3-pass; fused 23.3), sample 4.9, params 0.3, final 11.3, read-back 0.07 |
 | CPU side: regions | ≈ 2 ms (full-frame scan) | 0.18 ms (list of changed pixels) |
 
-Full suite: 91 tests, 0 failures, 2 skipped (local-only clip tests), lint clean (local).
+Full suite: 91 tests, 0 failures, 2 skipped (local-only clip tests), lint clean. CI run 50436906112 green on `40b3595` (GpuChangeTest 4 tests and SparseRegionsTest ran, 0 skipped); APK artifact `motionscout-debug-apk` of that run.
