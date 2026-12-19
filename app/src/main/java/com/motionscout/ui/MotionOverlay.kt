@@ -22,7 +22,10 @@ private val Confirmed = Color(0xFFFF3B30)
 private val Candidate = Color(0x99FFD60A)
 private val Arrow = Color(0xFF00E5FF)
 
-/** Phase 2 debug overlay: motion-mask tint, residual-flow arrows (×4), confirmed (red) and candidate (yellow) boxes. */
+/**
+ * Phase 2 debug overlay: motion-mask tint (flow and small-object change), residual-flow arrows (×4), confirmed (red;
+ * thin = briefly not seen, predicted) and candidate (yellow) boxes. Boxes are at least 36 px on screen.
+ */
 @Composable
 fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
     val maskImage: ImageBitmap? = remember(result) {
@@ -46,13 +49,13 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier) {
             if (hypot(dx, dy) > 1f) drawLine(Arrow, Offset(x, y), Offset(x + dx, y + dy), strokeWidth = 3f)
             i += 4
         }
-        fun box(x: Int, y: Int, w: Int, h: Int, c: Color, width: Float) {
-            val b = g.boxToView(x, y, w, h)
+        fun box(x: Double, y: Double, w: Double, h: Double, c: Color, width: Float) {
+            val b = g.boxToView(x, y, w, h, minSide = 36f) // tiny objects stay visible
             drawRect(c, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), style = Stroke(width))
         }
         r.candidates.forEach { box(it.x, it.y, it.w, it.h, Candidate, 2f) }
         r.blobs.forEach { b ->
-            box(b.x, b.y, b.w, b.h, Confirmed, 5f)
+            box(b.x, b.y, b.w, b.h, Confirmed, if (b.missed > 0) 2f else 5f) // thin = not seen this frame, predicted
             val (cx, cy) = g.toView(b.cx.toFloat(), b.cy.toFloat()); val (dx, dy) = g.vectorToView(b.flowDx.toFloat() * 8f, b.flowDy.toFloat() * 8f)
             drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
         }

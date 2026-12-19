@@ -7,8 +7,6 @@ import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
-/** A connected component before cross-frame association. */
-class RawBlob(val x: Int, val y: Int, val w: Int, val h: Int, val cx: Double, val cy: Double, val area: Int, val dx: Double, val dy: Double)
 
 /**
  * Residual magnitude → motion mask → blobs.
@@ -62,6 +60,12 @@ class MotionSegmenter(private val cfg: MotionConfig) {
      * a false "moving" streak. With the local structure tensor (eigenvalues λ1 ≥ λ2, edge normal n, tangent t):
      * m² = (r·n)² + (λ2+e)/(λ1+e)·(r·t)². Corners and flat areas keep the full magnitude; pure edges keep the normal part.
      */
+    private val t1 = Mat(); private val t2 = Mat(); private val t3 = Mat(); private val rx2 = Mat(); private val ry2 = Mat()
+    private val det = Mat(); private val r2 = Mat(); private val rn2 = Mat(); private val ratio = Mat()
+
+    // All in OpenCV vector ops (a per-pixel Kotlin loop cost 17–19 ms on the phone, see D-035). With d = a − c:
+    // det = √(d² + 4b²), λ1,2 = (a + c ± det)/2, (r·n)² = r²/2 + (d(rx² − ry²)/2 + 2b·rx·ry)/det; isotropic (det → 0) gives r²/2
+    // for both components and a ratio of 1, so m = |r| without a special case.
     private fun apertureMagnitude(r: ResidualFlow, curr: Mat) {
         Imgproc.Sobel(curr, gx, CvType.CV_32F, 1, 0, 3)
         Imgproc.Sobel(curr, gy, CvType.CV_32F, 0, 1, 3)
@@ -69,24 +73,23 @@ class MotionSegmenter(private val cfg: MotionConfig) {
         Core.multiply(gx, gx, tmp); Imgproc.boxFilter(tmp, jxx, -1, win)
         Core.multiply(gy, gy, tmp); Imgproc.boxFilter(tmp, jyy, -1, win)
         Core.multiply(gx, gy, tmp); Imgproc.boxFilter(tmp, jxy, -1, win)
-        val n = curr.cols() * curr.rows()
-        val a = FloatArray(n); jxx.get(0, 0, a)
-        val c = FloatArray(n); jyy.get(0, 0, c)
-        val b = FloatArray(n); jxy.get(0, 0, b)
-        val rx = FloatArray(n); r.rx.get(0, 0, rx)
-        val ry = FloatArray(n); r.ry.get(0, 0, ry)
-        val out = FloatArray(n)
-        val e = cfg.tensorFlatLevel
-        for (i in 0 until n) {
-            val tr = a[i] + c[i]; val det = kotlin.math.sqrt((a[i] - c[i]) * (a[i] - c[i]) + 4f * b[i] * b[i])
-            val l1 = 0.5f * (tr + det); val l2 = 0.5f * (tr - det)
-            val r2 = rx[i] * rx[i] + ry[i] * ry[i]
-            // Squared component along the λ1 eigenvector: rᵀ(J − λ2·I)r / (λ1 − λ2), no trigonometry.
-            val rn2 = if (det > 1e-3f) ((a[i] - l2) * rx[i] * rx[i] + 2f * b[i] * rx[i] * ry[i] + (c[i] - l2) * ry[i] * ry[i]) / det else r2
-            val rt2 = maxOf(0f, r2 - rn2)
-            out[i] = kotlin.math.sqrt(rn2 + (l2 + e) / (l1 + e) * rt2)
-        }
-        effMag.create(curr.size(), CvType.CV_32F); effMag.put(0, 0, out)
+        Core.subtract(jxx, jyy, t1)                                   // d
+        Core.multiply(t1, t1, t2); Core.multiply(jxy, jxy, t3); Core.scaleAdd(t3, 4.0, t2, t2)
+        Core.sqrt(t2, det); Core.max(det, Scalar(1e-3), det)
+        Core.multiply(r.rx, r.rx, rx2); Core.multiply(r.ry, r.ry, ry2)
+        Core.add(rx2, ry2, r2)
+        Core.subtract(rx2, ry2, t2); Core.multiply(t1, t2, t2, 0.5)  // d(rx² − ry²)/2
+        Core.multiply(r.rx, r.ry, t3); Core.multiply(t3, jxy, t3, 2.0) // 2b·rx·ry
+        Core.add(t2, t3, t2); Core.divide(t2, det, t2)
+        Core.scaleAdd(r2, 0.5, t2, rn2)
+        // ratio = (λ2 + e)/(λ1 + e) with λ1,2 = (a + c ± det)/2
+        Core.add(jxx, jyy, t1)
+        Core.subtract(t1, det, t2); Core.add(t1, det, t3)
+        val e2 = Scalar(2.0 * cfg.tensorFlatLevel)
+        Core.add(t2, e2, t2); Core.add(t3, e2, t3); Core.divide(t2, t3, ratio)
+        Core.subtract(r2, rn2, t1); Core.max(t1, Scalar(0.0), t1)     // (r·t)²
+        Core.multiply(t1, ratio, t1); Core.add(t1, rn2, t1)
+        Core.sqrt(t1, effMag)
     }
 
     /** Morphology with replicated borders (OpenCV's default constant border value can fill image edges). */
@@ -99,18 +102,19 @@ class MotionSegmenter(private val cfg: MotionConfig) {
             val magMat = if (cfg.apertureAware && curr != null) { apertureMagnitude(r, curr); effMag } else r.mag
             val mags = FloatArray(w * hh); magMat.get(0, 0, mags)
             val v = ByteArray(w * hh); r.valid.get(0, 0, v)
-            val sample = FloatArray((w * hh + 1) / 2); var n = 0
+            // Median and MAD from 0.02 px histograms over every other pixel (no sort: cheap on the phone).
+            val hist = IntArray(HIST_BINS); var n = 0
             var i = 0
-            while (i < mags.size) { if (v[i].toInt() != 0) sample[n++] = mags[i]; i += 2 }
+            while (i < mags.size) { if (v[i].toInt() != 0) { hist[minOf((mags[i] * HIST_SCALE).toInt(), HIST_BINS - 1)]++; n++ }; i += 2 }
             if (n < 100) { noiseFloorPx = 0.0; thresholdPx = Double.POSITIVE_INFINITY }
             else {
-                val s = sample.copyOf(n); s.sort()
-                val med = s[n / 2].toDouble()
-                for (k in 0 until n) s[k] = kotlin.math.abs(s[k] - med.toFloat())
-                s.sort()
-                val sigma = 1.4826 * s[n / 2]
+                val medBin = quantileBin(hist, n, 0.5)
+                val med = (medBin + 0.5) / HIST_SCALE
+                val dev = IntArray(HIST_BINS)
+                for (k in hist.indices) if (hist[k] != 0) dev[kotlin.math.abs(k - medBin)] += hist[k]
+                val mad = quantileBin(dev, n, 0.5) / HIST_SCALE
                 noiseFloorPx = med
-                thresholdPx = maxOf(cfg.minThresholdPx, med + cfg.noiseK * sigma)
+                thresholdPx = maxOf(cfg.minThresholdPx, med + cfg.noiseK * 1.4826 * mad)
             }
             Imgproc.threshold(magMat, raw, if (thresholdPx.isInfinite()) 1e9 else thresholdPx, 255.0, Imgproc.THRESH_BINARY)
             raw.convertTo(raw, CvType.CV_8U)
@@ -143,6 +147,10 @@ class MotionSegmenter(private val cfg: MotionConfig) {
         return timer.time("components") { components(r, w, hh) }
     }
 
+    private fun quantileBin(h: IntArray, total: Int, q: Double): Int { var c = 0; for (k in h.indices) { c += h[k]; if (c >= q * total) return k }; return h.size - 1 }
+
+    private companion object { const val HIST_SCALE = 50.0; const val HIST_BINS = 1500 }
+
     private fun components(r: ResidualFlow, w: Int, hh: Int): List<RawBlob> {
         val n = Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids, 8, CvType.CV_32S)
         if (n <= 1) return emptyList()
@@ -163,7 +171,8 @@ class MotionSegmenter(private val cfg: MotionConfig) {
         val c = DoubleArray(n * 2); centroids.get(0, 0, c)
         return (1 until n).filter { keep[it] }.map { k ->
             val a = st[k * 5 + 4]
-            RawBlob(st[k * 5], st[k * 5 + 1], st[k * 5 + 2], st[k * 5 + 3], c[k * 2], c[k * 2 + 1], a, sx[k] / a, sy[k] / a)
+            RawBlob(st[k * 5].toDouble(), st[k * 5 + 1].toDouble(), st[k * 5 + 2].toDouble(), st[k * 5 + 3].toDouble(),
+                c[k * 2], c[k * 2 + 1], a.toDouble(), sx[k] / a, sy[k] / a)
         }
     }
 }

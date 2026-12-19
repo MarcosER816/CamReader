@@ -1,0 +1,180 @@
+{
+    "createdAtUtc": "2026-12-18T23:01:10.545129Z",
+    "appGitSha": "3cec075e8906",
+    "device": "Xiaomi 24122RKC7G Android 17 OS4.0.3.0.XOMMIXM",
+    "logicalCameraId": "0",
+    "surveyZoomRequested": 0.6,
+    "expectedSurveyPhysicalId": "3",
+    "analysisSize": "640x480",
+    "cameraFpsNow": 29.913492644556335,
+    "pipeline": {
+        "frames": 5851,
+        "captureResults": 5852,
+        "metaHitRate": 0.9996581780892155,
+        "analysisFpsPerSecond": {
+            "n": 192,
+            "min": 0.0,
+            "median": 30.00570970683004,
+            "p95": 30.169813631990138,
+            "max": 57.866706818445635
+        },
+        "pipelineLatencyMs": {
+            "n": 1800,
+            "min": 74.301551,
+            "median": 93.84166,
+            "p95": 98.868535,
+            "max": 125.582228
+        },
+        "handleMs": {
+            "n": 1800,
+            "min": 4.923178,
+            "median": 16.045313,
+            "p95": 20.952344,
+            "max": 27.025625
+        },
+        "physicalCameraFrames": {
+            "2": 8,
+            "3": 5841
+        }
+    },
+    "gyroSamplesBuffered": 16384,
+    "thermalStatusNow": "NONE",
+    "thermalStatusesSeen": [
+        "NONE"
+    ],
+    "thermalHeadroom10s": 0.6740237,
+    "clips": [
+        {
+            "name": "motionscout_clip_20261218_165951_compact_10s.zip",
+            "frames": 301,
+            "dropped": 0,
+            "gyroSamples": 4738,
+            "bytes": 14213557,
+            "width": 320,
+            "height": 240,
+            "format": "GRAY8"
+        }
+    ],
+    "lastError": null,
+    "busSubscribers": [
+        "clip-recorder: frames=5851 errors=0",
+        "motion: frames=5851 errors=0"
+    ],
+    "zoomReapplies": 2,
+    "offTargetZoomResults": 5,
+    "motion": {
+        "fpsNow": 29.92064743031513,
+        "processed": 5841,
+        "skipped": 9,
+        "errors": 0,
+        "lastError": null,
+        "summary": {
+            "frames": 5838,
+            "egoMethods": {
+                "GYRO": 103,
+                "HOMOGRAPHY": 5735
+            },
+            "blobsPerFrame": {
+                "n": 1800,
+                "min": 0.0,
+                "median": 0.0,
+                "p95": 2.0,
+                "max": 5.0
+            },
+            "stageMs": {
+                "convert": {
+                    "n": 1800,
+                    "min": 0.120938,
+                    "median": 0.281667,
+                    "p95": 0.496875,
+                    "max": 2.3725
+                },
+                "features": {
+                    "n": 1800,
+                    "min": 0.364062,
+                    "median": 0.8028645,
+                    "p95": 1.462917,
+                    "max": 2.818282
+                },
+                "lk": {
+                    "n": 1800,
+                    "min": 0.864948,
+                    "median": 1.8730470000000001,
+                    "p95": 4.413229,
+                    "max": 15.052813
+                },
+                "dis": {
+                    "n": 1800,
+                    "min": 0.884844,
+                    "median": 1.868281,
+                    "p95": 4.136354,
+                    "max": 16.076979
+                },
+                "residual": {
+                    "n": 1800,
+                    "min": 0.301354,
+                    "median": 0.6347655,
+                    "p95": 0.868854,
+                    "max": 5.185208
+                },
+                "threshold": {
+                    "n": 1800,
+                    "min": 9.104114,
+                    "median": 16.906276,
+                    "p95": 19.818646,
+                    "max": 28.821771
+                },
+                "temporal": {
+                    "n": 1800,
+                    "min": 0.019166,
+                    "median": 0.3210675,
+                    "p95": 0.747031,
+                    "max": 4.422708
+                },
+                "morphology": {
+                    "n": 1800,
+                    "min": 0.060156,
+                    "median": 0.127969,
+                    "p95": 0.148281,
+                    "max": 1.651094
+                },
+                "components": {
+                    "n": 1800,
+                    "min": 0.072812,
+                    "median": 1.142995,
+                    "p95": 1.662604,
+                    "max": 7.657396
+                },
+                "blobs": {
+                    "n": 1800,
+                    "min": 0.002344,
+                    "median": 0.030338499999999997,
+                    "p95": 0.067604,
+                    "max": 1.40401
+                },
+                "arrows": {
+                    "n": 1800,
+                    "min": 0.292812,
+                    "median": 0.5965625,
+                    "p95": 0.877812,
+                    "max": 3.334479
+                },
+                "total": {
+                    "n": 1800,
+                    "min": 14.092135,
+                    "median": 26.011406,
+                    "p95": 30.685469,
+                    "max": 55.136667
+                },
+                "homography": {
+                    "n": 1800,
+                    "min": 0.120417,
+                    "median": 0.299922,
+                    "p95": 0.41599,
+                    "max": 2.397188
+                }
+            }
+        }
+    },
+    "motionLoadError": null
+}

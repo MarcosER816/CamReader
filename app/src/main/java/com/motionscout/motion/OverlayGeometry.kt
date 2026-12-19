@@ -36,9 +36,15 @@ class OverlayGeometry(
     }
 
     /** Box (x, y, w, h) in sensor orientation → view rectangle (left, top, right, bottom). */
-    fun boxToView(x: Int, y: Int, w: Int, h: Int): FloatArray {
+    fun boxToView(x: Int, y: Int, w: Int, h: Int): FloatArray = boxToView(x.toDouble(), y.toDouble(), w.toDouble(), h.toDouble())
+
+    /** Same, for fractional boxes; boxes smaller than [minSide] view px are grown around their centre so they stay visible. */
+    fun boxToView(x: Double, y: Double, w: Double, h: Double, minSide: Float = 0f): FloatArray {
         val (ax, ay) = toView(x.toFloat(), y.toFloat()); val (bx, by) = toView((x + w).toFloat(), (y + h).toFloat())
-        return floatArrayOf(minOf(ax, bx), minOf(ay, by), maxOf(ax, bx), maxOf(ay, by))
+        var l = minOf(ax, bx); var t = minOf(ay, by); var r = maxOf(ax, bx); var b = maxOf(ay, by)
+        if (r - l < minSide) { val c = (l + r) / 2; l = c - minSide / 2; r = c + minSide / 2 }
+        if (b - t < minSide) { val c = (t + b) / 2; t = c - minSide / 2; b = c + minSide / 2 }
+        return floatArrayOf(l, t, r, b)
     }
 
     /** Upright ARGB pixels (uprightWidth × uprightHeight) tinting mask pixels with [argb]; others transparent. */

@@ -2,6 +2,7 @@ package com.motionscout.motion
 
 import com.motionscout.pipeline.Frame
 import com.motionscout.pipeline.SummaryStat
+import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Size
@@ -24,7 +25,11 @@ class MotionEngine(
     private val ego = EgoMotionEstimator(cfg)
     private val residual = ResidualFlow(cfg)
     private val segmenter = MotionSegmenter(cfg)
-    private val associator = BlobAssociator()
+    private val associator = BlobAssociator(cfg)
+    private val change = ChangeDetector(cfg)
+    private val changeIn = Mat()
+    private val changeSmall = Mat()
+    private val overlayMask = Mat()
     private val timer = StageTimer()
     private val src = Mat()
     private var prev = Mat()
@@ -36,7 +41,7 @@ class MotionEngine(
     @Volatile var latest: MotionResult? = null; private set
     val stats = StageStats()
 
-    fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); prevTs = Long.MIN_VALUE }
+    fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); change.reset(); prevTs = Long.MIN_VALUE }
 
     /** Processes one frame; returns null for the first frame of a sequence (nothing to compare with yet). */
     fun process(f: Frame): MotionResult? {
@@ -53,7 +58,7 @@ class MotionEngine(
         val lens = f.meta?.physicalCameraId
         val restart = prev.empty() || prev.size() != curr.size() || f.timestampNs - prevTs > cfg.maxFrameGapNs ||
             f.timestampNs <= prevTs || (lens != null && prevLens != null && lens != prevLens)
-        if (restart) { segmenter.reset(); associator.reset(); swap(f, lens); return null }
+        if (restart) { segmenter.reset(); associator.reset(); change.reset(); swap(f, lens); return null }
 
         val gyroH = gyro?.let { g ->
             val fov = hFovFor(f) ?: return@let null
@@ -65,14 +70,38 @@ class MotionEngine(
         val egoInfo = EgoMotion(e.method, e.tracked, e.inliers, e.inlierRatio, EgoMotionEstimator.toList(e.h))
         val w = curr.cols(); val hh = curr.rows()
         val result = if (e.h == null) {
-            segmenter.reset(); associator.reset()
+            segmenter.reset(); associator.reset(); change.reset()
             MotionResult(f.timestampNs, w, hh, f.rotationDegrees, egoInfo, emptyList(), emptyList(), ByteArray(w * hh), 0.0, Double.NaN, FloatArray(0), LinkedHashMap(timer.ms))
         } else {
             residual.compute(prev, curr, e.h, timer)
-            val raw = segmenter.segment(residual, e.h, timer, prev, curr)
+            val segmented = segmenter.segment(residual, e.h, timer, prev, curr)
+            val flowRaw = if (cfg.flowBlobs) BlobAssociator.mergeFragments(segmented, cfg.mergeGapPx, cfg.mergeFlowPx) else emptyList()
+            segmenter.mask.copyTo(overlayMask)
+            val raw = if (!cfg.smallObjects) flowRaw else {
+                // Small objects: change detection at the frame's own resolution (≤ changeMaxWidth); blobs already covered
+                // by a flow blob are dropped.
+                val input = if (src.cols() > cfg.changeMaxWidth) {
+                    Imgproc.resize(src, changeIn, Size(cfg.changeMaxWidth.toDouble(), Math.round(src.rows().toDouble() * cfg.changeMaxWidth / src.cols()).toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+                    changeIn
+                } else src
+                // A flow blob's recent path (up to the longest baseline back) also differs from old frames: skip that zone.
+                val kmax = cfg.changePairs.maxOf { maxOf(it.first, it.second) }
+                val small = BlobAssociator.mergeFragments(change.detect(input, e.h, input.cols().toDouble() / w, timer), cfg.changeMergeGapPx, Double.MAX_VALUE)
+                    .filter { c ->
+                        flowRaw.none { b ->
+                            val m = 2.0 + kmax * kotlin.math.hypot(b.dx, b.dy)
+                            c.x < b.x + b.w + m && b.x - m < c.x + c.w && c.y < b.y + b.h + m && b.y - m < c.y + c.h
+                        }
+                    }
+                // Overlay: change mask at the work resolution (any changed pixel marks the work pixel).
+                Imgproc.resize(change.mask, changeSmall, curr.size(), 0.0, 0.0, Imgproc.INTER_AREA)
+                Imgproc.threshold(changeSmall, changeSmall, 0.0, 255.0, Imgproc.THRESH_BINARY)
+                Core.bitwise_or(overlayMask, changeSmall, overlayMask)
+                flowRaw + small
+            }
             val tracks = timer.time("blobs") { associator.associate(raw, egoInfo.h.toDoubleArray()) }
             val blobs = tracks.filter { it.age >= cfg.minTrackAge }
-            val mask = ByteArray(w * hh); segmenter.mask.get(0, 0, mask)
+            val mask = ByteArray(w * hh); overlayMask.get(0, 0, mask)
             val arrows = timer.time("arrows") { arrows(mask, w, hh) }
             e.h.release()
             MotionResult(f.timestampNs, w, hh, f.rotationDegrees, egoInfo, blobs, tracks.filter { it.age < cfg.minTrackAge }, mask, segmenter.noiseFloorPx, segmenter.thresholdPx, arrows, LinkedHashMap(timer.ms))

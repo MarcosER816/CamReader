@@ -38,8 +38,40 @@ data class MotionConfig(
     val closePx: Int = 5,
     val minBlobArea: Int = 40,
     val maxBlobAreaFraction: Double = 0.4,
-    /** A blob is reported only once it has been matched in this many consecutive frames (object-level temporal consistency). */
+    /** A blob is reported only once it has been matched in this many frames (object-level temporal consistency). */
     val minTrackAge: Int = 3,
+    // Blob association (D-035)
+    /** Centre-distance gate (work px) besides IoU, so small and fast blobs still match: max(this, 0.75·box size) + speed. */
+    val assocGatePx: Double = 4.0,
+    val assocDistanceGate: Boolean = true,
+    /** A confirmed object missing from the mask is kept (at its predicted position) for this many frames: no flicker. */
+    val coastFrames: Int = 3,
+    /** Flow blobs closer than this (work px) with similar own motion are one object (a person splitting into pieces). */
+    val mergeGapPx: Double = 3.0,
+    val mergeFlowPx: Double = 1.0,
+    // Small-object path (D-035)
+    /** Use the dense-flow blobs (false only for experiments: change detection alone). */
+    val flowBlobs: Boolean = true,
+    val smallObjects: Boolean = true,
+    /** Change detection runs at the frame's own resolution, capped at this width (live: 640, i.e. 2× the work resolution). */
+    val changeMaxWidth: Int = 640,
+    /** Baseline pairs (frames back): a pixel must differ from both frames of a pair (three-frame differencing). */
+    val changePairs: List<Pair<Int, Int>> = listOf(1 to 2, 4 to 8),
+    val changeNoiseK: Double = 4.0,
+    /** Registration tolerance ε = this × RMS of D/G over a tile's edge pixels (2 ≈ 95th percentile), bounded to [min, max] px. */
+    val changeEpsPerRms: Double = 2.0,
+    val changeEpsMin: Double = 0.25,
+    val changeEpsMax: Double = 3.0,
+    val changeBorderPx: Int = 8,
+    val changeTilesX: Int = 8,
+    val changeTilesY: Int = 6,
+    /** Edge pixels a tile needs to measure its own ε; fewer = ε max (few edges = little that can misregister). */
+    val changeTileMinEdges: Int = 30,
+    /** Change blobs closer than this (work px) are one object (an object and the trail of its recent positions). */
+    val changeMergeGapPx: Double = 2.0,
+    /** At the change resolution. */
+    val changeMinAreaPx: Int = 3,
+    val changeMaxAreaFraction: Double = 0.02,
     /** Also require a camera-compensated intensity change (sharp edges; dense flow smears past object borders). */
     val photometricGate: Boolean = true,
     val diffNoiseK: Double = 5.0,
@@ -74,19 +106,34 @@ data class EgoMotion(
     val h: List<Double>,
 )
 
+/** Which detector found a blob: dense residual flow (larger objects) or change detection (small objects). */
+enum class BlobSource { FLOW, CHANGE }
+
+/** A connected component before cross-frame association, in work-resolution pixels (fractional for small objects). */
+class RawBlob(
+    val x: Double, val y: Double, val w: Double, val h: Double,
+    val cx: Double, val cy: Double, val area: Double,
+    /** Mean residual flow (FLOW blobs; 0 for CHANGE blobs, whose motion comes from tracking). */
+    val dx: Double, val dy: Double,
+    val source: BlobSource = BlobSource.FLOW,
+)
+
 /** A moving region in the current frame, in work-resolution pixels (sensor orientation, like the analysis frame). */
 @Serializable
 data class Blob(
     val id: Int,
-    val x: Int, val y: Int, val w: Int, val h: Int,
+    val x: Double, val y: Double, val w: Double, val h: Double,
     val cx: Double, val cy: Double,
-    val area: Int,
-    /** Mean residual (object-own) motion, px per frame, forward in time. */
+    val area: Double,
+    /** Own motion relative to the background, px per frame, forward in time (residual flow, or tracked for small blobs). */
     val flowDx: Double, val flowDy: Double,
     /** Relative area change per frame (+ growing ⇒ approaching, − shrinking ⇒ receding), fitted over up to 6 frames; null before 3. */
     val areaRate: Double?,
-    /** Frames this blob has been followed. */
+    /** Frames this blob has been matched. */
     val age: Int,
+    /** 0 = seen in this frame; > 0 = not seen for that many frames, box predicted (kept so the display doesn't flicker). */
+    val missed: Int = 0,
+    val source: BlobSource = BlobSource.FLOW,
 )
 
 /** One processed frame. [mask] is 0/255, width×height, final (filtered) motion mask. */

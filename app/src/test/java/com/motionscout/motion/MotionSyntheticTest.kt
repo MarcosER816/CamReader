@@ -33,9 +33,10 @@ class MotionSyntheticTest {
     }
 
     private fun iou(b: Blob, r: Rect): Double {
-        val ix = max(0, min(b.x + b.w, r.x + r.width) - max(b.x, r.x)); val iy = max(0, min(b.y + b.h, r.y + r.height) - max(b.y, r.y))
-        val inter = ix.toDouble() * iy
-        return inter / (b.w.toDouble() * b.h + r.width.toDouble() * r.height - inter)
+        val ix = max(0.0, min(b.x + b.w, (r.x + r.width).toDouble()) - max(b.x, r.x.toDouble()))
+        val iy = max(0.0, min(b.y + b.h, (r.y + r.height).toDouble()) - max(b.y, r.y.toDouble()))
+        val inter = ix * iy
+        return inter / (b.w * b.h + r.width.toDouble() * r.height - inter)
     }
 
     private fun run(scene: SyntheticScene, n: Int, engine: MotionEngine = MotionEngine(), map: (Frame) -> Frame = { it }) =

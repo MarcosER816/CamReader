@@ -37,7 +37,7 @@ class MotionPublicClipsTest {
         val engine = MotionEngine()
         val results = frames.map { engine.process(it) }
         val log = results.withIndex().filter { it.value != null }.joinToString("\n") { (i, r) ->
-            "$i ${r!!.ego.method} blobs=${r.blobs.map { "#${it.id} ${it.x},${it.y} ${it.w}x${it.h} flow=(${"%.1f".format(it.flowDx)},${"%.1f".format(it.flowDy)})" }}"
+            "$i ${r!!.ego.method} blobs=${r.blobs.map { "#${it.id}${it.source.name.first()} ${"%.1f".format(it.x)},${"%.1f".format(it.y)} ${"%.1f".format(it.w)}x${"%.1f".format(it.h)} flow=(${"%.1f".format(it.flowDx)},${"%.1f".format(it.flowDy)})" }}"
         }
         return Run(results, engine.stats.summary(), log)
     }

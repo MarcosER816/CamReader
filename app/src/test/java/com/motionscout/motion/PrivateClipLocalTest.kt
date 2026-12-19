@@ -73,13 +73,15 @@ class PrivateClipLocalTest {
         assumeTrue("MOTIONSCOUT_PRIVATE_CLIP not set", path != null)
         TestOpenCv.load()
         val (fs, gyro) = frames()
-        val engine = MotionEngine(hFovFor = { ULTRAWIDE_HFOV }, gyro = { a, b -> gyro.integrate(a, b) })
+        // MOTIONSCOUT_OLD=1: the Phase 2 engine as first shipped (no small-object path, IoU-only matching), for comparison.
+        val cfg = if (System.getenv("MOTIONSCOUT_OLD") != null) MotionConfig(smallObjects = false, coastFrames = 0, mergeGapPx = -1.0, assocDistanceGate = false) else MotionConfig()
+        val engine = MotionEngine(cfg, hFovFor = { ULTRAWIDE_HFOV }, gyro = { a, b -> gyro.integrate(a, b) })
         val bus = com.motionscout.pipeline.FrameBus()
         val log = StringBuilder()
         var idx = -1
         bus.subscribe("motion") { f -> idx++; engine.process(f)?.let { r ->
             log.append("$idx ${r.ego.method} inl=${r.ego.inliers}/${r.ego.tracked} thr=${"%.2f".format(r.thresholdPx)} blobs=${r.blobs.size} cand=${r.candidates.size}")
-            r.blobs.forEach { b -> log.append(" [#${b.id} ${b.x},${b.y} ${b.w}x${b.h} a=${b.area} flow=(${"%.1f".format(b.flowDx)},${"%.1f".format(b.flowDy)}) rate=${b.areaRate?.let { "%.3f".format(it) }}]") }
+            r.blobs.forEach { b -> log.append(" [#${b.id}${b.source.name.first()} ${"%.1f".format(b.x)},${"%.1f".format(b.y)} ${"%.1f".format(b.w)}x${"%.1f".format(b.h)} a=${"%.0f".format(b.area)} flow=(${"%.1f".format(b.flowDx)},${"%.1f".format(b.flowDy)}) rate=${b.areaRate?.let { "%.3f".format(it) }}]") }
             log.append("\n") } }
         BundleReader(File(path!!)).use { com.motionscout.pipeline.ReplaySource(it, bus).run() }
         val s = engine.stats.summary()
