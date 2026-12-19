@@ -19,23 +19,29 @@ import kotlin.math.hypot
  * parallax relative to any plane points at the same epipole) and [Epipole.estimate] runs on what it leaves.
  */
 class EpipoleTracker(private val cfg: MotionConfig) {
-    private class Entry(val img: Mat, val corners: DoubleArray, val h: DoubleArray)
+    private class Entry(val img: Mat, val corners: DoubleArray, val h: DoubleArray, val g: DoubleArray?)
     /** Oldest first: frame t−K … t−1, each with its corners and the homography to the next frame. */
     private val ring = ArrayDeque<Entry>()
     private val criteria = TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 20, 0.03)
 
     /** How far the background moved over the baseline (largest corner displacement of the homography chain, work px). */
     var lastCameraMotionPx = 0.0; private set
+    /** Whether the last estimate used the gyro's rotation (D-043) rather than a fitted homography. */
+    var usedGyro = false; private set
 
     fun reset() { ring.forEach { it.img.release() }; ring.clear() }
 
     /**
      * [prev], [prevCorners]: the previous frame and its tracked corners (x, y interleaved); [h]: previous → [curr].
+     * [g]: the gyro's rotation homography previous → [curr] (K·R·K⁻¹, row-major), or null. While [walking] (steps on the
+     * accelerometer) and every frame of the baseline has one (D-043), their chain removes the camera's rotation, whatever
+     * the scene's depth: what is left of every static feature is the walk itself, pointing at the epipole. Otherwise a
+     * homography fitted to the features stands in for the rotation, and only features off its plane show the walk.
      * Returns this frame's long-baseline epipole, or null.
      */
     fun update(prev: Mat, prevCorners: DoubleArray, h: DoubleArray, curr: Mat, exclude: List<DoubleArray> = emptyList(), hint: DoubleArray? = null,
-               timer: StageTimer = StageTimer()): Epipole? {
-        ring.addLast(Entry(prev.clone(), prevCorners, h))
+               timer: StageTimer = StageTimer(), g: DoubleArray? = null, walking: Boolean = false): Epipole? {
+        ring.addLast(Entry(prev.clone(), prevCorners, h, g))
         while (ring.size > cfg.epipoleBaselineFrames) ring.removeFirst().img.release()
         if (ring.size < cfg.epipoleMinBaselineFrames) return null
         val old = ring.first()
@@ -69,6 +75,17 @@ class EpipoleTracker(private val cfg: MotionConfig) {
         listOf(p0, p1, st, err, back, st2, err2).forEach { it.release() }
         val t1 = System.nanoTime(); timer.ms["epipole.lk"] = (t1 - t0) / 1e6
         if (src.size < cfg.epipoleMinInliers) return null
+        val xs = DoubleArray(2 * src.size) { if (it % 2 == 0) src[it / 2].x else src[it / 2].y }
+        val xd = DoubleArray(2 * dst.size) { if (it % 2 == 0) dst[it / 2].x else dst[it / 2].y }
+        // Only while walking: standing, the gyro's small errors (time offset, focal length, rolling shutter) look like
+        // travel. On Mark's table clip they gave a "heading" in 39 of 300 frames, where the fitted plane gave none.
+        if (cfg.epipoleGyro && walking && ring.all { it.g != null }) {
+            usedGyro = true
+            var rot = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+            for (e in ring) rot = WalkMath.mul(e.g!!, rot) // t−K → t, rotation only
+            return Epipole.estimate(rot, xs, xd, curr.cols(), curr.rows(), cfg, hint = hint, walking = walking).also { timer.ms["epipole.fit"] = (System.nanoTime() - t1) / 1e6 }
+        }
+        usedGyro = false
         val s = MatOfPoint2f(*src.toTypedArray()); val d = MatOfPoint2f(*dst.toTypedArray())
         val inl = Mat()
         val hm = Calib3d.findHomography(s, d, Calib3d.RANSAC, cfg.ransacThresholdPx, inl, 2000, 0.995)
@@ -76,8 +93,7 @@ class EpipoleTracker(private val cfg: MotionConfig) {
         if (hm.empty()) return null
         val hk = DoubleArray(9); hm.get(0, 0, hk); hm.release()
         val t2 = System.nanoTime(); timer.ms["epipole.h"] = (t2 - t1) / 1e6
-        return Epipole.estimate(hk, DoubleArray(2 * src.size) { if (it % 2 == 0) src[it / 2].x else src[it / 2].y },
-            DoubleArray(2 * dst.size) { if (it % 2 == 0) dst[it / 2].x else dst[it / 2].y }, curr.cols(), curr.rows(), cfg, hint = hint).also { timer.ms["epipole.fit"] = (System.nanoTime() - t2) / 1e6 }
+        return Epipole.estimate(hk, xs, xd, curr.cols(), curr.rows(), cfg, hint = hint, walking = walking).also { timer.ms["epipole.fit"] = (System.nanoTime() - t2) / 1e6 }
     }
 }
 

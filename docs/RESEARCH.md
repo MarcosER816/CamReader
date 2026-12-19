@@ -262,6 +262,23 @@ Applied now to the motion boxes (no detector yet). Checked from the abstracts an
   vectors, moving objects bias the epipole estimate. That is why D-040 leaves out features on reported movers, and
   requires spread, a minimum parallax and background motion.
 
+## Motion sensors for walking (checked 2026-12-19, D-043)
+- Android `Sensor.TYPE_ACCELEROMETER` measures the acceleration in m/s² on the device's x, y, z axes, including gravity
+  (sensor overview, https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview; motion sensors,
+  https://developer.android.com/develop/sensors-and-location/sensors/sensors_motion). The app reads it at 100 Hz
+  (`samplingPeriodUs` 10,000), below the 200 Hz that needs `HIGH_SAMPLING_RATE_SENSORS` (already declared for the gyro).
+  The magnitude |a| is used, so the phone's orientation doesn't matter.
+- A. Brajdic, R. Harle, "Walk detection and step counting on unconstrained smartphones", UbiComp 2013, pp. 225–234
+  (https://doi.org/10.1145/2493432.2493449; summary on the authors' page,
+  https://www.cl.cam.ac.uk/~rkh23/site/publication/pub37). They compared walk detectors and found thresholding the
+  standard deviation of the acceleration works best for detecting walking. Checked from the abstract and summaries,
+  not the full paper. D-043 adds a step-rhythm check (autocorrelation at a step's or a stride's period), so a single
+  bump or an irregular vibration is not a walk.
+- A. Karpenko, D. Jacobs, J. Baek, M. Levoy, "Digital Video Stabilization and Rolling Shutter Correction using
+  Gyroscopes", Stanford CSTR 2011-03 (https://graphics.stanford.edu/papers/stabilization/). The gyro gives the camera's
+  rotation; they also correct the rolling shutter from it, and calibrate the gyro/camera time offset and focal length
+  from one video. D-043 uses only the rotation (rolling-shutter correction: not done yet). Checked from the summary page.
+
 ## Public test footage (verified 2026-12-18)
 - Internet Archive item metadata (`https://archive.org/metadata/<id>`) gives the licence URL, creator and per-file SHA-1.
   Used for the four clips in `testdata/public/sources.json` (see D-028).

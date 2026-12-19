@@ -71,7 +71,9 @@ class Epipole(
     companion object {
         /** [src], [dst]: matched features (x, y interleaved), previous → current frame; [h]: previous → current, row-major. */
         /** [hint]: the previous epipole (moved into this frame), tried as one more hypothesis: the heading changes slowly. */
-        fun estimate(h: DoubleArray, src: DoubleArray, dst: DoubleArray, width: Int, height: Int, cfg: MotionConfig, seed: Long = 1, hint: DoubleArray? = null): Epipole? {
+        /** [walking]: the accelerometer shows steps (D-043), so less parallax is needed to accept the camera as travelling. */
+        fun estimate(h: DoubleArray, src: DoubleArray, dst: DoubleArray, width: Int, height: Int, cfg: MotionConfig, seed: Long = 1, hint: DoubleArray? = null,
+                     walking: Boolean = false): Epipole? {
             val n = src.size / 2
             val px = ArrayList<Double>(); val py = ArrayList<Double>(); val rx = ArrayList<Double>(); val ry = ArrayList<Double>()
             for (i in 0 until n) {
@@ -120,7 +122,7 @@ class Epipole(
             if (!accepted(use.size, m, use.map { px[it] }, use.map { py[it] }, cfg, width, height)) return null
             val med = use.map { hypot(rx[it], ry[it]) }.sorted()[use.size / 2]
             // Handheld sway also leaves some parallax; only a camera that really travels (walking, riding) leaves this much.
-            if (med < cfg.epipoleMinMedianParallaxPx) return null
+            if (med < (if (walking) cfg.epipoleWalkMinMedianParallaxPx else cfg.epipoleMinMedianParallaxPx)) return null
             return Epipole(e, DoubleArray(use.size) { px[use[it]] }, DoubleArray(use.size) { py[use[it]] }, m, med, cfg, width, height)
         }
 

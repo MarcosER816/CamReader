@@ -172,4 +172,48 @@ class BlobAssociatorTest {
     }
 
     private companion object { val WEAK = MotionConfig(weakBlobs = true) } // off by default (D-042)
+
+    /** D-043: the linear merge of change pieces gives the same boxes as the pairwise one, and is faster on noisy frames. */
+    @Test fun mergeByGapMatchesPairwiseMerge() {
+        val rnd = java.util.Random(43)
+        // The pairwise merge as it was in v0.2.8 (restart after every merge).
+        fun pairwise(blobs: List<RawBlob>, gap: Double): List<RawBlob> {
+            val list = blobs.toMutableList(); var merged = true
+            while (merged) {
+                merged = false
+                loop@ for (i in list.indices) for (j in i + 1 until list.size) {
+                    val a = list[i]; val b = list[j]
+                    val gx = maxOf(0.0, maxOf(a.x, b.x) - minOf(a.x + a.w, b.x + b.w)); val gy = maxOf(0.0, maxOf(a.y, b.y) - minOf(a.y + a.h, b.y + b.h))
+                    if (gx > gap || gy > gap) continue
+                    val x0 = minOf(a.x, b.x); val y0 = minOf(a.y, b.y); val x1 = maxOf(a.x + a.w, b.x + b.w); val y1 = maxOf(a.y + a.h, b.y + b.h)
+                    val ar = a.area + b.area
+                    list[i] = RawBlob(x0, y0, x1 - x0, y1 - y0, (a.cx * a.area + b.cx * b.area) / ar, (a.cy * a.area + b.cy * b.area) / ar, ar, 0.0, 0.0, a.source)
+                    list.removeAt(j); merged = true; break@loop
+                }
+            }
+            return list
+        }
+        var tOld = 0L; var tNew = 0L; var compared = 0
+        for (trial in 0 until 60) {
+            val n = 20 + rnd.nextInt(if (trial < 50) 200 else 600)
+            val blobs = List(n) {
+                val s = 1.0 + rnd.nextInt(6); val x = rnd.nextDouble() * (1280 - s); val y = rnd.nextDouble() * (960 - s)
+                RawBlob(x, y, s, s * (0.5 + rnd.nextDouble()), x + s / 2, y + s / 2, s * s, 0.0, 0.0, BlobSource.CHANGE)
+            } + List(n / 4) { // clusters: pieces of one thing
+                val cx = 100 + rnd.nextDouble() * 1080; val cy = 100 + rnd.nextDouble() * 760
+                RawBlob(cx + rnd.nextGaussian() * 8, cy + rnd.nextGaussian() * 8, 2.0, 2.0, cx, cy, 4.0, 0.0, 0.0, BlobSource.CHANGE)
+            }
+            val gap = 2.0 + rnd.nextInt(4)
+            val t0 = System.nanoTime(); val old = pairwise(blobs, gap); val t1 = System.nanoTime()
+            val new = BlobAssociator.mergeFragments(blobs, gap, Double.MAX_VALUE); val t2 = System.nanoTime()
+            tOld += t1 - t0; tNew += t2 - t1
+            assertEquals("trial $trial: same number of boxes", old.size, new.size)
+            for ((a, b) in old.zip(new)) {
+                assertEquals(a.x, b.x, 1e-9); assertEquals(a.y, b.y, 1e-9); assertEquals(a.w, b.w, 1e-9); assertEquals(a.h, b.h, 1e-9)
+                assertEquals(a.area, b.area, 1e-9); assertEquals(a.cx, b.cx, 1e-6); assertEquals(a.cy, b.cy, 1e-6)
+            }
+            compared += old.size
+        }
+        println("merge of change pieces, 60 random frames ($compared boxes, all equal): pairwise %.1f ms, linear %.1f ms in total".format(tOld / 1e6, tNew / 1e6))
+    }
 }

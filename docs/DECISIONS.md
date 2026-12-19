@@ -797,3 +797,59 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - Weak blobs from the parallax zone: walking scene false boxes 0.04 → 0.46 per frame. Not used.
   - Undistorting with the ultrawide's reported lens distortion: edge residual p90 0.95 → 0.90 px; smooth correction
     fields: mixed. Direct t−8 → t homography instead of the chain: better on one clip, worse on another. See RESEARCH.
+
+## D-043 Steps from the accelerometer and rotation from the gyro while walking (Phase 2, Mark: "Maybe you can use the information of the phone to know whether the user is moving and the direction to account for that, and also the tremors")
+- **Round 9 on the phone** (v0.2.8, build `b21e0a9`): B1 walking: **many** false boxes ❌; B2 a box stays on a mover ✅;
+  B3 the box goes when the mover leaves ✅ ("it slowly becomes smaller, it looks right"). The 10 s clip at 640×480
+  (52 MB) was too big to send.
+- **What the phone's walk showed** (report `…144245`): the epipole was found in 149 of 317 frames (47 %), so the
+  parallax filter (D-040) was off half the time. Total time per frame median 38 / p95 105 ms, 161 of 480 frames skipped;
+  a clip was being recorded (and compressed) during most of that session.
+- **Correction:** the clip called "walking" (150938) shows feet stepping beside a table: the table stays in place for
+  all 10 s, so the phone hardly travels. There is no clip yet of Mark walking with the phone.
+- **Mark's idea, as built:**
+  1. **Steps from the accelerometer** (`WalkDetector`, `LiveAccel`; TYPE_ACCELEROMETER at 100 Hz, no permission). Over
+     2 s, |a| smoothed over 0.1 s: walking when its spread is ≥ 0.6 m/s² (Brajdic & Harle, UbiComp 2013: spread
+     thresholding detects walking best) and it repeats at a step's or a stride's period (autocorrelation ≥ 0.5).
+     Stopping needs spread < 0.35 or rhythm < 0.2. Tests: brisk, slow and uneven walks are walks; standing with tremor,
+     one bump, rough vibration (8 random draws) and a 30 Hz buzz are not; a stop ends the walk within the window.
+  2. **The direction from the gyro and the camera:** while walking, the chain of the gyro's rotations over the 8-frame
+     baseline replaces the homography fitted to the tracked features. With the rotation removed, every static feature's
+     remaining motion points at the epipole, not just the features off the fitted plane. In the synthetic walks, 97 %
+     of the moving features agree (about 185 of 190), against about 20 features with the fitted plane. The accelerometer
+     can't give the direction itself: walking at a steady speed has no mean acceleration, and integrating it drifts.
+  3. **Why only while walking:** the camera alone can't tell a slow walk from a phone swaying in a still hand (median
+     parallax 1.2 vs 1.4 work px). Standing, the gyro's small errors look like travel: on the table clip the gyro gave a
+     heading in 39 of 300 frames, the fitted plane in none. So without steps nothing changes. Clips without
+     accelerometer data (all earlier ones) give exactly v0.2.8's boxes (0 of 900 frames differ).
+  4. While walking, the epipole needs a median parallax of only 0.8 work px instead of 3: the steps already say the
+     camera travels.
+- **Results** (proof: PHASE_2 round 10, synthetic walk scene with an exact gyro and accelerometer, 50 frames):
+
+  | walk | fitted plane (v0.2.8): false / epipole frames / error | steps + gyro: false / epipole frames / error |
+  |---|---|---|
+  | 0.6 m/s, steady hand | 2.68 / 22 / 34.4 px | **1.04** / 49 / 13.4 px |
+  | 0.6 m/s, shaking ≈ 40°/s | 1.56 / 45 / 25.0 px | **1.16** / 50 / 14.2 px |
+  | 1.4 m/s, shaking ≈ 40°/s | 0.10 / 50 / 7.3 px | 0.10 / 50 / **2.7** px |
+
+  False boxes are per frame; with no filter the slow walks give 4.12 and 3.88. With the gyro 4 ms late and the focal
+  length 2 % off, the 1.4 m/s walk's epipole is 31 px off but false boxes stay 0.10. **Cost:** on the slow walk with a
+  steady hand, the car crossing the path near the horizon is found in 0.36 of frames instead of 0.70 (no filter:
+  0.96). It moves almost along its epipolar line, which parallax can't be told from, and the epipole is now there
+  almost every frame. Shaking, it is the same (0.38 → 0.40). Standing: no change.
+- **Tremor:** the gyro already removes the hand's rotation (D-033: seeds the features' tracking). Measured whether
+  motion blur from fast rotation drives the false boxes: on the table clip, change regions per frame were 66 in the
+  slowest third (2.3°/s) and 162 in the fastest (20°/s), but shown boxes did not rise with the rotation (correlation
+  −0.49). The tracker already drops that noise, so no blur gate was added. Rolling-shutter correction from the gyro
+  (Karpenko et al. 2011) is not done: the synthetic scenes have no rolling shutter to test it on.
+- **Faster:** change pieces are merged by a sweep with union-find instead of restarting a pairwise search after every
+  merge. The result is the same (proved: bounding boxes only grow, so any order ends in the same groups; tested on 60
+  random frames) and 2.4× faster. While walking, the epipole needs no homography fit (phone: `epipole.h` p95 18 ms).
+  New in the stats: `other` (this thread's time outside the named stages), `walk`, change regions per frame, frames
+  walking, epipoles from the gyro.
+- **Clips:** new default preset "gray ¼" (320×240 from 1280×960, ≈ 13–15 MB for 10 s, the size that uploaded before).
+  Bundles now carry `accel.bin` (from 2 s before the first frame, so a replay has the walk detector's full window);
+  older bundles read as before.
+- **Not done yet** (needs Mark's walking clip with the accelerometer): telling a mover from parallax by the direction
+  along the epipolar line (static things always move away from the heading point when walking forward; that needs the
+  gyro-derotated flow at every pixel), rolling-shutter correction, and tuning the walk thresholds on real steps.

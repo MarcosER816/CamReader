@@ -24,6 +24,7 @@ import java.util.zip.ZipOutputStream
  *                   (geometry and pixel format are fixed for the bundle, see manifest)
  *  - meta.jsonl     one [FrameMeta] JSON (or `null`) per frame, same order as frames.bin
  *  - gyro.bin       per sample: i64 timestampNs, f32 x, f32 y, f32 z (rad/s), time-ordered
+ *  - accel.bin      (optional, from 0.2.9) same layout, accelerometer m/s² with gravity; [BundleManifest.accelCount] samples
  * All entries are DEFLATE-compressed (lossless). Pure JVM: written on the phone, read in tests.
  */
 object ClipBundle {
@@ -32,6 +33,7 @@ object ClipBundle {
     const val FRAMES = "frames.bin"
     const val META = "meta.jsonl"
     const val GYRO = "gyro.bin"
+    const val ACCEL = "accel.bin"
 
     internal val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; prettyPrint = false }
 }
@@ -53,6 +55,7 @@ data class BundleManifest(
     val cameraTimestampSourceRealtime: Boolean,
     val frameCount: Int = 0,
     val gyroCount: Int = 0,
+    val accelCount: Int = 0,
     val firstTimestampNs: Long? = null,
     val lastTimestampNs: Long? = null,
     val droppedFrames: Int = 0,
@@ -87,8 +90,8 @@ class BundleWriter(out: OutputStream, private val header: BundleManifest, level:
         frameCount++
     }
 
-    /** Finish the bundle: [gyro] must be time-ordered. Returns the final manifest. */
-    fun finish(gyro: List<GyroSample>, droppedFrames: Int = 0, notes: String = ""): BundleManifest {
+    /** Finish the bundle: [gyro] and [accel] must be time-ordered. Returns the final manifest. */
+    fun finish(gyro: List<GyroSample>, droppedFrames: Int = 0, notes: String = "", accel: List<GyroSample> = emptyList()): BundleManifest {
         check(!closed)
         data.flush()
         zip.closeEntry()
@@ -104,8 +107,14 @@ class BundleWriter(out: OutputStream, private val header: BundleManifest, level:
         for (g in gyro) { data.writeLong(g.timestampNs); data.writeFloat(g.x); data.writeFloat(g.y); data.writeFloat(g.z) }
         data.flush()
         zip.closeEntry()
+        if (accel.isNotEmpty()) {
+            zip.putNextEntry(ZipEntry(ClipBundle.ACCEL))
+            for (g in accel) { data.writeLong(g.timestampNs); data.writeFloat(g.x); data.writeFloat(g.y); data.writeFloat(g.z) }
+            data.flush()
+            zip.closeEntry()
+        }
         val manifest = header.copy(
-            frameCount = frameCount, gyroCount = gyro.size, firstTimestampNs = first, lastTimestampNs = last,
+            frameCount = frameCount, gyroCount = gyro.size, accelCount = accel.size, firstTimestampNs = first, lastTimestampNs = last,
             droppedFrames = droppedFrames, notes = notes,
         )
         zip.putNextEntry(ZipEntry(ClipBundle.MANIFEST))
@@ -155,6 +164,16 @@ class BundleReader(file: File) : AutoCloseable {
         val out = ArrayList<GyroSample>(manifest.gyroCount)
         DataInputStream(zip.getInputStream(zip.getEntry(ClipBundle.GYRO)).buffered()).use { inp ->
             repeat(manifest.gyroCount) { out += GyroSample(inp.readLong(), inp.readFloat(), inp.readFloat(), inp.readFloat()) }
+        }
+        return out
+    }
+
+    /** Accelerometer samples (empty in bundles from before 0.2.9). */
+    fun accel(): List<GyroSample> {
+        val e = zip.getEntry(ClipBundle.ACCEL) ?: return emptyList()
+        val out = ArrayList<GyroSample>(manifest.accelCount)
+        DataInputStream(zip.getInputStream(e).buffered()).use { inp ->
+            repeat(manifest.accelCount) { out += GyroSample(inp.readLong(), inp.readFloat(), inp.readFloat(), inp.readFloat()) }
         }
         return out
     }

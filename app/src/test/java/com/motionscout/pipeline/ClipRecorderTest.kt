@@ -75,6 +75,28 @@ class ClipRecorderTest {
         assertEquals(0, r2.manifest.gyroCount)
     }
 
+    /** D-043: the quarter-size preset, with the accelerometer from 2 s before the first frame (the walk detector's window). */
+    @Test fun smallPresetRecordsAccelerometer() {
+        val acc = GyroBuffer()
+        for (k in 0..400) acc.add(GyroSample(k * 10_000_000L, 0f, 9.81f, 0f)) // 0 to 4 s at 100 Hz
+        val rec = ClipRecorder(GyroBuffer(), accel = acc)
+        val done = CountDownLatch(1); var result: ClipResult? = null
+        val file = File(tmp.root, "s.zip")
+        assertTrue(rec.start(file, header.copy(width = 2, height = 2, format = PixelFormat.GRAY8), ClipPreset.SMALL, 500_000_000L) { result = it; done.countDown() })
+        for (i in 0 until 20) rec.onFrame(frame(i))
+        assertTrue(done.await(10, TimeUnit.SECONDS))
+        assertEquals(null, result!!.error)
+        BundleReader(file).use { b ->
+            val f = b.frames().first()
+            assertEquals(2, f.width); assertEquals(2, f.height); assertEquals(PixelFormat.GRAY8, f.format)
+            val a = b.accel()
+            assertEquals(b.manifest.accelCount, a.size)
+            assertEquals(0L, a.first().timestampNs) // 2 s before the first frame (at 2 s), clipped to what the buffer has
+            assertTrue(a.last().timestampNs <= b.frames().last().midExposureNs + 50_000_000L)
+        }
+        assertEquals(ClipPreset.COMPACT, ClipPreset.SMALL.next()); assertEquals(ClipPreset.SMALL, ClipPreset.FULL.next())
+    }
+
     @Test fun refusesSecondConcurrentRecording() {
         val rec = ClipRecorder(GyroBuffer())
         val done = CountDownLatch(1)

@@ -314,6 +314,7 @@ class BlobAssociator(private val cfg: MotionConfig = MotionConfig(), private val
 
         fun mergeFragments(blobs: List<RawBlob>, gap: Double, flowTol: Double): List<RawBlob> {
             if (gap < 0) return blobs // merging disabled
+            if (flowTol == Double.MAX_VALUE || flowTol == Double.POSITIVE_INFINITY) return mergeByGap(blobs, gap)
             val list = blobs.toMutableList()
             var merged = true
             while (merged) {
@@ -334,6 +335,59 @@ class BlobAssociator(private val cfg: MotionConfig = MotionConfig(), private val
                 }
             }
             return list
+        }
+
+        /**
+         * [mergeFragments] when motion doesn't matter (change blobs): boxes whose gaps along x and along y are both ≤
+         * [gap] merge, until none do. Bounding boxes only grow when merged, so whatever the order, the end result is the
+         * same (and the same as [mergeFragments]'s). Sweep over x-sorted boxes plus union-find, repeated while merging
+         * makes new neighbours: about n log n, where the pairwise restart was up to n³ (D-043: 0.4 ms median, 4.6 ms p95
+         * on the desktop at 1280 with 100–250 regions per frame, more on the phone while walking).
+         */
+        fun mergeByGap(blobs: List<RawBlob>, gap: Double): List<RawBlob> {
+            var cur = blobs
+            while (cur.size > 1) {
+                val n = cur.size
+                val parent = IntArray(n) { it }
+                fun find(i: Int): Int { var r = i; while (parent[r] != r) r = parent[r]; var k = i; while (parent[k] != r) { val nx = parent[k]; parent[k] = r; k = nx }; return r }
+                val order = (0 until n).sortedBy { cur[it].x }
+                val active = ArrayList<Int>()
+                var unions = 0
+                for (i in order) {
+                    val a = cur[i]
+                    // Drop boxes that end more than gap before this one starts (x-sorted: they can't touch later ones either).
+                    var w = 0
+                    for (j in active) if (cur[j].x + cur[j].w + gap >= a.x) active[w++] = j
+                    while (active.size > w) active.removeAt(active.size - 1)
+                    for (j in active) {
+                        val b = cur[j]
+                        val gy = max(0.0, max(a.y, b.y) - min(a.y + a.h, b.y + b.h))
+                        if (gy > gap) continue
+                        val gx = max(0.0, max(a.x, b.x) - min(a.x + a.w, b.x + b.w))
+                        if (gx > gap) continue
+                        val ra = find(i); val rb = find(j)
+                        if (ra != rb) { parent[maxOf(ra, rb)] = minOf(ra, rb); unions++ }
+                    }
+                    active += i
+                }
+                if (unions == 0) return cur
+                // Groups in order of their first member, like the pairwise merge.
+                val groups = LinkedHashMap<Int, MutableList<Int>>()
+                for (i in 0 until n) groups.getOrPut(find(i)) { ArrayList(1) } += i
+                cur = groups.values.map { g ->
+                    if (g.size == 1) cur[g[0]] else {
+                        var x0 = Double.MAX_VALUE; var y0 = Double.MAX_VALUE; var x1 = -Double.MAX_VALUE; var y1 = -Double.MAX_VALUE
+                        var area = 0.0; var sx = 0.0; var sy = 0.0; var sdx = 0.0; var sdy = 0.0
+                        for (i in g) {
+                            val b = cur[i]
+                            x0 = min(x0, b.x); y0 = min(y0, b.y); x1 = max(x1, b.x + b.w); y1 = max(y1, b.y + b.h)
+                            area += b.area; sx += b.cx * b.area; sy += b.cy * b.area; sdx += b.dx * b.area; sdy += b.dy * b.area
+                        }
+                        RawBlob(x0, y0, x1 - x0, y1 - y0, sx / area, sy / area, area, sdx / area, sdy / area, cur[g[0]].source)
+                    }
+                }
+            }
+            return cur
         }
     }
 }

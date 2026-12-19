@@ -22,6 +22,8 @@ class MotionEngine(
     private val hFovFor: (Frame) -> Double? = { null },
     private val gyro: ((Long, Long) -> DoubleArray?)? = null,
     private val gyroAxes: GyroAxes = GyroAxes(DEFAULT_GYRO_AXES),
+    /** Accelerometer samples (m/s², gravity included) between two camera times, for the walk detector (D-043); null: none. */
+    private val accel: ((Long, Long) -> List<com.motionscout.pipeline.GyroSample>)? = null,
     private val gpuChange: ((MotionConfig) -> ChangeStage)? = null,
 ) {
     private val ego = EgoMotionEstimator(cfg)
@@ -29,6 +31,7 @@ class MotionEngine(
     private val segmenter = MotionSegmenter(cfg)
     private val associator = BlobAssociator(cfg)
     private val epipoles = EpipoleTracker(cfg)
+    private val walkDetector = WalkDetector(cfg)
     private fun daemonPool(n: Int, name: String) = java.util.concurrent.Executors.newFixedThreadPool(n) { r -> Thread(r, name).apply { isDaemon = true; priority = Thread.NORM_PRIORITY + 1 } }
     /** Baselines of the change stage, in parallel (D-036). */
     private val basePool = if (cfg.threads > 1 && cfg.parallelBaselines) daemonPool(cfg.threads, "motion-change-k") else null
@@ -89,7 +92,7 @@ class MotionEngine(
         throw e
     }
 
-    fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); resetChange(); prevTs = Long.MIN_VALUE; resetEpipole() }
+    fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); resetChange(); prevTs = Long.MIN_VALUE; resetEpipole(); walkDetector.reset() }
 
     private fun resetEpipole() { epipole = null; epipoles.reset(); across.clear() }
 
@@ -99,6 +102,7 @@ class MotionEngine(
     fun process(f: Frame): MotionResult? {
         if (f.width < MIN_SIDE || f.height < MIN_SIDE) return null // nothing to analyse (e.g. image-free replay bundles)
         timer.reset()
+        var changeRegions = 0
         val t0 = System.nanoTime()
         timer.time("convert") {
             if (src.rows() != f.height || src.cols() != f.width || src.type() != CvType.CV_8UC1) src.create(f.height, f.width, CvType.CV_8UC1)
@@ -117,7 +121,9 @@ class MotionEngine(
             val theta = g(prevMid + cfg.gyroTimeOffsetNs, f.midExposureNs + cfg.gyroTimeOffsetNs) ?: return@let null
             gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov))
         }
+        val walk = accel?.let { a -> timer.time("walk") { walkDetector.update(a(f.timestampNs - cfg.walkWindowNs, f.timestampNs), f.timestampNs) } }
         val e = ego.estimate(prev, curr, gyroH, timer)
+        val gyroArr = gyroH?.let { m -> DoubleArray(9).also { m.get(0, 0, it) } }
         gyroH?.release()
         val egoInfo = EgoMotion(e.method, e.tracked, e.inliers, e.inlierRatio, EgoMotionEstimator.toList(e.h))
         val w = curr.cols(); val hh = curr.rows()
@@ -157,11 +163,11 @@ class MotionEngine(
             val hArr = egoInfo.h.toDoubleArray()
             // The epipole (8-frame feature tracking) runs while the dense flow is computed; the mask needs both.
             val epTimer = StageTimer()
-            val epTask = if (changeExec != null && cfg.parallaxFilter) changeExec.submit(java.util.concurrent.Callable { epTimer.time("epipole") { updateEpipole(e, hArr, epTimer) } }) else null
-            val epInline = if (epTask == null) timer.time("epipole") { updateEpipole(e, hArr, timer) } else null
+            val epTask = if (changeExec != null && cfg.parallaxFilter) changeExec.submit(java.util.concurrent.Callable { epTimer.time("epipole") { updateEpipole(e, hArr, epTimer, gyroArr, walk?.walking == true) } }) else null
+            val epInline = if (epTask == null) timer.time("epipole") { updateEpipole(e, hArr, timer, gyroArr, walk?.walking == true) } else null
             residual.compute(prev, curr, e.h, timer)
             val ep = if (epTask != null) {
-                val tW = System.nanoTime(); val r = epTask.get(); timer.ms["epipole.wait"] = (System.nanoTime() - tW) / 1e6
+                val tW = System.nanoTime(); val r = epTask.get(); timer.wait("epipole.wait", (System.nanoTime() - tW) / 1e6)
                 epTimer.ms.forEach { (k, v) -> timer.ms[k] = v }; r
             } else epInline
             val segmented = segmenter.segment(residual, e.h, timer, prev, curr, ep)
@@ -170,7 +176,7 @@ class MotionEngine(
             val raw = if (changeTask == null) flowRaw else {
                 val tWait = System.nanoTime()
                 val detected = changeTask()
-                timer.ms["change.wait"] = (System.nanoTime() - tWait) / 1e6 // time the flow stage waited for it
+                timer.wait("change.wait", (System.nanoTime() - tWait) / 1e6) // time the flow stage waited for it
                 changeTimer.ms.forEach { (k, v) -> timer.ms[k] = v }
                 coarseTimer.ms.forEach { (k, v) -> timer.ms["coarse.$k"] = v }
                 // A flow blob's recent path (up to the longest baseline back) also differs from old frames: skip that zone.
@@ -178,7 +184,7 @@ class MotionEngine(
                 val zone = segmenter.parallax.takeIf { !it.empty() }?.let { z -> ByteArray(w * hh).also { z.get(0, 0, it) } }
                 // Blobs beside a flow object are not dropped but marked weak (D-042): they may continue a shown track
                 // moving unlike that object, never start one.
-                val small = BlobAssociator.mergeFragments(detected, cfg.changeMergeGapPx, Double.MAX_VALUE).mapNotNull { c ->
+                val small = timer.time("merge") { BlobAssociator.mergeFragments(detected, cfg.changeMergeGapPx, Double.MAX_VALUE).mapNotNull { c ->
                     val beside = flowRaw.firstOrNull { b ->
                         val m = 2.0 + kmax * kotlin.math.hypot(b.dx, b.dy)
                         c.x < b.x + b.w + m && b.x - m < c.x + c.w && c.y < b.y + b.h + m && b.y - m < c.y + c.h
@@ -190,16 +196,17 @@ class MotionEngine(
                         zone != null && zoneShare(zone, w, hh, c) >= cfg.parallaxZoneFraction -> null
                         else -> c
                     }
-                }
+                } }
+                changeRegions = detected.size
                 // Overlay: change mask(s) at the work resolution (any changed pixel marks the work pixel).
-                for (d in if (split) listOf(changeFine, changeCoarse) else listOf(change)) d.markOverlay(overlayMask)
+                timer.time("overlay") { for (d in if (split) listOf(changeFine, changeCoarse) else listOf(change)) d.markOverlay(overlayMask) }
                 flowRaw + small
             }
             val tracks = timer.time("blobs") { associator.associate(raw, hArr, w, hh) }
             val shown = associator.confirmed
             val confirmed = tracks.filter { it.id in shown }
             // Parallax (D-040): motion along the epipolar line, with the epipole also supported away from this blob.
-            val hidden = parallaxExplained(tracks, confirmed, ep)
+            val hidden = timer.time("parallax") { parallaxExplained(tracks, confirmed, ep) }
             val blobs = if (hidden.isEmpty()) confirmed else confirmed.filter { it !in hidden }
             val mask = ByteArray(w * hh); overlayMask.get(0, 0, mask)
             for (b in hidden) clearBox(mask, w, hh, b) // no tint where nothing is reported
@@ -208,7 +215,13 @@ class MotionEngine(
             MotionResult(f.timestampNs, w, hh, f.rotationDegrees, egoInfo, blobs, tracks.filter { it.id !in shown }, mask,
                 segmenter.noiseFloorPx, segmenter.thresholdPx, arrows, LinkedHashMap(timer.ms), ep?.e?.copyOf(), hidden, epipoleFresh?.medianParallaxPx)
         }
-        (result.stageMs as MutableMap<String, Double>)["total"] = (System.nanoTime() - t0) / 1e6
+        val total = (System.nanoTime() - t0) / 1e6
+        val stageMs = result.stageMs as MutableMap<String, Double>
+        stageMs["total"] = total
+        stageMs["other"] = maxOf(0.0, total - timer.namedMs) // this thread's time outside the named stages
+        result.changeRegions = changeRegions
+        result.walking = walk?.walking
+        result.epipoleGyro = result.parallaxPx != null && epipoles.usedGyro
         stats.add(result)
         swap(f, lens)
         latest = result
@@ -219,7 +232,7 @@ class MotionEngine(
      * This frame's epipole from the ego-motion features; without one, the last one moved into this frame by the
      * camera homography, for up to [MotionConfig.epipoleHoldFrames] frames (the heading of a walk changes slowly).
      */
-    private fun updateEpipole(e: EgoMotionEstimator.Estimate, h: DoubleArray, timer: StageTimer): Epipole? {
+    private fun updateEpipole(e: EgoMotionEstimator.Estimate, h: DoubleArray, timer: StageTimer, g: DoubleArray?, walking: Boolean): Epipole? {
         if (!cfg.parallaxFilter) return null
         // Last frame's reported movers, moved into this frame, are left out of the epipole.
         val movers = latest?.blobs.orEmpty().filter { it.missed == 0 }.map { b ->
@@ -227,7 +240,7 @@ class MotionEngine(
             doubleArrayOf(minOf(x0, x1) - b.w * 0.25, minOf(y0, y1) - b.h * 0.25, maxOf(x0, x1) + b.w * 0.25, maxOf(y0, y1) + b.h * 0.25)
         }
         val hint = epipole?.e?.let { m -> DoubleArray(3) { r -> h[3 * r] * m[0] + h[3 * r + 1] * m[1] + h[3 * r + 2] * m[2] } }
-        val fresh = if (e.method == EgoMethod.HOMOGRAPHY) epipoles.update(prev, e.src, h, curr, movers, hint, timer) else { epipoles.reset(); null }
+        val fresh = if (e.method == EgoMethod.HOMOGRAPHY) epipoles.update(prev, e.src, h, curr, movers, hint, timer, g, walking) else { epipoles.reset(); null }
         val w = curr.cols(); val hh = curr.rows()
         epipoleFresh = fresh
         if (fresh != null) { epipole = fresh; epipoleAge = 0; return fresh }
@@ -331,8 +344,11 @@ class StageStats(private val keep: Int = 1800) {
     private val methods = LinkedHashMap<String, Int>()
     private val blobCounts = ArrayDeque<Double>()
     private val hiddenCounts = ArrayDeque<Double>()
+    private val regionCounts = ArrayDeque<Double>()
     var frames = 0L; private set
     private var epipoleFrames = 0L
+    private var walkingFrames = 0L
+    private var epipoleGyroFrames = 0L
 
     @Synchronized fun add(r: MotionResult) {
         frames++
@@ -340,6 +356,9 @@ class StageStats(private val keep: Int = 1800) {
         methods.merge(r.ego.method.name, 1, Int::plus)
         blobCounts.addLast(r.blobs.size.toDouble()); if (blobCounts.size > keep) blobCounts.removeFirst()
         hiddenCounts.addLast(r.parallaxHidden.size.toDouble()); if (hiddenCounts.size > keep) hiddenCounts.removeFirst()
+        regionCounts.addLast(r.changeRegions.toDouble()); if (regionCounts.size > keep) regionCounts.removeFirst()
+        if (r.walking == true) walkingFrames++
+        if (r.epipoleGyro) epipoleGyroFrames++
         if (r.epipole != null) epipoleFrames++
     }
 
@@ -350,6 +369,9 @@ class StageStats(private val keep: Int = 1800) {
         stageMs = stages.mapValues { SummaryStat.of(it.value.toList()) },
         epipoleFrames = epipoleFrames,
         parallaxHiddenPerFrame = SummaryStat.of(hiddenCounts.toList()),
+        changeRegionsPerFrame = SummaryStat.of(regionCounts.toList()),
+        walkingFrames = walkingFrames,
+        epipoleGyroFrames = epipoleGyroFrames,
     )
 }
 
@@ -366,4 +388,10 @@ data class MotionSummary(
     val epipoleFrames: Long = 0,
     /** Confirmed blobs hidden per frame because parallax explains their motion (D-040). */
     val parallaxHiddenPerFrame: SummaryStat? = null,
+    /** Change regions found per frame before merging (D-043): how noisy the change stage is. */
+    val changeRegionsPerFrame: SummaryStat? = null,
+    /** Frames the accelerometer showed steps (D-043); 0 without an accelerometer. */
+    val walkingFrames: Long = 0,
+    /** Fresh epipoles found with the gyro's rotation (D-043) rather than a fitted homography. */
+    val epipoleGyroFrames: Long = 0,
 )

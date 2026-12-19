@@ -486,4 +486,66 @@ Mark: "It works". B1–B3 not answered yet. Report `motionscout_report_20261219_
 | thermal | NONE throughout; headroom 0.52 |
 | clip | `…142949_compact_10s.zip`: 301 frames, 0 dropped, 640×480 GRAY8 (compact = half of 1280×960; earlier clips were 320×240) |
 
-Not yet known: B1 (false boxes while walking), B2 (box stays on a mover), B3 (box goes when it leaves), and the clip itself.
+Answers (Mark, 2026-12-19, second report `motionscout_report_20261219_144245.json`, a walk while recording a clip):
+
+| check | result |
+|---|---|
+| B1 walk: false boxes | **many** ❌ |
+| B2 box stays on a mover | **yes** ✅ |
+| B3 box goes when the mover leaves | **yes** ✅ ("it slowly becomes smaller, it looks right") |
+| clip | 640×480, 52 MB: too big to send |
+| walk report | 481 frames; motion processed 319, skipped 161; fps 24.5; boxes per frame median 5 / p95 14 / max 18; epipole in 149 of 317 frames; parallax-hidden p95 7; total median 38.4 / p95 104.8 ms; epipole median 9.3 / p95 23.6 ms (`epipole.h` p95 18.1 ms); a 10 s clip was recorded during the session |
+
+Next: D-043 (round 10).
+
+## Round 10: steps from the accelerometer, rotation from the gyro while walking (D-043; version `0.2.9-phase2`)
+Mark's request: "Maybe you can use the information of the phone to know whether the user is moving and the direction to
+account for that, and also the tremors".
+
+### Walking scene with an exact gyro and accelerometer (`ParallaxTest.walkingWithStepsAndTheGyro`, CI; real output, local run 2026-12-19)
+```
+slow walk, shake 1.0, no filter:              false blobs/frame 4.12, mover recall 0.16, 0.10, 0.96 (shown 0.28, 0.14, 1.00), frames with an epipole 0 of 50, epipole error median - work px
+slow walk, shake 1.0, fitted plane (v0.2.8):  false blobs/frame 2.68, mover recall 0.16, 0.14, 0.70 (shown 0.28, 0.20, 0.72), frames with an epipole 22 of 50, epipole error median 34.4 work px
+slow walk, shake 1.0, steps + gyro (D-043):   false blobs/frame 1.04, mover recall 0.00, 0.28, 0.36 (shown 0.00, 0.34, 0.46), frames with an epipole 49 of 50, epipole error median 13.4 work px
+slow walk, shake 6.0, no filter:              false blobs/frame 3.88, mover recall 0.20, 0.12, 0.98 (shown 0.34, 0.12, 0.98), frames with an epipole 0 of 50, epipole error median - work px
+slow walk, shake 6.0, fitted plane (v0.2.8):  false blobs/frame 1.56, mover recall 0.00, 0.16, 0.38 (shown 0.04, 0.38, 0.52), frames with an epipole 45 of 50, epipole error median 25.0 work px
+slow walk, shake 6.0, steps + gyro (D-043):   false blobs/frame 1.16, mover recall 0.00, 0.18, 0.40 (shown 0.00, 0.32, 0.54), frames with an epipole 50 of 50, epipole error median 14.2 work px
+walk 1.4 m/s, shake 6, steps + gyro:                    false blobs/frame 0.10, mover recall 0.00, 0.06, 0.90 (shown 0.00, 0.12, 0.94), frames with an epipole 50 of 50, epipole error median 2.7 work px
+walk 1.4 m/s, shake 6, steps + gyro, 4 ms late, fov +2 %: false blobs/frame 0.10, mover recall 0.02, 0.04, 0.88 (shown 0.02, 0.16, 0.94), frames with an epipole 50 of 50, epipole error median 31.2 work px
+standing, shake 6, steps + gyro: false blobs/frame 0.00, mover recall 0.30, 0.06, 0.96 (shown 0.46, 0.08, 0.98), frames with an epipole 0 of 50, epipole error median - work px
+```
+Movers: person at 9 m, small object at 15 m, car at 7 m crossing the path. Slow walk = 0.6 m/s; shake 6 ≈ 40°/s at most
+(the phone's walk: p95 ≈ 30°/s). The same scene at 1.4 m/s without the gyro (fitted plane): 0.10 false, epipole error
+7.3 px (shake 6); 0.04 and 5.6 px (shake 1). The car's lower recall on the steady slow walk is the cost (D-043).
+
+Exploration (`gyroEpipoleExplore`, before the walking gate): with the gyro, ≈ 97 % of the parallax features agreed on
+one epipole while walking (≈ 185 of 190) and ≈ 67 % standing; median parallax 1.8 (1.4 m/s), 1.2 (0.6 m/s), 1.4
+(standing) work px: the camera alone can't tell a slow walk from standing. On Mark's table clip (real gyro, standing)
+the gyro gave an epipole in 39 frames (fitted plane: 0): hence only while the accelerometer shows steps.
+
+### Walk detector (`WalkDetectorTest`, 9 tests)
+Walking: 1.9 steps/s ±2 m/s² with a stride harmonic (seen within 2.5 s), slow 1.4 steps/s ±1 m/s², uneven steps (±8 %).
+Not walking: standing with tremor (9 Hz, 0.1 m/s²), one 0.3 s bump of 5 m/s², random vibration σ 1.5 m/s² (8 draws), a
+30 Hz buzz of 2 m/s², 10 Hz sampling. A stop ends the walk within the 2 s window.
+
+### Mark's three clips (no accelerometer in them; 4× replay, change stage at 1280)
+v0.2.9 gives exactly the boxes of the committed v0.2.8 (`b21e0a9`, replayed now): 0 of 300 frames differ on each clip.
+(The log first compared against was from an earlier, uncommitted state; the round 9 figures hold for the committed
+code: boxes per frame 2 / 8 / 13, 2 / 10 / 14, 5 / 11 / 13; arm flow box on 238 frames, 1.12 when there is one;
+0 / 0 / 0 frames with overlapping boxes.)
+
+Blur check on the table clip (gyro rate per frame vs change regions): slowest third 2.3°/s → 66 regions median, fastest
+third 20°/s → 162; shown boxes vs rate: correlation −0.49 (corridor: 15 → 27 regions, 0.01). Not adopted (D-043).
+
+### Merging change pieces (`BlobAssociatorTest.mergeByGapMatchesPairwiseMerge`)
+```
+merge of change pieces, 60 random frames (10667 boxes, all equal): pairwise 118.6 ms, linear 49.6 ms in total
+```
+(A second run: 74.1 → 28.6 ms.) On the clips at 1280: `merge` median 0.07–0.17 ms, p95 0.30–0.48 ms.
+
+### Clips and bundles
+`ClipRecorderTest.smallPresetRecordsAccelerometer`: the "gray ¼" preset writes 1280×960 → 320×240 (here 8×8 → 2×2) and
+`accel.bin` from 2 s before the first frame. `ClipBundleTest`: accelerometer round trip; bundles without it read as before.
+
+Full suite: 130 tests, 0 failures, 2 skipped (local-only clip tests); GpuChangeTest ran (Mesa); lint 0 errors (10
+warnings, same as before). Local run 2026-12-19: `assembleDebug testDebugUnitTest lintDebug --rerun-tasks`, 15 m 55 s.

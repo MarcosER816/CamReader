@@ -29,6 +29,11 @@ class WalkScene(
     private val walkPerFrame: Double = 0.047,
     private val withMovers: Boolean = true,
     seed: Long = 3,
+    /**
+     * Multiplies the camera's small rotations (D-043). 1: yaw 0.6°, pitch 0.4°, roll 0.3° (≈ 5°/s at most). 6: a phone
+     * held while walking, ≈ 40°/s at most (Mark's walk on the phone: rate p95 ≈ 30°/s).
+     */
+    private val shake: Double = 1.0,
 ) {
     private val f = width / 2.0 / tan(Math.toRadians(hFovDeg / 2))
 
@@ -78,9 +83,12 @@ class WalkScene(
     }
 
     /** Camera centre and world → camera rotation at frame k. */
-    fun pose(k: Int): Pair<DoubleArray, DoubleArray> {
+    fun pose(k: Int): Pair<DoubleArray, DoubleArray> = pose(k.toDouble())
+
+    /** At a fractional frame time (for the gyro). */
+    fun pose(k: Double): Pair<DoubleArray, DoubleArray> {
         val c = doubleArrayOf(0.03 * sin(2 * PI * k / 30), 0.02 * sin(2 * PI * k / 15), walkPerFrame * k)
-        val yaw = Math.toRadians(0.6 * sin(2 * PI * k / 30 + 0.5)); val pitch = Math.toRadians(0.4 * sin(2 * PI * k / 15)); val roll = Math.toRadians(0.3 * sin(2 * PI * k / 40))
+        val yaw = Math.toRadians(shake * 0.6 * sin(2 * PI * k / 30 + 0.5)); val pitch = Math.toRadians(shake * 0.4 * sin(2 * PI * k / 15)); val roll = Math.toRadians(shake * 0.3 * sin(2 * PI * k / 40))
         fun rx(a: Double) = doubleArrayOf(1.0, 0.0, 0.0, 0.0, cos(a), -sin(a), 0.0, sin(a), cos(a))
         fun ry(a: Double) = doubleArrayOf(cos(a), 0.0, sin(a), 0.0, 1.0, 0.0, -sin(a), 0.0, cos(a))
         fun rz(a: Double) = doubleArrayOf(cos(a), -sin(a), 0.0, sin(a), cos(a), 0.0, 0.0, 0.0, 1.0)
@@ -135,7 +143,50 @@ class WalkScene(
         return if (noiseSigma > 0) FrameAugment.gaussian(fr, noiseSigma, seed = k + 77) else fr
     }
 
+    /**
+     * A gyro for [com.motionscout.motion.MotionEngine] (D-043): the device rotation (rad, device axes, the phone's axis
+     * map [2, 1, 3]) between two camera times, exact for this scene's poses. [timeErrorNs] shifts the times it is read
+     * at (a wrong camera/gyro offset); [gyroTimeOffsetNs] is the offset the engine adds, removed here.
+     */
+    fun gyro(gyroTimeOffsetNs: Long, timeErrorNs: Long = 0): (Long, Long) -> DoubleArray? = { t0, t1 ->
+        fun k(t: Long) = (t - gyroTimeOffsetNs + timeErrorNs - 1_000_000_000L) / 33_333_333.0
+        val r0 = pose(k(t0)).second; val r1 = pose(k(t1)).second
+        val rr = mul(r1, transpose(r0)) // camera t0 → camera t1
+        val v = rotationVector(rr)
+        doubleArrayOf(v[1], v[0], v[2]) // camera x = device y, camera y = device x (D-033)
+    }
+
+    /**
+     * An accelerometer for the walk detector (D-043), 100 Hz, m/s² with gravity: while walking, |a| swings ±2 m/s² at
+     * 1.9 steps/s with a weaker stride harmonic (phone held in front, as in step-counting studies); standing, only the
+     * hand's tremor (0.1 m/s² at 9 Hz) and sensor noise.
+     */
+    fun accel(): (Long, Long) -> List<com.motionscout.pipeline.GyroSample> = { t0, t1 ->
+        val rnd = java.util.Random(t0 xor 0x5eed)
+        val out = ArrayList<com.motionscout.pipeline.GyroSample>()
+        var t = t0 - t0 % 10_000_000L
+        while (t <= t1) {
+            val s = t / 1e9
+            val swing = if (walkPerFrame > 0) 2.0 * sin(2 * PI * 1.9 * s) + 0.6 * sin(2 * PI * 0.95 * s + 1.0) else 0.0
+            val mag = 9.81 + swing + 0.1 * sin(2 * PI * 9.0 * s) + 0.05 * rnd.nextGaussian()
+            out += com.motionscout.pipeline.GyroSample(t, (0.2 * mag).toFloat(), (0.97 * mag).toFloat(), (0.14 * mag).toFloat())
+            t += 10_000_000L
+        }
+        out
+    }
+
     companion object {
+        fun transpose(a: DoubleArray) = DoubleArray(9) { i -> a[3 * (i % 3) + i / 3] }
+
+        /** Axis × angle of a rotation matrix (the inverse of Rodrigues' formula). */
+        fun rotationVector(r: DoubleArray): DoubleArray {
+            val c = ((r[0] + r[4] + r[8] - 1) / 2).coerceIn(-1.0, 1.0)
+            val a = kotlin.math.acos(c)
+            val v = doubleArrayOf(r[7] - r[5], r[2] - r[6], r[3] - r[1])
+            val s = if (a < 1e-12) 0.5 else a / (2 * sin(a))
+            return DoubleArray(3) { v[it] * s }
+        }
+
         fun mul(a: DoubleArray, b: DoubleArray) = DoubleArray(9) { i -> val r = i / 3; val c = i % 3; a[3 * r] * b[c] + a[3 * r + 1] * b[3 + c] + a[3 * r + 2] * b[6 + c] }
     }
 }

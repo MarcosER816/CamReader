@@ -36,9 +36,10 @@ class SurveySession(private val context: Context) {
     val bus = FrameBus()
     val stats = SessionStats()
     val gyro = LiveGyro(context.getSystemService(SensorManager::class.java))
+    val accel = LiveAccel(context.getSystemService(SensorManager::class.java))
     val thermal = ThermalMonitor(context)
     val camera = SurveyCamera(context, profile, bus, stats)
-    val recorder = ClipRecorder(gyro.buffer, metaResolver = camera.metaCache::get)
+    val recorder = ClipRecorder(gyro.buffer, metaResolver = camera.metaCache::get, accel = accel.buffer)
     private val clips = ArrayList<ClipInfo>()
     @Volatile var lastClipUri: Uri? = null; private set
 
@@ -53,6 +54,8 @@ class SurveySession(private val context: Context) {
                 val samples = gyro.buffer.range(t0 - GYRO_MARGIN_NS, t1 + GYRO_MARGIN_NS)
                 if (samples.size < 2) null else GyroAlignment(samples).integrate(t0, t1)
             },
+            // D-043: steps from the accelerometer tell the motion stage that the phone travels.
+            accel = { t0, t1 -> accel.buffer.range(t0, t1) },
             // D-037: change stage on the GPU (OpenGL ES 3.1 compute); falls back to the CPU if it can't start.
             gpuChange = { c -> if (c.gpuChange) GpuChangeDetector(c, GlThread("motion-gpu") { AndroidGl() }) else error("GPU change stage off in MotionConfig") },
         ),
@@ -65,14 +68,15 @@ class SurveySession(private val context: Context) {
         motion?.let { m -> bus.subscribe("motion", m::submit) }
     }
 
-    fun start() { gyro.start(); thermal.start() }
-    fun stop() { recorder.stop(); gyro.stop(); thermal.stop() }
+    fun start() { gyro.start(); accel.start(); thermal.start() }
+    fun stop() { recorder.stop(); gyro.stop(); accel.stop(); thermal.stop() }
     fun shutdown() { motion?.shutdown() }
 
     /** Records [seconds] of frames; [onDone] gets a line for the log. */
     fun record(seconds: Int, preset: ClipPreset, onDone: (String) -> Unit): Boolean {
         val src = camera.analysisSize ?: return false
         val (w, h, fmt) = when (preset) {
+            ClipPreset.SMALL -> Triple(src.width / 4, src.height / 4, PixelFormat.GRAY8)
             ClipPreset.COMPACT -> Triple(src.width / 2, src.height / 2, PixelFormat.GRAY8)
             ClipPreset.FULL -> Triple(src.width, src.height, PixelFormat.I420)
         }
@@ -88,9 +92,9 @@ class SurveySession(private val context: Context) {
                 val m = r.manifest ?: error(r.error ?: "unknown error")
                 val uri = publish(r.file, name, "application/zip", "clips")
                 lastClipUri = uri
-                val info = ClipInfo(name, m.frameCount, m.droppedFrames, m.gyroCount, r.file.length(), m.width, m.height, m.format.name)
+                val info = ClipInfo(name, m.frameCount, m.droppedFrames, m.gyroCount, r.file.length(), m.width, m.height, m.format.name, m.accelCount)
                 synchronized(clips) { clips += info }
-                "clip saved Download/MotionScout/clips/$name: ${m.frameCount} frames, ${m.droppedFrames} dropped, ${m.gyroCount} gyro, ${r.file.length() / 1024} KiB"
+                "clip saved Download/MotionScout/clips/$name: ${m.frameCount} frames, ${m.droppedFrames} dropped, ${m.gyroCount} gyro, ${m.accelCount} accel, ${r.file.length() / 1024} KiB"
             } catch (e: Exception) {
                 "clip FAILED: ${e.message}"
             } finally {
@@ -147,7 +151,8 @@ class SurveySession(private val context: Context) {
 }
 
 @Serializable
-data class ClipInfo(val name: String, val frames: Int, val dropped: Int, val gyroSamples: Int, val bytes: Long, val width: Int, val height: Int, val format: String)
+data class ClipInfo(val name: String, val frames: Int, val dropped: Int, val gyroSamples: Int, val bytes: Long, val width: Int, val height: Int, val format: String,
+                    val accelSamples: Int = 0)
 
 @Serializable
 data class Phase1Report(

@@ -174,6 +174,24 @@ data class MotionConfig(
     /** Keep the last epipole (moved with the camera homography) for this many frames without a new one. */
     val epipoleHoldFrames: Int = 5,
     /**
+     * Take the camera's rotation over the baseline from the gyro (D-043) instead of a homography fitted to the features:
+     * then every static feature's remaining motion points at the epipole, not only the features off one plane.
+     */
+    val epipoleGyro: Boolean = true,
+    /**
+     * While the accelerometer shows steps (D-043), the camera is known to travel: the epipole then needs only this
+     * median parallax (work px over the baseline) instead of [epipoleMinMedianParallaxPx]. With the gyro's rotation
+     * removed, a 1.4 m/s walk leaves a median of ≈ 1.8 (synthetic street), a 0.6 m/s walk ≈ 1.2; standing ≈ 1.4 too,
+     * which is why the camera alone can't decide.
+     */
+    val epipoleWalkMinMedianParallaxPx: Double = 0.8,
+    /** Walk detection (D-043, [WalkDetector]): window, and the spread of |a| (m/s²) and step rhythm to start / to stop. */
+    val walkWindowNs: Long = 2_000_000_000L,
+    val walkStartStdMs2: Double = 0.6,
+    val walkStartRhythm: Double = 0.5,
+    val walkStopStdMs2: Double = 0.35,
+    val walkStopRhythm: Double = 0.2,
+    /**
      * Parallax explains a blob whose motion across its epipolar line, summed with sign over its last
      * [parallaxFrames] matched frames, is ≤ this (work px) + fraction × the distance it moved in that time. Static
      * things (and the jitter of blobs at depth edges) don't get across; a mover keeps going the same way.
@@ -275,4 +293,11 @@ class MotionResult(
     val parallaxHidden: List<Blob> = emptyList(),
     /** This frame's freshly measured epipole: median parallax of its inliers (work px over the baseline); null if none. */
     val parallaxPx: Double? = null,
-)
+) {
+    /** Change regions found this frame before merging (D-043). */
+    var changeRegions: Int = 0
+    /** The accelerometer showed steps (D-043); null without an accelerometer. */
+    var walking: Boolean? = null
+    /** This frame's fresh epipole used the gyro's rotation (D-043). */
+    var epipoleGyro: Boolean = false
+}

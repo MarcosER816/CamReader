@@ -23,8 +23,10 @@ class ParallaxTest {
             falsePerFrame, recall.joinToString { "%.2f".format(it) }, shown.joinToString { "%.2f".format(it) }, epipoleFrames, frames, epipoleErrPx?.let { "%.1f".format(it) } ?: "-")
     }
 
-    internal fun run(cfg: MotionConfig, scene: WalkScene, frames: Int = 60, dump: String? = null): Score {
-        val engine = MotionEngine(cfg)
+    internal fun run(cfg: MotionConfig, scene: WalkScene, frames: Int = 60, dump: String? = null,
+                     gyro: ((Long, Long) -> DoubleArray?)? = null, hFovDeg: Double = 96.9,
+                     accel: ((Long, Long) -> List<com.motionscout.pipeline.GyroSample>)? = null): Score {
+        val engine = MotionEngine(cfg, hFovFor = { if (gyro == null) null else hFovDeg }, gyro = gyro, accel = accel)
         val k = scene.width.toDouble() / cfg.workWidth
         var falses = 0; var evaluated = 0; var epi = 0; val errs = ArrayList<Double>(); val pars = ArrayList<Double>()
         val hits = IntArray(scene.layers.count { it.mover }); val seenIn = IntArray(hits.size); val shownHits = IntArray(hits.size)
@@ -76,6 +78,64 @@ class ParallaxTest {
             println("variant $n: standing ${run(c, WalkScene(walkPerFrame = 0.0))}")
             println("variant $n: walking  ${run(c, WalkScene())}")
         }
+    }
+
+    /** D-043 exploration (MOTIONSCOUT_GYRO_EXPLORE=1; informational). */
+    @Test fun gyroEpipoleExplore() {
+        if (System.getenv("MOTIONSCOUT_GYRO_EXPLORE") == null) return
+        val c = MotionConfig()
+        val off = c.gyroTimeOffsetNs
+        for (shake in listOf(1.0, 6.0)) for (speed in listOf(0.047, 0.02)) {
+            val sc = WalkScene(walkPerFrame = speed, shake = shake)
+            val tag = "shake $shake walk ${"%.1f".format(speed * 30)} m/s"
+            println("$tag, fitted plane:          ${run(c.copy(epipoleGyro = false), sc, gyro = sc.gyro(off))}")
+            println("$tag, fitted plane + steps:  ${run(c.copy(epipoleGyro = false), sc, gyro = sc.gyro(off), accel = sc.accel())}")
+            println("$tag, gyro + steps:          ${run(c, sc, gyro = sc.gyro(off), accel = sc.accel())}")
+            println("$tag, gyro + steps, fov +3 %: ${run(c, sc, gyro = sc.gyro(off), hFovDeg = 96.9 * 1.03, accel = sc.accel())}")
+            println("$tag, gyro + steps, 4 ms late: ${run(c, sc, gyro = sc.gyro(off, 4_000_000), accel = sc.accel())}")
+            println("$tag, no filter:             ${run(c.copy(parallaxFilter = false), sc, gyro = sc.gyro(off))}")
+        }
+        for (shake in listOf(1.0, 6.0)) {
+            val sc = WalkScene(walkPerFrame = 0.0, shake = shake)
+            println("shake $shake standing, gyro + steps: ${run(c, sc, gyro = sc.gyro(off), accel = sc.accel())}")
+            println("shake $shake standing, no filter:    ${run(c.copy(parallaxFilter = false), sc, gyro = sc.gyro(off))}")
+        }
+    }
+
+    /**
+     * D-043: while the accelerometer shows steps, the gyro's rotation gives the epipole from every feature. A slow walk
+     * (0.6 m/s) leaves little parallax off the main planes, so the fitted plane often finds no epipole and the parallax
+     * boxes stay; a phone in a walking hand shakes ≈ 40°/s (shake 6). Standing, nothing changes.
+     */
+    @Test fun walkingWithStepsAndTheGyro() {
+        val c = MotionConfig(); val off = c.gyroTimeOffsetNs
+        for (shake in listOf(1.0, 6.0)) {
+            val sc = WalkScene(walkPerFrame = 0.02, shake = shake)
+            val plane = run(c, sc, gyro = sc.gyro(off)) // no accelerometer: the fitted plane, as in v0.2.8
+            val gyro = run(c, sc, gyro = sc.gyro(off), accel = sc.accel())
+            val none = run(c.copy(parallaxFilter = false), sc, gyro = sc.gyro(off))
+            println("slow walk, shake $shake, no filter:              $none")
+            println("slow walk, shake $shake, fitted plane (v0.2.8):  $plane")
+            println("slow walk, shake $shake, steps + gyro (D-043):   $gyro")
+            assertTrue("epipole in ≥ 90 % of frames while walking (${gyro.epipoleFrames} of ${gyro.frames})", gyro.epipoleFrames >= 0.9 * gyro.frames)
+            assertTrue("fewer false boxes than the fitted plane (${plane.falsePerFrame} → ${gyro.falsePerFrame})", gyro.falsePerFrame <= 0.8 * plane.falsePerFrame)
+            assertTrue("more accurate epipole (${plane.epipoleErrPx} → ${gyro.epipoleErrPx})", gyro.epipoleErrPx!! < plane.epipoleErrPx!!)
+        }
+        val fast = WalkScene(shake = 6.0)
+        val fastGyro = run(c, fast, gyro = fast.gyro(off), accel = fast.accel())
+        val fastLate = run(c, fast, gyro = fast.gyro(off, 4_000_000), accel = fast.accel(), hFovDeg = 96.9 * 1.02)
+        println("walk 1.4 m/s, shake 6, steps + gyro:                    $fastGyro")
+        println("walk 1.4 m/s, shake 6, steps + gyro, 4 ms late, fov +2 %: $fastLate")
+        assertTrue("1.4 m/s walk: few false boxes (${fastGyro.falsePerFrame})", fastGyro.falsePerFrame <= 0.2)
+        assertTrue("gyro errors cost little (${fastLate.falsePerFrame})", fastLate.falsePerFrame <= 0.3)
+        // Standing with the accelerometer: no steps, so exactly the v0.2.8 behaviour (no epipole).
+        val still = WalkScene(walkPerFrame = 0.0, shake = 6.0)
+        val stand = run(c, still, gyro = still.gyro(off), accel = still.accel())
+        val standOff = run(c.copy(parallaxFilter = false), still, gyro = still.gyro(off))
+        println("standing, shake 6, steps + gyro: $stand")
+        assertEquals("no epipole while standing", 0, stand.epipoleFrames)
+        assertEquals(standOff.falsePerFrame, stand.falsePerFrame, 1e-9)
+        assertEquals(standOff.recall, stand.recall)
     }
 
     @Test fun walkingForward() {

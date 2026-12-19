@@ -9,6 +9,12 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** What a clip stores per frame. */
 enum class ClipPreset(val label: String) {
+    /**
+     * Y plane downscaled 4x (320x240 from 1280x960), gray: ≈ 13–15 MB for 10 s, small enough to send (a 640x480 clip,
+     * 52 MB, was too big to upload; D-043).
+     */
+    SMALL("gray ¼"),
+
     /** Y plane downscaled 2x (640x480 from the 1280x960 analysis stream; 320x240 from 640x480), gray. */
     COMPACT("gray ½"),
 
@@ -19,7 +25,12 @@ enum class ClipPreset(val label: String) {
         FULL -> f
         COMPACT -> Frame(f.timestampNs, f.width / 2, f.height / 2, PixelFormat.GRAY8,
             PlanePacker.downscale2x(f.luma(), f.width, f.height), f.rotationDegrees, f.meta, f.arrivalNs)
+        SMALL -> Frame(f.timestampNs, f.width / 4, f.height / 4, PixelFormat.GRAY8,
+            PlanePacker.downscale2x(PlanePacker.downscale2x(f.luma(), f.width, f.height), f.width / 2, f.height / 2), f.rotationDegrees, f.meta, f.arrivalNs)
     }
+
+    /** The next preset for the screen's preset button. */
+    fun next(): ClipPreset = entries[(ordinal + 1) % entries.size]
 }
 
 /** Result of one recording. */
@@ -34,6 +45,8 @@ data class ClipResult(val file: File, val manifest: BundleManifest?, val error: 
 class ClipRecorder(
     private val gyro: GyroBuffer,
     private val queueCapacity: Int = 90,
+    /** Accelerometer, recorded alongside the gyro (D-043); null: none. */
+    private val accel: GyroBuffer? = null,
     /** Capture results can arrive after their image; look the metadata up again at write time. */
     private val metaResolver: (Long) -> FrameMeta? = { null },
 ) {
@@ -49,6 +62,9 @@ class ClipRecorder(
     }
 
     private object EndOfClip
+
+    /** Accelerometer kept from this long before the first frame, so the walk detector has a full window from the start. */
+    private val cfgWalkWindowNs = 2_000_000_000L
 
     @Volatile private var job: Job? = null
     val isRecording: Boolean get() = job != null
@@ -116,7 +132,8 @@ class ClipRecorder(
                         while (System.nanoTime() < deadline && gyro.range(lastMid + 50_000_000L, Long.MAX_VALUE).isEmpty()) Thread.sleep(10)
                     }
                     val samples = if (first == null || lastMid == null) emptyList() else gyro.range(first - 50_000_000L, lastMid + 50_000_000L)
-                    val m = w.finish(samples, droppedFrames = j.dropped.get())
+                    val acc = if (first == null || lastMid == null || accel == null) emptyList() else accel.range(first - cfgWalkWindowNs, lastMid + 50_000_000L)
+                    val m = w.finish(samples, droppedFrames = j.dropped.get(), accel = acc)
                     result = ClipResult(j.file, m)
                 }
             }

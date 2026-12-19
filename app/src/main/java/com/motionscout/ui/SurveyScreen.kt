@@ -95,7 +95,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     val view = LocalView.current
     val log = remember { mutableStateListOf<String>() }
     var hud by remember { mutableStateOf(listOf<String>()) }
-    var preset by remember { mutableStateOf(ClipPreset.COMPACT) }
+    var preset by remember { mutableStateOf(ClipPreset.SMALL) }
     var recording by remember { mutableStateOf(false) }
     var clipUri by remember { mutableStateOf<Uri?>(null) }
     var overlay by remember { mutableStateOf(true) }
@@ -159,7 +159,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                     note(if (ok) "recording ${CLIP_SECONDS}s ${preset.label}…" else "cannot record: no frames yet or already recording")
                 }) { Text(if (recording) "Recording…" else "Rec ${CLIP_SECONDS}s") }
                 OutlinedButton(enabled = !recording, onClick = {
-                    preset = if (preset == ClipPreset.COMPACT) ClipPreset.FULL else ClipPreset.COMPACT
+                    preset = preset.next()
                 }) { Text(preset.label) }
                 FilledTonalButton(enabled = clipUri != null && !recording, onClick = {
                     clipUri?.let { ProbeExporter.share(activity, it, "application/zip", "Share clip bundle") }
@@ -203,10 +203,14 @@ private fun hudLines(s: SurveySession): List<String> {
         },
         s.motion?.let { m -> "change stage: ${m.changeBackend}" + (m.changeError?.let { "  ($it)" } ?: "") },
         s.motion?.latest?.let { r ->
+            // D-043: steps from the accelerometer.
+            when (r.walking) { true -> "walking: yes (steps)"; false -> "walking: no"; null -> "walking: no accelerometer" }
+        },
+        s.motion?.latest?.let { r ->
             // D-040: while the phone travels (walking, riding), the heading point and the parallax boxes it hides.
             val e = r.epipole ?: return@let "parallax filter: off (not travelling)"
             val at = if (kotlin.math.abs(e[2]) < 1e-9) "far to the side" else String.format(Locale.US, "%.0f,%.0f", e[0] / e[2], e[1] / e[2])
-            "parallax filter: ON, heading $at, hidden ${r.parallaxHidden.count { it.missed == 0 }}" + (r.parallaxPx?.let { String.format(Locale.US, ", parallax %.1f px", it) } ?: "")
+            "parallax filter: ON${if (r.epipoleGyro) " (gyro)" else ""}, heading $at, hidden ${r.parallaxHidden.count { it.missed == 0 }}" + (r.parallaxPx?.let { String.format(Locale.US, ", parallax %.1f px", it) } ?: "")
         },
         s.motion?.lastError?.let { "motion error: $it" },
         if (rec.isRecording) "REC ${(rec.progress * 100).toInt()}%" else null,

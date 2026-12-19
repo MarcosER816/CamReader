@@ -81,6 +81,20 @@ Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 - The Phase 1 re-check answer: is the preview as wide as the stock camera at 0.6×?
 - Optional: the clip zip from step 8.
 
+### Phase 2 round 10 (build 0.2.9-phase2: steps from the accelerometer, rotation from the gyro while walking, D-043)
+Round 9 (0.2.8): B2 and B3 passed; B1 walking gave many false boxes; the clip was too big to send.
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md` (round 10).
+2. **W1 — Steps:** on the screen there is a new line `walking:`. Stand still for 5 s: it must say `walking: no`. Walk:
+   within about 2 s it must say `walking: yes (steps)`, and `parallax filter: ON (gyro)` most of the time.
+3. **B1 — Walk:** walk for 20 s, phone in hand, as before. Red boxes on things that don't move: none, a few, or many?
+4. **Export stats** right after the walk (before recording: recording a clip slows the analysis).
+5. **Clip:** walk again and tap **Rec 10s** (the button now says `gray ¼`: a 320×240 clip of ≈ 13–15 MB), then
+   **Share bundle**.
+6. **B2 — re-check:** stand still and point at someone walking. Does the box still stay on them? (Nothing changes when
+   standing, this checks it.)
+
+**Paste back:** the JSON; W1: did it say `no` standing and `yes` walking?; B1 none/few/many; B2 yes/no; the clip.
+
 ### Phase 2 round 9 (build 0.2.8-phase2: review round, D-042; replaces round 8, which was not run)
 1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_2.md` (round 9).
    Only confirmed (red) boxes are drawn.

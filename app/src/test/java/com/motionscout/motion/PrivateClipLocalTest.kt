@@ -78,7 +78,10 @@ class PrivateClipLocalTest {
             else MotionConfig(parallaxFilter = System.getenv("MOTIONSCOUT_NO_PARALLAX") == null) // D-040 on/off
                 .let { if (System.getenv("MOTIONSCOUT_OLD_TRACKER") != null) it.d040Tracker() else it } // D-041 on/off
                 .let { c -> System.getenv("MOTIONSCOUT_CFG")?.let { variant(c, it) } ?: c }
-        val engine = MotionEngine(cfg, hFovFor = { ULTRAWIDE_HFOV }, gyro = { a, b -> gyro.integrate(a, b) })
+        // D-043: the accelerometer, in clips from 0.2.9 on (older clips: none, so no walk detection).
+        val acc = BundleReader(File(path!!)).use { it.accel() }
+        val engine = MotionEngine(cfg, hFovFor = { ULTRAWIDE_HFOV }, gyro = { a, b -> gyro.integrate(a, b) },
+            accel = if (acc.isEmpty()) null else { t0, t1 -> acc.filter { it.timestampNs in t0..t1 } })
         val bus = com.motionscout.pipeline.FrameBus()
         val log = StringBuilder()
         var idx = -1
@@ -93,7 +96,7 @@ class PrivateClipLocalTest {
             return Frame(f.timestampNs, f.width * up, f.height * up, com.motionscout.pipeline.PixelFormat.GRAY8, d, f.rotationDegrees, f.meta, f.arrivalNs)
         }
         bus.subscribe("motion") { f0 -> idx++; val f = scaled(f0); engine.process(f)?.let { r ->
-            log.append("$idx ${r.ego.method} inl=${r.ego.inliers}/${r.ego.tracked} thr=${"%.2f".format(r.thresholdPx)} blobs=${r.blobs.size} cand=${r.candidates.size} epi=${r.epipole?.let { e -> "%.4f,%.4f,%.6f".format(e[0], e[1], e[2]) }} par=${r.parallaxPx?.let { "%.2f".format(it) }}")
+            log.append("$idx ${r.ego.method} inl=${r.ego.inliers}/${r.ego.tracked} thr=${"%.2f".format(r.thresholdPx)} blobs=${r.blobs.size} cand=${r.candidates.size} reg=${r.changeRegions} walk=${r.walking} gyroEpi=${r.epipoleGyro} epi=${r.epipole?.let { e -> "%.4f,%.4f,%.6f".format(e[0], e[1], e[2]) }} par=${r.parallaxPx?.let { "%.2f".format(it) }}")
             r.blobs.forEach { b -> log.append(" [#${b.id}${b.source.name.first()} ${"%.1f".format(b.x)},${"%.1f".format(b.y)} ${"%.1f".format(b.w)}x${"%.1f".format(b.h)} a=${"%.0f".format(b.area)} flow=(${"%.1f".format(b.flowDx)},${"%.1f".format(b.flowDy)}) rate=${b.areaRate?.let { "%.3f".format(it) }} m=${b.missed}]") }
             log.append("\n") } }
         BundleReader(File(path!!)).use { com.motionscout.pipeline.ReplaySource(it, bus).run() }

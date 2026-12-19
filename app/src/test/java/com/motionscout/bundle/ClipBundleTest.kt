@@ -46,14 +46,17 @@ class ClipBundleTest {
         val rnd = Random(seed)
         val fs = frames(w, h, fmt, n, rnd)
         val gs = gyro(n * 16, rnd)
+        val acc = if (seed % 2 == 0) emptyList() else gyro(n * 3, rnd) // accelerometer (same layout), absent in some bundles
         val file = File(tmp.root, "clip_$fmt.zip")
         val written = file.outputStream().use { os ->
-            BundleWriter(os, header(w, h, fmt)).use { bw -> fs.forEach(bw::writeFrame); bw.finish(gs, droppedFrames = 3, notes = "röund trip ✓") }
+            BundleWriter(os, header(w, h, fmt)).use { bw -> fs.forEach(bw::writeFrame); bw.finish(gs, droppedFrames = 3, notes = "röund trip ✓", accel = acc) }
         }
         BundleReader(file).use { r ->
             assertEquals(written, r.manifest)
             assertEquals(n, r.manifest.frameCount)
             assertEquals(gs.size, r.manifest.gyroCount)
+            assertEquals(acc, r.accel()) // D-043
+            assertEquals(gs, r.gyro())
             assertEquals(fs.first().timestampNs, r.manifest.firstTimestampNs)
             assertEquals(fs.last().timestampNs, r.manifest.lastTimestampNs)
             assertEquals(3, r.manifest.droppedFrames)
