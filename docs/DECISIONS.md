@@ -1006,9 +1006,27 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - The scale rate comes from motion boxes (trailing edges, D-035), not from detector boxes.
   - m/s needs Phase 5's distance.
   - The flag is not scored for 1 s after two objects merge into one blob.
+- **Review pass (D-047):**
+  - ORU's virtual path is spaced by time, not by frame. A dropped frame skewed the re-found speed: 55.7 vs 45 px/s.
+  - A reset also clears the recently-deleted list.
+  - The field of view ignored the zoom ratio and the calibration; this goes to Phase 5 (D-048).
+  - Details in PHASE_4.md.
 - **Rejected:**
   - ByteTrack (above).
   - CV alone (above).
   - Per-frame size compensation by H's local scale: exact for a still object but not for one crossing a turned view, so replaced by the birth view.
   - A gated stage 0 (above).
   - OC-SORT's `max_age` 30, which lost the id in a 2 s occlusion.
+
+## D-047 Full master prompt from Mark; phases go on one after another, each ending with a review pass (Mark, 2026-12-20)
+- **What changed:** Mark uploaded the full build prompt (phases 0–9). It is now `docs/MASTER_PROMPT.md`, as the file itself
+  asks. The shorter setup message he sent at the start (phases 0–2 in full, later phases from his own prompts) is kept as
+  `docs/MASTER_PROMPT_SETUP.md` for history. Its rules and its Phases 0–4 match what was built. His Phase 5 prompt is the
+  same text as the full file's Phase 5.
+- **Mark's words:** "As you finish one stage start with the next and so on, make sure you get it right, and then when you
+  finish a stage run a search for bugs and optimizations, as well as errors and misconceptions".
+- **So:** phases 5–9 are built in order from the full file, without waiting for device results (D-045 still holds: each
+  phase stays AWAITING DEVICE VERIFICATION and its checks go to the backlog). At the end of each phase, before the next
+  starts, a review pass looks for bugs, optimizations, errors and misconceptions. Its findings and fixes are recorded in
+  that phase's proof file ("Review pass"). The review of Phase 4 is the first.
+- **Unchanged:** one branch (D-001), not one per phase: this session can push only `claude/laughing-dirac-w066ex`.

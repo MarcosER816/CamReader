@@ -203,7 +203,8 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
 
     @Volatile var latest: TrackFrame? = null; private set
 
-    fun reset() { tracks.clear(); lastT = Long.MIN_VALUE }
+    /** A new camera segment: tracks and the recently-deleted list (boxes of the old view) go. Ids keep counting. */
+    fun reset() { tracks.clear(); recentlyGone.clear(); lastT = Long.MIN_VALUE }
 
     /**
      * One frame: [obs] measured boxes, [h] the camera homography from the previous frame (row-major 3×3; null =
@@ -218,7 +219,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         var dt = if (lastT == Long.MIN_VALUE) 0.0 else (timestampNs - lastT) / 1e9
         if (lastT != Long.MIN_VALUE && (dt <= 0 || dt > cfg.maxGapS)) {
             if (tracks.isNotEmpty()) stats.resets++
-            tracks.clear(); dt = 0.0
+            tracks.clear(); recentlyGone.clear(); dt = 0.0
         }
         lastT = timestampNs
         val hm = h?.takeIf { it.size == 9 }
@@ -361,14 +362,21 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         tr.gapDts.clear()
     }
 
-    /** OC-SORT ORU: from the state at the last observation, update along a straight virtual path to [o]. */
+    /**
+     * OC-SORT ORU: from the state at the last observation, update along a straight virtual path to [o]. The virtual
+     * boxes are spaced by time (OC-SORT spaces them by frame, its frames being evenly spaced; a dropped frame here
+     * would bend the path and skew the speed).
+     */
     private fun reUpdate(tr: Track, o: Observation) {
         val c = tr.savedCentre!!.copy(); val s = tr.savedSize!!.copy()
         val g = tr.gapDts.size
         val a = tr.lastObs
+        val total = tr.gapDts.sum()
+        var elapsed = 0.0
         for (i in 1 until g) {
-            val f = i.toDouble() / g
             val dt = tr.gapDts[i - 1]
+            elapsed += dt
+            val f = if (total > 0) elapsed / total else i.toDouble() / g
             c.predict(dt, s.size); s.predict(dt)
             val w = a[2] + f * (o.w - a[2]); val h = a[3] + f * (o.h - a[3])
             val cx = a[0] + a[2] / 2 + f * (o.cx - a[0] - a[2] / 2); val cy = a[1] + a[3] / 2 + f * (o.cy - a[1] - a[3] / 2)

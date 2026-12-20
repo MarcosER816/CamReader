@@ -104,6 +104,24 @@ class ObjectTrackerTest {
         assertEquals(45.0, tf.shown.single().vx, 3.0)
     }
 
+    /**
+     * ORU with uneven frame times (a dropped frame of 0.2 s inside the gap): the virtual path is spaced by time, not by
+     * frame count, so the re-found speed is the object's own (review pass of Phase 4).
+     */
+    @Test fun reUpdateFollowsTimeNotFrameCount() {
+        val t = ObjectTracker()
+        var tNs = 0L
+        var tf: TrackFrame? = null
+        for (i in 0..35) {
+            if (i > 0) tNs += if (i == 25) 200_000_000L else dtNs
+            val x = 40.0 + 45.0 * tNs / 1e9
+            tf = t.update(if (i in 25 until 35) emptyList() else listOf(box(x, 120.0)), null, tNs, 320, 240)
+        }
+        assertEquals(1L, t.stats.reUpdates)
+        println("re-found speed with a 0.2 s frame drop in the gap: ${tf!!.shown.single().vx} px/s (true 45)")
+        assertEquals(45.0, tf.shown.single().vx, 5.0)
+    }
+
     /** OC-SORT OCR: an object that stops while unseen is found at its last observed place, not where the prediction ran. */
     @Test fun recoveryOnTheLastObservation() {
         fun run(ocr: Boolean): Pair<Int, Int> {

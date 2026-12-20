@@ -126,22 +126,23 @@ setting passes, so the IMM (CV + coordinated turn) is shipped: on the 90°/s arc
   - the off-centre bearing rate equals the angle between two rays;
   - τ and the flag, with hysteresis;
   - (Vx, Vy, Vz) rebuilt from v/Z and Z.
-- `ObjectTrackerTest` (9 tests):
+- `ObjectTrackerTest` (10 tests):
   - lifecycle (lost for exactly 60 frames, then deleted);
   - a tentative track is dropped after one miss;
   - Phase 2 sightings confirm at once;
   - an object leaving the picture is deleted in < 20 frames;
   - predictor API (box, covariance growing with dt, null for an unknown id);
   - ego warp: a still object under a pan has under 10⁻¹² px/s of own speed (45 px/s without the warp);
-  - ORU after a 10-frame occlusion;
+  - ORU after a 10-frame occlusion, and with a 0.2 s dropped frame inside the gap (review pass);
   - OCR re-finds a drifted track (with OCR off the id changes 1 → 2);
   - the Phase 2 id hint.
 
 Printed by the unit tests (same run):
 
 ```
-ObjectTrackerTest: tests="9" skipped="0" failures="0" errors="0"
+ObjectTrackerTest: tests="10" skipped="0" failures="0" errors="0"
   without OCR: ids 1 → 2
+  re-found speed with a 0.2 s frame drop in the gap: 44.99804915172811 px/s (true 45)
   own speed of a still object under pan: with warp 1.8724202358711092E-13 px/s, without 45.1474629940691 px/s
 MotionFiltersTest: tests="5" skipped="0" failures="0" errors="0"
   turn prob straight 0.5524253276554996, turning 0.756919850176857, ω estimate 1.0923031487579378
@@ -158,21 +159,21 @@ are replayed from derived tracker input: boxes, homographies, gyro rotation and 
 the Phase 2 engine here, clean and with `FrameAugment` noise σ 8 and 10 % dropped frames with 3 ms jitter.
 
 ```
-public_crosswalk_close_call        0.07 min  frames 119  ids: tracks 30, Phase 2 blobs 38  id changes: tracks 8 (122.0/min), Phase 2 12 (183.1/min)  refound 46  restarts 20  lifetime median 29 frames  radial {APPROACHING=37, RECEDING=36, LATERAL=175}  ms median 0.200 p95 0.449
-public_alewife_intersection        0.07 min  frames 119  ids: tracks 11, Phase 2 blobs 13  id changes: tracks 1 (15.3/min), Phase 2 2 (30.5/min)  refound 3  restarts 6  lifetime median 67 frames  radial {APPROACHING=88, RECEDING=11, LATERAL=102}  ms median 0.046 p95 0.126
-public_red_light_cyclist           0.07 min  frames 119  ids: tracks 19, Phase 2 blobs 22  id changes: tracks 3 (45.8/min), Phase 2 5 (76.3/min)  refound 11  restarts 12  lifetime median 70 frames  radial {APPROACHING=183, RECEDING=56, LATERAL=154}  ms median 0.074 p95 0.172
-public_appleton_mass_ave           0.07 min  frames 119  ids: tracks 10, Phase 2 blobs 11  id changes: tracks 0 (0.0/min), Phase 2 0 (0.0/min)  refound 20  restarts 5  lifetime median 39 frames  radial {APPROACHING=0, RECEDING=10, LATERAL=33}  ms median 0.015 p95 0.065
-20261218_150938_compact_10s        0.17 min  frames 300  ids: tracks 86, Phase 2 blobs 104  id changes: tracks 9 (54.2/min), Phase 2 12 (72.3/min)  refound 252  restarts 143  lifetime median 69 frames  radial {APPROACHING=95, RECEDING=182, LATERAL=608}  ms median 0.117 p95 0.279
-20261218_165951_compact_10s        0.17 min  frames 300  ids: tracks 71, Phase 2 blobs 82  id changes: tracks 14 (84.3/min), Phase 2 18 (108.4/min)  refound 173  restarts 128  lifetime median 67 frames  radial {APPROACHING=124, RECEDING=33, LATERAL=500}  ms median 0.083 p95 0.215
-20261218_170307_compact_10s        0.17 min  frames 300  ids: tracks 70, Phase 2 blobs 86  id changes: tracks 5 (30.1/min), Phase 2 9 (54.2/min)  refound 79  restarts 54  lifetime median 62 frames  radial {APPROACHING=46, RECEDING=30, LATERAL=298}  ms median 0.058 p95 0.152
-public_crosswalk_close_call_noise8 0.07 min  frames 119  ids: tracks 22, Phase 2 blobs 29  id changes: tracks 4 (61.0/min), Phase 2 7 (106.8/min)  refound 25  restarts 20  lifetime median 39 frames  radial {APPROACHING=12, RECEDING=36, LATERAL=172}  ms median 0.032 p95 0.092
-public_crosswalk_close_call_drop10 0.06 min  frames 105  ids: tracks 28, Phase 2 blobs 37  id changes: tracks 11 (170.6/min), Phase 2 16 (248.2/min)  refound 40  restarts 22  lifetime median 26 frames  radial {APPROACHING=34, RECEDING=30, LATERAL=142}  ms median 0.026 p95 0.086
-public_alewife_intersection_noise8 0.07 min  frames 119  ids: tracks 22, Phase 2 blobs 29  id changes: tracks 2 (30.5/min), Phase 2 6 (91.5/min)  refound 26  restarts 20  lifetime median 66 frames  radial {APPROACHING=97, RECEDING=17, LATERAL=168}  ms median 0.052 p95 0.157
-public_alewife_intersection_drop10 0.06 min  frames 105  ids: tracks 10, Phase 2 blobs 12  id changes: tracks 3 (46.5/min), Phase 2 3 (46.5/min)  refound 5  restarts 7  lifetime median 65 frames  radial {APPROACHING=77, RECEDING=11, LATERAL=76}  ms median 0.020 p95 0.054
-public_red_light_cyclist_noise8    0.07 min  frames 119  ids: tracks 31, Phase 2 blobs 42  id changes: tracks 9 (137.3/min), Phase 2 13 (198.3/min)  refound 46  restarts 28  lifetime median 70 frames  radial {APPROACHING=87, RECEDING=147, LATERAL=305}  ms median 0.094 p95 0.322
-public_red_light_cyclist_drop10    0.06 min  frames 105  ids: tracks 12, Phase 2 blobs 17  id changes: tracks 2 (31.0/min), Phase 2 4 (62.0/min)  refound 22  restarts 15  lifetime median 74 frames  radial {APPROACHING=143, RECEDING=48, LATERAL=124}  ms median 0.034 p95 0.095
-public_appleton_mass_ave_noise8    0.07 min  frames 119  ids: tracks 8, Phase 2 blobs 8  id changes: tracks 0 (0.0/min), Phase 2 0 (0.0/min)  refound 14  restarts 14  lifetime median 40 frames  radial {APPROACHING=0, RECEDING=1, LATERAL=45}  ms median 0.014 p95 0.053
-public_appleton_mass_ave_drop10    0.06 min  frames 105  ids: tracks 11, Phase 2 blobs 12  id changes: tracks 1 (15.5/min), Phase 2 1 (15.5/min)  refound 13  restarts 8  lifetime median 16 frames  radial {APPROACHING=0, RECEDING=1, LATERAL=45}  ms median 0.011 p95 0.030
+public_crosswalk_close_call        0.07 min  frames 119  ids: tracks 30, Phase 2 blobs 38  id changes: tracks 8 (122.0/min), Phase 2 12 (183.1/min)  refound 46  restarts 20  lifetime median 29 frames  radial {APPROACHING=37, RECEDING=36, LATERAL=175}  ms median 0.184 p95 0.611
+public_alewife_intersection        0.07 min  frames 119  ids: tracks 11, Phase 2 blobs 13  id changes: tracks 1 (15.3/min), Phase 2 2 (30.5/min)  refound 3  restarts 6  lifetime median 67 frames  radial {APPROACHING=88, RECEDING=11, LATERAL=102}  ms median 0.039 p95 0.095
+public_red_light_cyclist           0.07 min  frames 119  ids: tracks 19, Phase 2 blobs 22  id changes: tracks 3 (45.8/min), Phase 2 5 (76.3/min)  refound 11  restarts 12  lifetime median 70 frames  radial {APPROACHING=183, RECEDING=56, LATERAL=154}  ms median 0.049 p95 0.147
+public_appleton_mass_ave           0.07 min  frames 119  ids: tracks 10, Phase 2 blobs 11  id changes: tracks 0 (0.0/min), Phase 2 0 (0.0/min)  refound 20  restarts 5  lifetime median 39 frames  radial {APPROACHING=0, RECEDING=10, LATERAL=33}  ms median 0.016 p95 0.054
+20261218_150938_compact_10s        0.17 min  frames 300  ids: tracks 86, Phase 2 blobs 104  id changes: tracks 9 (54.2/min), Phase 2 12 (72.3/min)  refound 252  restarts 143  lifetime median 69 frames  radial {APPROACHING=95, RECEDING=182, LATERAL=608}  ms median 0.113 p95 0.378
+20261218_165951_compact_10s        0.17 min  frames 300  ids: tracks 71, Phase 2 blobs 82  id changes: tracks 14 (84.3/min), Phase 2 18 (108.4/min)  refound 173  restarts 128  lifetime median 67 frames  radial {APPROACHING=124, RECEDING=33, LATERAL=500}  ms median 0.108 p95 0.277
+20261218_170307_compact_10s        0.17 min  frames 300  ids: tracks 70, Phase 2 blobs 86  id changes: tracks 5 (30.1/min), Phase 2 9 (54.2/min)  refound 79  restarts 54  lifetime median 62 frames  radial {APPROACHING=46, RECEDING=30, LATERAL=298}  ms median 0.068 p95 0.224
+public_crosswalk_close_call_noise8 0.07 min  frames 119  ids: tracks 22, Phase 2 blobs 29  id changes: tracks 4 (61.0/min), Phase 2 7 (106.8/min)  refound 25  restarts 20  lifetime median 39 frames  radial {APPROACHING=12, RECEDING=36, LATERAL=172}  ms median 0.057 p95 0.169
+public_crosswalk_close_call_drop10 0.06 min  frames 105  ids: tracks 28, Phase 2 blobs 37  id changes: tracks 11 (170.6/min), Phase 2 16 (248.2/min)  refound 40  restarts 22  lifetime median 26 frames  radial {APPROACHING=34, RECEDING=30, LATERAL=142}  ms median 0.029 p95 0.116
+public_alewife_intersection_noise8 0.07 min  frames 119  ids: tracks 22, Phase 2 blobs 29  id changes: tracks 2 (30.5/min), Phase 2 6 (91.5/min)  refound 26  restarts 20  lifetime median 66 frames  radial {APPROACHING=97, RECEDING=17, LATERAL=168}  ms median 0.052 p95 0.188
+public_alewife_intersection_drop10 0.06 min  frames 105  ids: tracks 10, Phase 2 blobs 12  id changes: tracks 3 (46.5/min), Phase 2 3 (46.5/min)  refound 5  restarts 7  lifetime median 65 frames  radial {APPROACHING=77, RECEDING=11, LATERAL=76}  ms median 0.020 p95 0.050
+public_red_light_cyclist_noise8    0.07 min  frames 119  ids: tracks 31, Phase 2 blobs 42  id changes: tracks 9 (137.3/min), Phase 2 13 (198.3/min)  refound 46  restarts 28  lifetime median 70 frames  radial {APPROACHING=87, RECEDING=147, LATERAL=305}  ms median 0.068 p95 0.245
+public_red_light_cyclist_drop10    0.06 min  frames 105  ids: tracks 12, Phase 2 blobs 17  id changes: tracks 2 (31.0/min), Phase 2 4 (62.0/min)  refound 22  restarts 15  lifetime median 74 frames  radial {APPROACHING=143, RECEDING=49, LATERAL=123}  ms median 0.030 p95 0.061
+public_appleton_mass_ave_noise8    0.07 min  frames 119  ids: tracks 8, Phase 2 blobs 8  id changes: tracks 0 (0.0/min), Phase 2 0 (0.0/min)  refound 14  restarts 14  lifetime median 40 frames  radial {APPROACHING=0, RECEDING=1, LATERAL=45}  ms median 0.012 p95 0.079
+public_appleton_mass_ave_drop10    0.06 min  frames 105  ids: tracks 11, Phase 2 blobs 12  id changes: tracks 1 (15.5/min), Phase 2 1 (15.5/min)  refound 13  restarts 8  lifetime median 16 frames  radial {APPROACHING=0, RECEDING=1, LATERAL=45}  ms median 0.010 p95 0.030
 ```
 
 | Clip | ids (tracks / Phase 2) | id changes per min (tracks / Phase 2) |
@@ -192,6 +193,35 @@ ground truth; device check T1 does that.
 **CSV of tracks** per frame (frame, t_s, id, state, seen, x, y, w, h, vx, vy, turn_rate, turn_prob, hits, lost_frames,
 blob_id, scale_rate, ttc_s, radial, angular_deg_s): Mark's clips in [phase4_tracks/](phase4_tracks/) (numbers only), all
 clips in the CI artifact `track-csv`.
+
+## Review pass (D-047: bugs, optimizations, errors, misconceptions)
+Done after the phase was built, at Mark's request. What was checked:
+- **Filters:**
+  - the IMM mixing and model-probability update against Blom & Bar-Shalom's steps;
+  - the turn step and its Jacobian (already tested);
+  - the Joseph-form updates;
+  - the size filter's robust update.
+- **Tracker:** the association stages, ORU, OCM, OCR, the lifecycle and the reset paths.
+- **Kinematics:** checked against its formulas.
+- **Wiring:** threads (the motion thread writes, the UI reads immutable frames and counters), the predictor's covariance indices, and the overlay.
+- **Numbers in D-046:** IoU 0.4776 for a square shifted by 0.25 of its diagonal along an axis.
+
+Found and fixed:
+1. **Bug, ORU spacing.** The virtual path after a gap was spaced by frame count, as in OC-SORT, whose frames are evenly spaced. Here a dropped frame inside the gap bent the path and skewed the re-found speed. New test `reUpdateFollowsTimeNotFrameCount`, with a 0.2 s frame drop inside a 10-frame gap:
+   - before the fix: 55.7 px/s for a true 45;
+   - after: 45.0 px/s.
+   - The path is now spaced by time.
+   - Effect elsewhere: the synthetic scenarios are unchanged (even frames). On the replays, one track-frame flag changed on `red_light_cyclist_drop10`, and a few CSV values changed in the third decimal on Mark's clips (jittered timestamps).
+2. **Bug, stale list after a reset.** A reset (motion restart, or a gap over 0.5 s) cleared the tracks but not the list of recently deleted ones. A new track in the new view could then count as a "suspected switch" against a box from the old view. The list is now cleared too; this only affects the diagnostics counter.
+3. **Misconception (Phase 2 code, used by Phase 4).** The field of view given to the gyro model and to the angular velocity comes from the lens's nominal focal length and ignores the zoom ratio:
+   - at survey zoom (0.6×, the ultrawide's full view) the focal length it implies is 2.0 % off the lens's own calibration (1453 px nominal vs 1425 px from LENS_INTRINSIC_CALIBRATION at full resolution; hFOV 96.9° vs 98.0°);
+   - once the camera zooms (Phase 6) it would be wrong by the zoom factor.
+   - Phase 5 replaces it with the camera model from the profile: calibration first, zoom and stream scaling included (D-048).
+
+Checked, no change needed:
+- The IMM's model probabilities: 0.55 straight is expected, because the turn model contains the straight one.
+- A lost track's gate widens while it is unseen. It is still limited by the scale check (sizes within 2×) and by the 2 s age limit; `OCCLUSION_LONG` and the crossing scenario pass with it.
+- Per-frame allocations: the tracker takes 0.07–0.38 ms per frame on the desktop, so there is nothing worth optimizing yet.
 
 ## Limitations (also in STATUS and D-046)
 - Real-world flag accuracy is unverified (device check T1).
