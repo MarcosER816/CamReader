@@ -234,6 +234,9 @@ is fixed-focus, so focus readings exist only while zoomed.
    - tap `Back to survey`.
    Also write down the person's real height (it moves every reading the same way: a 1.90 m person reads about 11 %
    near).
+   Two extra readings at 10 m, survey zoom (the app corrects both from gravity):
+   - the phone tilted down about 20° (the person still in the picture, low in it);
+   - the phone held sideways (landscape).
 3. **Z2 — Focus readings:** while zoomed, does the `focus:` line ever say `AF locked`? Does the distance line then show
    `(size+focus)`? At which distances? (On the tele the focus can only help up to about 30 m.)
 4. **Z3 — AF on the person:** while zoomed at 5 m, does the picture visibly focus on the person (the background
@@ -253,5 +256,7 @@ is fixed-focus, so focus readings exist only while zoomed.
 | 10 m | | | | |
 | 20 m | | | | |
 | 40 m (if possible) | | | | |
+| 10 m, phone tilted down ~20° | | — | — | |
+| 10 m, phone sideways | | — | — | |
 
 Plus: the person's height; Z2 focus usable yes / no (at which distances); Z3 AF on the person yes / no.

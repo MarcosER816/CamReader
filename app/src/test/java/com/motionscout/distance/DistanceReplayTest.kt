@@ -41,8 +41,7 @@ import kotlin.math.ln
 class DistanceReplayTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "testdata/public/sources.json").exists() }
     private val ids = listOf("crosswalk_close_call", "alewife_intersection", "red_light_cyclist", "appleton_mass_ave")
-    private val names = Json { ignoreUnknownKeys = true }
-        .decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
+    private val names = lenient.decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
     private val modelNames = mapOf(DetectModel.COCO to names.getValue(DetectModel.COCO.asset), DetectModel.OPEN_VOCAB to names.getValue(DetectModel.OPEN_VOCAB.asset))
     private val profile = DeviceCameraProfile.from(ProbeJson.decodeFromString(ProbeReport.serializer(),
         File(root, "app/src/test/resources/phase0_probe_poco_f7_ultra.json").readText()))
@@ -50,6 +49,8 @@ class DistanceReplayTest {
     private val outDir = File(root, "app/build/reports/distance").apply { mkdirs() }
 
     @Before fun load() = TestOpenCv.load()
+
+    private companion object { val lenient = Json { ignoreUnknownKeys = true } }
 
     private class Out(val trackFrames: Int, val shownFrames: Int, val tracks: Int, val nonFinite: Int, val summary: DistanceSummary)
 
@@ -95,9 +96,9 @@ class DistanceReplayTest {
         val s = stage.summary()
         fun med(l: List<Double>) = if (l.isEmpty()) Double.NaN else l.sorted()[l.size / 2]
         println(String.format(Locale.US, "%-22s %-6s tracks with a distance %2d, shown track-frames %4d of %4d; range by class (median m) %s; σ/Z median %.3f; " +
-            "frame-to-frame |Δ ln R| median %.4f (p90 %.4f); size measurements detector %d / motion %d",
+            "frame-to-frame |Δ ln R| median %.4f (p90 %.4f); size measurements detector %d / motion %d; gated out %s",
             id, variant, ids.size, shown, trackFrames, byClass.mapValues { String.format(Locale.US, "%.1f (n %d)", med(it.value), it.value.size) }, med(rel), med(steps),
-            if (steps.isEmpty()) Double.NaN else steps.sorted()[(steps.size * 9) / 10], s.detectorSizeMeasurements, s.motionSizeMeasurements))
+            if (steps.isEmpty()) Double.NaN else steps.sorted()[(steps.size * 9) / 10], s.detectorSizeMeasurements, s.motionSizeMeasurements, s.rejectedMeasurements))
         return Out(trackFrames, shown, ids.size, nonFinite, s)
     }
 

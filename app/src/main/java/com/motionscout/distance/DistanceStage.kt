@@ -35,8 +35,13 @@ data class TrackDistance(
     val size: DistanceMeasurement?,
     val focus: DistanceMeasurement?,
     val fused: DistanceFusion.Fused?,
-    /** Metric velocity (Vx, Vy, Vz) m/s in the camera frame (Phase 4's v/Z × Z); null without intrinsics. */
+    /** Metric velocity (Vx, Vy, Vz) m/s in the camera frame (Phase 4's angular velocity, this filter's Ż/Z); null without intrinsics. */
     val velocityMS: List<Double>?,
+    /** This frame's measurements left out by the outlier gate ("motion box", "detector box", "focus"). */
+    val rejected: List<String> = emptyList(),
+    /** Ż/Z (1/s) from the distances, and its σ: negative while approaching. */
+    val radialRate: Double = 0.0,
+    val radialRateSigma: Double = 0.0,
 )
 
 class DistanceFrame(val timestampNs: Long, val focal: FocalPx?, val tracks: Map<Int, TrackDistance>, val focusNote: String?)
@@ -52,6 +57,10 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
         var lastDetBox: List<Double>? = null
         /** The class whose size prior the filter has used (a label can fade between detector passes; the distance stays). */
         var cls: AppClass? = null
+        /** Detector-box measurements the filter has taken (motion boxes alone are less trusted). */
+        var detectorSizes = 0
+        /** Size measurements refused by the gate in a row. */
+        var gatedRun = 0
         var framesSinceSize = 0
     }
 
@@ -64,15 +73,34 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
     @Volatile var latest: DistanceFrame? = null; private set
     val stats = DistanceStats()
 
-    fun reset() { states.clear(); lastTs = Long.MIN_VALUE }
+    private var lastFocal: FocalPx? = null
 
-    fun onFrame(tf: TrackFrame, meta: FrameMeta?, rotationDegrees: Int, labels: Map<Int, TrackLabel>): DistanceFrame {
+    fun reset() { states.clear(); lastTs = Long.MIN_VALUE; lastFocal = null }
+
+    /**
+     * [vertical]: the world's vertical in camera axes from gravity ([Upright.cameraVertical]; null without an
+     * accelerometer, then the display rotation decides).
+     */
+    fun onFrame(tf: TrackFrame, meta: FrameMeta?, rotationDegrees: Int, labels: Map<Int, TrackLabel>, vertical: DoubleArray? = null): DistanceFrame {
         val dt = if (lastTs == Long.MIN_VALUE || tf.timestampNs <= lastTs) 0.0 else (tf.timestampNs - lastTs) / 1e9
         lastTs = tf.timestampNs
         if (dt in 1e-3..0.5) frameDt = 0.9 * frameDt + 0.1 * dt
         val zoom = meta?.zoomRatio?.toDouble()
-        val focal = model?.focalPx(meta?.physicalCameraId, zoom, tf.width, tf.height)
+        // A frame whose capture result has not arrived (no zoom, no lens) keeps the last frame's focal length: the
+        // survey zoom's would be 4× off while zoomed in (review pass). A lens change restarts the tracks anyway.
+        val known = meta?.zoomRatio != null || meta?.physicalCameraId != null
+        val focal = if (known || lastFocal == null) model?.focalPx(meta?.physicalCameraId, zoom, tf.width, tf.height)
+            else lastFocal?.takeIf { it.width == tf.width && it.height == tf.height }
+        if (known && focal != null) lastFocal = focal
         val lens = model?.lensFor(meta?.physicalCameraId, zoom)
+        stats.upright(when {
+            vertical == null -> "no gravity (display rotation)"
+            else -> when (Upright.axis(vertical, cfg.rollMaxDeg, cfg.pitchMaxDeg)) {
+                Upright.Axis.X -> "height along x"
+                Upright.Axis.Y -> "height along y (phone sideways)"
+                null -> "rolled or steep: no size estimate"
+            }
+        })
 
         // Focus: once per AF request, on the frame AF reports it locked (only then is the reading the object's).
         var focusNote: String? = null
@@ -92,33 +120,62 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
         }
 
         val out = HashMap<Int, TrackDistance>()
+        // One detector box, one track: fusion can match a detection to two blobs (review pass)
+        val detUsed = HashSet<List<Double>>()
         for (t in tf.shown) {
             val st = states[t.id]
-            st?.filter?.predict(dt, t.motion.scaleRate, t.motion.scaleRateSigma, cfg)
+            st?.filter?.predict(dt, cfg)
             st?.let { it.framesSinceSize++ }
             val label = labels[t.id]
             val cls = label?.cls?.takeIf { it != AppClass.UNKNOWN && it != AppClass.OTHER }
             val prior = cls?.let { priors.forClass(it) }
             var size: DistanceMeasurement? = null
             var usedDet: List<Double>? = null
-            if (prior != null && focal != null && t.seen) sizeMeasurement(t, label, cls, prior, focal, rotationDegrees, tf, st)?.let { (m, d) -> size = m; usedDet = d }
+            if (prior != null && focal != null && t.seen) sizeMeasurement(t, label, cls, prior, focal, rotationDegrees, tf, st, vertical, detUsed)?.let { (m, d) -> size = m; usedDet = d }
+            usedDet?.let { detUsed += it }
             val focus = focusFor?.takeIf { it.first == t.id }?.second
             val ms = listOfNotNull(size, focus)
             val fused = DistanceFusion.inverseVariance(ms)
             var s = st
+            val rejected = ArrayList<String>()
             for (m in ms) {
+                val fromDetector = m === size && usedDet != null
                 // A new class means another prior: the size factor learned against the old one no longer applies.
                 val newPrior = m.source == DistanceSource.SIZE && s?.cls != null && s.cls != cls
-                if (s == null || newPrior) { s = St(DistanceFilter.start(m)).also { n -> n.lastDetBox = s?.lastDetBox }; states[t.id] = s } else s.filter.add(m)
-                if (m.source == DistanceSource.SIZE) { s.framesSinceSize = 0; s.cls = cls }
+                // Outlier gate (review pass). A detector box that disagrees with a track built from motion boxes alone
+                // starts it again: the motion boxes were the outliers.
+                val sigmas = if (s == null || newPrior) 0.0 else s.filter.innovationSigmas(m)
+                // Lock-out guard: refused in a row, a measurement as trusted as the track's own (a detector box, or a motion
+                // box on a track without detector boxes) starts it again; a motion box never overrides detector boxes.
+                val trusted = m.source == DistanceSource.SIZE && s != null && (fromDetector || s.detectorSizes == 0)
+                val restart = s == null || newPrior || (sigmas > cfg.gateSigmas && trusted &&
+                    ((fromDetector && s.detectorSizes == 0) || s.gatedRun + 1 >= cfg.gateRestartAfter))
+                if (!restart && sigmas > cfg.gateSigmas) {
+                    val what = when { m.source == DistanceSource.FOCUS -> "focus"; fromDetector -> "detector box"; else -> "motion box" }
+                    rejected += what; stats.rejected(what)
+                    if (trusted) s?.let { it.gatedRun++ }
+                    if (m.source == DistanceSource.FOCUS) focusNote = String.format(java.util.Locale.US,
+                        "focus %.1f m rejected: %.1f σ from the track's %.1f m (AF on something else?)", m.depthM, sigmas, s?.filter?.depthM ?: Double.NaN)
+                    if (m.source == DistanceSource.SIZE) s?.framesSinceSize = 0 // the next motion box in MOTION_EVERY frames
+                    continue
+                }
+                if (restart) {
+                    if (s != null && !newPrior) stats.restarted()
+                    s = St(DistanceFilter.start(m, cfg)).also { n -> n.lastDetBox = s?.lastDetBox }; states[t.id] = s
+                } else s?.filter?.add(m)
+                val cur = s ?: continue
+                if (m.source == DistanceSource.SIZE) { cur.framesSinceSize = 0; cur.cls = cls; if (fromDetector || cur.detectorSizes == 0) cur.gatedRun = 0; if (fromDetector) cur.detectorSizes++ }
             }
             usedDet?.let { d -> s?.lastDetBox = d }
             size?.let { stats.size(usedDet != null) }
             val f = s?.filter ?: continue
             val (rx, ry) = if (focal != null) (t.cx - focal.cx) / focal.fx to (t.cy - focal.cy) / focal.fy else 0.0 to 0.0
             val range = rangeFromDepth(f.depthM, rx, ry)
+            // Metric velocity: Z·(ẋ + x·Ż/Z, ẏ + y·Ż/Z, Ż/Z) with Ż/Z from the distances (Phase 4's Motion3d with this rate)
+            val ax = t.motion.angularX; val ay = t.motion.angularY
+            val vel = if (ax != null && ay != null && focal != null) listOf(ax + rx * f.rate, ay + ry * f.rate, f.rate).map { it * f.depthM } else null
             out[t.id] = TrackDistance(t.id, (s.cls ?: cls)?.label, f.depthM, f.sigmaM, range, range * f.logSigma, f.logSigma <= cfg.showMaxRel,
-                f.sizeUpdates, f.focusUpdates, f.sizeFactor, size, focus, fused, t.motion.metric(f.depthM))
+                f.sizeUpdates, f.focusUpdates, f.sizeFactor, size, focus, fused, vel, rejected, f.rate, f.rateSigma)
         }
         states.keys.retainAll(tf.tracks.map { it.id }.toSet())
         val df = DistanceFrame(tf.timestampNs, focal, out, focusNote)
@@ -129,22 +186,23 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
 
     /**
      * The detector's box if a new one matched this track recently (it covers the whole object), its height carried to
-     * now by the track's scale rate; else the motion box, at most every [MOTION_EVERY] frames (its errors are
+     * now by the distance filter's rate; else the motion box, at most every [MOTION_EVERY] frames (its errors are
      * correlated from frame to frame and would otherwise count many times).
      */
     private fun sizeMeasurement(t: TrackOut, label: TrackLabel?, cls: AppClass, prior: SizePrior, focal: FocalPx, rot: Int, tf: TrackFrame,
-                                st: St?): Pair<DistanceMeasurement, List<Double>?>? {
+                                st: St?, vertical: DoubleArray?, detUsed: Set<List<Double>>): Pair<DistanceMeasurement, List<Double>?>? {
         val db = label?.detBox
         val age = label?.framesSinceMatch
-        if (db != null && age != null && age <= cfg.maxDetectorBoxAgeFrames && label.detCls == cls) {
+        if (db != null && age != null && age <= cfg.maxDetectorBoxAgeFrames && label.detCls == cls && db !in detUsed) {
             if (st?.lastDetBox == db) return null // this detection was used already; the next one comes within a few frames
-            val k = exp(t.motion.scaleRate * age * frameDt)
+            // size ∝ 1/Z: carried by the distance filter's own rate (the motion boxes' scale rate is not trusted, review pass)
+            val k = exp(-(st?.filter?.rate ?: 0.0) * age * frameDt)
             val w = (db[2] - db[0]) * k; val h = (db[3] - db[1]) * k
             val cx = (db[0] + db[2]) / 2; val cy = (db[1] + db[3]) / 2
-            return SizeDistance.estimate(cx - w / 2, cy - h / 2, w, h, tf.width, tf.height, rot, focal, prior, fromDetector = true, cfg = cfg)?.let { it to db }
+            return SizeDistance.estimate(cx - w / 2, cy - h / 2, w, h, tf.width, tf.height, rot, focal, prior, fromDetector = true, cfg = cfg, vertical = vertical)?.let { it to db }
         }
         if (st != null && st.framesSinceSize < MOTION_EVERY) return null
-        return SizeDistance.estimate(t.x, t.y, t.w, t.h, tf.width, tf.height, rot, focal, prior, fromDetector = false, cfg = cfg)?.let { it to null }
+        return SizeDistance.estimate(t.x, t.y, t.w, t.h, tf.width, tf.height, rot, focal, prior, fromDetector = false, cfg = cfg, vertical = vertical)?.let { it to null }
     }
 
     private fun contains(t: TrackOut, req: AfRequest, tf: TrackFrame): Boolean {
@@ -167,12 +225,18 @@ class DistanceStats(private val keep: Int = 1800) {
     private var detectorSizes = 0L
     private var motionSizes = 0L
     private val focusOutcomes = HashMap<String, Long>()
+    private val uprightFrames = HashMap<String, Long>()
+    private val rejectedCounts = HashMap<String, Long>()
+    private var restarts = 0L
     private val rel = ArrayDeque<Double>()
     private val depth = ArrayDeque<Double>()
     private var lastFocal: FocalPx? = null
 
     @Synchronized fun size(detector: Boolean) { if (detector) detectorSizes++ else motionSizes++ }
     @Synchronized fun focus(reason: String) { focusOutcomes.merge(reason, 1L, Long::plus) }
+    @Synchronized fun upright(how: String) { uprightFrames.merge(how, 1L, Long::plus) }
+    @Synchronized fun rejected(what: String) { rejectedCounts.merge(what, 1L, Long::plus) }
+    @Synchronized fun restarted() { restarts++ }
     @Synchronized fun onFrame(f: DistanceFrame) {
         frames++
         lastFocal = f.focal ?: lastFocal
@@ -184,7 +248,7 @@ class DistanceStats(private val keep: Int = 1800) {
     }
 
     @Synchronized fun summary() = DistanceSummary(frames, detectorSizes, motionSizes, focusOutcomes.toMap(), SummaryStat.of(depth.toList()),
-        SummaryStat.of(rel.toList()), lastFocal)
+        SummaryStat.of(rel.toList()), lastFocal, uprightFrames.toMap(), rejectedCounts.toMap(), restarts)
 }
 
 @Serializable
@@ -199,4 +263,10 @@ data class DistanceSummary(
     val rangeM: SummaryStat,
     val relSigma: SummaryStat,
     val lastFocal: FocalPx?,
+    /** Frames by how the object's height axis was chosen: gravity (along x, along y, or none) or the display rotation. */
+    val uprightFrames: Map<String, Long> = emptyMap(),
+    /** Measurements left out by the outlier gate, per kind. */
+    val rejectedMeasurements: Map<String, Long> = emptyMap(),
+    /** Track filters started again: a detector box against motion boxes only, or refused measurements in a row. */
+    val gateRestarts: Long = 0,
 )

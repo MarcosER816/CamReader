@@ -188,7 +188,7 @@ class DistanceTest {
         var fl: DistanceFilter? = null
         repeat(300) {
             val m = sizeM(biased * exp(0.07 * rnd.nextGaussian()), 0.07)
-            fl = fl?.also { f -> f.predict(1 / 30.0, 0.0, 0.0, DistanceConfig()); f.add(m) } ?: DistanceFilter.start(m)
+            fl = fl?.also { f -> f.predict(1 / 30.0, DistanceConfig()); f.add(m) } ?: DistanceFilter.start(m)
         }
         val f = fl!!
         val err = abs(ln(f.depthM / 10.0))
@@ -204,15 +204,33 @@ class DistanceTest {
             sizeOnly, f.depthM, 100 * f.logSigma, f.sizeFactor))
     }
 
-    @Test fun filterPredictsWithTheScaleRate() {
-        // d ln Z/dt = −d ln s/dt: an object whose size grows 20 %/s (approaching) for 1 s is at e^−0.2 of the distance
-        val f = DistanceFilter.start(DistanceMeasurement(DistanceSource.FOCUS, 20.0, 1.0, "f"))
-        val s0 = f.logSigma
-        repeat(30) { f.predict(1 / 30.0, 0.2, 0.05, DistanceConfig()) }
-        assertEquals(20.0 * exp(-0.2), f.depthM, 1e-9)
-        // the rate's own σ (0.05/s over 30 steps) and the random walk widen it: √(s0² + 30 × (0.05/30)² + 0.05² × 1)
-        assertEquals(sqrt(s0 * s0 + 30 * (0.05 / 30).let { it * it } + 0.0025), f.logSigma, 1e-9)
-        f.predict(0.0, 5.0, 1.0, DistanceConfig()); assertEquals(20.0 * exp(-0.2), f.depthM, 1e-9) // dt 0: no change
+    @Test fun filterLearnsTheRate() {
+        // Prediction: u += v·dt; σ² grows by dt²·σ_v² + random walk. From a start the rate is 0 ± 0.5/s.
+        val cfg = DistanceConfig()
+        val f0 = DistanceFilter.start(DistanceMeasurement(DistanceSource.FOCUS, 20.0, 1.0, "f"))
+        val s0 = f0.logSigma; val sv = f0.rateSigma
+        f0.predict(1.0, cfg)
+        assertEquals(20.0, f0.depthM, 1e-9) // rate 0: no change
+        assertEquals(sqrt(s0 * s0 + sv * sv + 0.05 * 0.05), f0.logSigma, 1e-9)
+        f0.predict(0.0, cfg); assertEquals(20.0, f0.depthM, 1e-9) // dt 0: no change
+        // A person walking toward the phone at 2 m/s from 20 m, detector boxes at 10 Hz (5 % noise): after 3 s the
+        // filter has learned Ż/Z = −2/Z and follows the distance between measurements
+        val rnd = Random(11)
+        val prior = 0.1 / 1.683
+        var f: DistanceFilter? = null
+        var z = 20.0
+        for (k in 0 until 90) {
+            if (k > 0) { f!!.predict(1 / 30.0, cfg); z -= 2.0 / 30 }
+            if (k % 3 == 0) {
+                val m = DistanceMeasurement(DistanceSource.SIZE, z * exp(0.05 * rnd.nextGaussian()), z * sqrt(0.05 * 0.05 + prior * prior), "s", prior)
+                f = f?.also { it.add(m) } ?: DistanceFilter.start(m)
+            }
+        }
+        val ff = f!!
+        p(String.format(Locale.US, "rate: walking 2 m/s from 20 m, after 3 s at %.1f m: filter %.2f m, Ż/Z %.3f ± %.3f /s (truth %.3f)", z, ff.depthM, ff.rate, ff.rateSigma, -2 / z))
+        assertEquals(-2 / z, ff.rate, 3 * ff.rateSigma)
+        assertTrue(ff.rateSigma < 0.1)
+        assertEquals(z, ff.depthM, 2.5 * ff.sigmaM)
     }
 
     @Test fun priorsTable() {

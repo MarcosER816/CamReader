@@ -143,7 +143,10 @@ class SurveySession(private val context: Context) {
             if (detectEnabled) detection?.onMotion(r, t.blobs)
             // Phase 5 (D-048): distances from this frame's labels and camera metadata.
             val meta = camera.metaCache.get(r.timestampNs)
-            distance.onFrame(t.tracks, meta, r.rotationDegrees, if (detectEnabled) detection?.labels.orEmpty() else emptyMap())
+            // Review pass (D-048): the world's vertical from gravity; the app is locked to portrait, the phone may not be.
+            val vertical = com.motionscout.distance.Upright.cameraVertical(
+                accel.buffer.range(r.timestampNs - distance.cfg.gravityWindowNs, r.timestampNs), MotionEngine.DEFAULT_GYRO_AXES)
+            distance.onFrame(t.tracks, meta, r.rotationDegrees, if (detectEnabled) detection?.labels.orEmpty() else emptyMap(), vertical)
             maybeFocus(t.tracks, meta)
         },
     ) else null

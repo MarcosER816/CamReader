@@ -104,7 +104,7 @@ class DistanceStageTest {
             if (z < 10.0 - 1e-6) break
             last = frame(w, n, t, 1, z, -2.0, "3", 0.6f, hTrue, rnd)
             sizeUw = last!!.size ?: sizeUw
-            if (marks.isNotEmpty() && z <= marks[0] + 1e-6) { rec("UW 0.6× at ${marks[0].toInt()} m (walking)", last!!, z); marks.removeAt(0) }
+            if (marks.isNotEmpty() && z <= marks[0] + 1e-6) { rec("UW 0.6× at ${marks[0].toInt()} m (walking)", last, z); marks.removeAt(0) }
             t += dtNs; n++; k++
         }
         // An AF request on the UW (fixed focus): no value, and the stage says why
@@ -123,7 +123,7 @@ class DistanceStageTest {
         val withFocus = frame(w, n, t, 2, 10.0, 0.0, "4", 2.4f, hTrue, rnd, (1 / 10.4).toFloat(), 4)!!
         t += dtNs; n++
         res["focusNoteOk"] = if (w.stage.latest!!.focusNote == "ok") 1.0 else 0.0
-        res["focusFilterRel"] = withFocus.sigmaM / withFocus.depthM; res["beforeFocusRel"] = tele!!.sigmaM / tele!!.depthM
+        res["focusFilterRel"] = withFocus.sigmaM / withFocus.depthM; res["beforeFocusRel"] = tele!!.sigmaM / tele.depthM
         res["focusOnlyThisFrame"] = if (withFocus.focus != null && withFocus.fused != null) 1.0 else 0.0
         rec("tele 2.4× at 10 m, + focus", withFocus, 10.0)
         // The same request is read once only
@@ -132,7 +132,7 @@ class DistanceStageTest {
         res["singleRelUw"] = sizeUw!!.logSigma
         res["singleRelTele"] = sizeTele!!.logSigma
         println(String.format(Locale.US, "  one detector measurement at 10 m: UW %.1f px → σ %.1f %%; tele %.1f px → σ %.1f %%",
-            sizeUw!!.depthM.let { 139.031 * 1.683 / it }, 100 * sizeUw!!.logSigma, sizeTele!!.depthM.let { 549.316 * 1.683 / it }, 100 * sizeTele!!.logSigma))
+            sizeUw.depthM.let { 139.031 * 1.683 / it }, 100 * sizeUw.logSigma, sizeTele.depthM.let { 549.316 * 1.683 / it }, 100 * sizeTele.logSigma))
         val s = w.stage.summary()
         println("  summary: detector sizes ${s.detectorSizeMeasurements}, motion sizes ${s.motionSizeMeasurements}, focus ${s.focusOutcomes}")
         res["focusOkCount"] = (s.focusOutcomes["ok"] ?: 0L).toDouble()
@@ -156,6 +156,75 @@ class DistanceStageTest {
             assertEquals(1.0, r["focusOnlyThisFrame"]!!, 0.0)
             assertTrue(r["focusFilterRel"]!! < r["beforeFocusRel"]!!)
         }
+    }
+
+    /**
+     * Review pass: the outlier gate. A person standing at 10 m (main lens, 320 × 240 work frame). [boxScale] scales the
+     * motion box (a motion box over part of the person), [det] whether a fresh detector box comes with the frame,
+     * [focusM] a focus reading (AF locked) on this frame.
+     */
+    private fun still(st: DistanceStage, n: Int, det: Boolean, boxScale: Double = 1.0, focusM: Double? = null, lens: String = "2", zoom: Float = 1f,
+                      detScale: Double = 1.0): DistanceFrame {
+        val f = model.focalPx(lens, zoom.toDouble(), 320, 240)!!
+        val ext = f.fx * 1.683 / 10.0
+        val cx = f.cx; val cy = f.cy
+        val bw = ext * boxScale; val bh = 0.35 * ext
+        val tNs = 1_000_000_000L + n * 33_333_333L
+        val tr = TrackOut(5, TrackState.CONFIRMED, true, cx - bw / 2, cy - bh / 2, bw, bh, 0.0, 0.0, 0.0, 0.0, n, n, 0, 5, motion(10.0, 0.0, cx, cy))
+        val de = ext * detScale
+        val box = listOf(cx - de / 2, cy - bh / 2, cx + de / 2 + n * 1e-9, cy + bh / 2) // a new list per pass
+        val label = if (det) TrackLabel(AppClass.PERSON, 3.0, Region.GROUND, "person", 0, box, AppClass.PERSON)
+            else TrackLabel(AppClass.PERSON, 3.0, Region.GROUND, "person", 100, null, null)
+        if (focusM != null) st.afRequest = AfRequest(5, 0.5, 0.5, tNs - 1)
+        val tf = TrackFrame(tNs, 320, 240, f.intrinsics(), listOf(tr), emptyMap(), emptyMap(), emptyList(), 0.0)
+        val meta = FrameMeta(tNs, zoomRatio = zoom, physicalCameraId = lens, focusDistanceDiopters = focusM?.let { (1 / it).toFloat() }, afState = focusM?.let { 4 })
+        return st.onFrame(tf, meta, 90, mapOf(5 to label))
+    }
+
+    @Test fun outlierGate() {
+        // 1. Detector boxes, then a motion box over an eighth of the person (it says 80 m): left out
+        val a = DistanceStage(model, priors)
+        var n = 0
+        repeat(30) { still(a, n++, det = it % 3 == 0) }
+        var d = a.latest!!.tracks[5]!!
+        assertEquals(10.0, d.depthM, 0.5)
+        repeat(40) { d = still(a, n++, det = false, boxScale = 1 / 8.0).tracks[5]!! }
+        assertEquals(10.0, d.depthM, 1.0)
+        assertTrue(a.summary().rejectedMeasurements.getValue("motion box") >= 3)
+        // 2. A track that started on bad motion boxes: the first detector box starts it again
+        val b = DistanceStage(model, priors)
+        n = 0
+        repeat(25) { still(b, n++, det = false, boxScale = 1 / 8.0) }
+        assertTrue(b.latest!!.tracks[5]!!.depthM > 40)
+        d = still(b, n++, det = true).tracks[5]!!
+        assertEquals(10.0, d.depthM, 0.5); assertTrue(d.rejected.isEmpty())
+        // 2b. Lock-out: the detector boxes now say 5 m (another object took the track) — refused twice, then the track
+        // starts again from the third
+        val e = DistanceStage(model, priors)
+        n = 0
+        repeat(30) { still(e, n++, det = it % 3 == 0) }
+        val far = (0 until 9).map { still(e, n++, det = it % 3 == 0, detScale = 2.0).tracks[5]!! }
+        assertEquals(2, e.summary().rejectedMeasurements.getValue("detector box").toInt())
+        assertEquals(5.0, far.last().depthM, 0.3); assertEquals(1L, e.summary().gateRestarts)
+        // 3. AF locked on something nearer (a fence at 3 m, ±7 %) for a person the size says is at 10 m (tele): left out,
+        // and the HUD says so
+        val c = DistanceStage(model, priors)
+        n = 0
+        repeat(30) { still(c, n++, det = it % 3 == 0, lens = "4", zoom = 2.4f) }
+        d = still(c, n++, det = false, focusM = 3.0, lens = "4", zoom = 2.4f).tracks[5]!!
+        assertEquals(listOf("focus"), d.rejected); assertEquals(0, d.focusUpdates)
+        assertTrue(c.latest!!.focusNote!!.contains("rejected"))
+        // AF on the far background (30 m, next to the tele's 31.6 m hyperfocal distance) is ±72 %: within the gate,
+        // and it barely moves the distance
+        val before = c.latest!!.tracks[5]!!.depthM
+        d = still(c, n++, det = false, focusM = 30.0, lens = "4", zoom = 2.4f).tracks[5]!!
+        assertEquals(1, d.focusUpdates); assertEquals(before, d.depthM, 0.02 * before)
+        // ... while a reading that agrees (10.5 m) is used
+        d = still(c, n++, det = false, focusM = 10.5, lens = "4", zoom = 2.4f).tracks[5]!!
+        assertEquals(2, d.focusUpdates)
+        println(String.format(Locale.US, "outlier gate: %s (bad motion boxes; distance stays %.2f m), restart on the first detector box → %.2f m, " +
+            "AF on a fence at 3 m: %s, AF at 30 m: moved %.2f → %.2f m", a.summary().rejectedMeasurements, a.latest!!.tracks[5]!!.depthM,
+            b.latest!!.tracks[5]!!.depthM, c.summary().rejectedMeasurements, before, c.latest!!.tracks[5]!!.depthM))
     }
 
     @Test fun unknownClassAndCutOffBoxesGiveNoDistance() {

@@ -1079,21 +1079,26 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     close up on the tele; whether the readings are usable at all is a device check.
 - **Fusion (`DistanceFusion`).** Inverse-variance weights in ln Z: the errors are relative (a share of the distance), so
   the log keeps the weighting fair and the result unbiased in ratio.
-- **Track filter (`DistanceFilter`).** A Kalman filter on [u = ln Z, b = ln(H_true / H_prior)].
+- **Track filter (`DistanceFilter`).** A Kalman filter on [u = ln Z, v = Ż/Z, b = ln(H_true / H_prior)].
   - A size measurement sees u − b with its box and focal-length noise. b starts at 0 ± the prior's spread and never
     drifts, so repeated size measurements average their noise but not the prior's error: one person is 1.90 m tall on
     every frame.
   - A one-state filter would treat that error as noise. For 300 frames of a 1.90 m man at 10 m (each ±9.2 %) it would
-    claim ±0.5 % (0.092 / √300, computed, not run) around 9.0 m, a false certainty. The two-state filter (test) says
-    9.00 m ± 6.4 %, and the truth is 1.6 σ away.
+    claim ±0.5 % (0.092 / √300, computed, not run) around 9.0 m, a false certainty. This filter (test) says
+    8.93 m ± 6.8 %, and the truth is 1.7 σ away.
   - A focus measurement sees u alone: with both, the filter learns the object's own size (test: size factor 1.136,
     truth 1.129).
-  - Between measurements u follows the track's scale rate (Phase 4: d ln Z/dt = −d ln s/dt), and its σ grows by the
-    rate's σ and a 0.05/√s random walk.
+  - v is learned from the measurements (review pass: the first version followed Phase 4's motion-box scale rate, which
+    drove distances far off on the public clips). u follows v between measurements; v may change by 0.1/s per √s, and
+    u has a 0.05/√s random walk on top.
+  - Outlier gate: a measurement more than 3 σ from the filter's expectation is left out. Exceptions:
+    - a detector box starts again a track built from motion boxes alone;
+    - three refused measurements in a row that are as trusted as the track's own also start it again (no lock-out);
+    - a motion box never overrides detector boxes.
   - Shown when σ/Z ≤ 0.6.
   - A change of class (another prior) restarts the track's filter.
-  - The overlay and the export give the range R = Z √(1 + x² + y²) (what a tape measure gives), and the metric velocity
-    (Vx, Vy, Vz) = Phase 4's v/Z × Z.
+  - The overlay and the export give the range R = Z √(1 + x² + y²) (what a tape measure gives), and the metric
+    velocity Z·(ẋ + x·v, ẏ + y·v, v), with Phase 4's angular velocity and this filter's v.
 - **"Use the zoom to approximate distance" (task 4).** After zooming in, the object has more pixels and the next
   measurements weigh more.
   - Synthetic: one detector measurement at 10 m is ±9.3 % at 24 px on the ultrawide, ±8.7 % at 93 px on the tele (the
@@ -1114,7 +1119,7 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   length per lens and zoom). Phase 6's photo sidecar takes the same `TrackDistance` record; there are no photos before
   Phase 6.
 - **Target.** ±25 % for 5–20 m (MASTER_PROMPT), unchanged.
-  - Synthetic walk (people 1.55, 1.683 and 1.90 m, 40 → 10 m, then the tele): every estimate within ±14 % and within
+  - Synthetic walk (people 1.55, 1.683 and 1.90 m, 40 → 10 m, then the tele): every estimate within ±15 % and within
     2.2 σ.
   - Real accuracy is the device check (tape measure).
 - **Limitations.**
@@ -1127,6 +1132,25 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     a device check.
   - Focus σ values are assumptions.
   - The public-clip replay has no truth (unknown cameras): it checks the path, not the accuracy.
+- **Review pass (D-047)** (details in PHASE_5.md):
+  - The object's height axis and the phone's tilt now come from gravity (accelerometer, device → camera by the D-033
+    gyro mapping), not from the display rotation. The app is locked to portrait, so the rotation always said 90°:
+    sideways, a person at 10 m read 33 m; tilted 30°, up to +39 %. The foreshortening k = |d_a − d_z·p_a| at the box
+    centre is exact for a vertical segment. No estimate when the vertical is between the image axes (30°–60° roll) or
+    the camera points more than 60° up or down.
+  - Frames without camera metadata keep the last focal length.
+  - One detector box serves one track per frame.
+  - Outlier gate: a measurement more than 3 σ from the track's filter is left out (a motion box over part of the object,
+    AF on something nearer). A detector box restarts a track built from motion boxes alone; three trusted refusals in a
+    row restart it too.
+  - Misconception: the Phase 4 scale rate (from motion boxes, sizes compensated by the frame's homography when there
+    is no gyro) as the distance's rate. On the public clips it drove a car the detector saw at 3–4 m down to 0.5 m,
+    and the gate then refused every right box (up to 52 of 120). The filter now learns Ż/Z from its own measurements:
+    refusals fell to 4–9 per clip (5–8 % of detector boxes), and frame-to-frame changes fell, e.g. a median 0.0171 →
+    0.0043 of ln R (red light, clean, against the Phase 5 commit). Still more refusals than a 5 % box noise would give (0.3 %): real detector boxes on these clips
+    are noisier. The phone's own noise is a device check.
+  - `focusOn` always calls back.
+  - The reported class is the one whose prior the distance uses; a class change restarts the filter.
 - **Rejected.**
   - Car length or width (they change with the view).
   - Fusing in metres: with σ = r·Z the nearer estimate gets the smaller σ and more weight, so the result leans near.

@@ -74,35 +74,68 @@ data class DistanceConfig(
     val focusCalApproxHyperfocals: Double = 0.5,
     /** Time between the AF scan and the reading (s): an approaching object moves meanwhile (assumed). */
     val afLatencyS: Double = 0.3,
-    /** The distance filter's random walk in ln Z (1/√s), on top of the scale rate's own uncertainty. */
+    /** The distance filter's random walk in ln Z (1/√s), on top of its rate's own uncertainty. */
     val logRandomWalk: Double = 0.05,
+    /**
+     * How fast Ż/Z may change (1/s per √s). It sets how well the rate is known: with detector boxes at 10 Hz (5 %), about
+     * ±0.07/s at 0.1 (computed: steady-state Kalman); 0.3 would leave ±0.19/s, no better than not knowing it.
+     */
+    val rateWalk: Double = 0.1,
+    /** Ż/Z at a track's first measurement: 0 ± this (1/s; 0.5: 5 m/s at 10 m). */
+    val rateStart: Double = 0.5,
+    /** Size measurements refused by the gate this many times in a row start the track's filter again (no lock-out). */
+    val gateRestartAfter: Int = 3,
     /** A track's distance is shown once its σ is below this share of the distance. */
     val showMaxRel: Double = 0.6,
+    /**
+     * Gravity (review pass): an upright object's height is measured along the image axis the vertical is within this
+     * many degrees of; between the two axes the box mixes height and width, and there is no size estimate.
+     */
+    val rollMaxDeg: Double = 30.0,
+    /** ... and none when the camera points more than this many degrees up or down. */
+    val pitchMaxDeg: Double = 60.0,
+    /** Accelerometer samples averaged for gravity (ns): steps (about 2 Hz) average out over a second. */
+    val gravityWindowNs: Long = 1_000_000_000L,
+    /**
+     * Outlier gate (review pass): a measurement further than this many σ (its own and the filter's) from what the
+     * track's filter expects is not used: a motion box over part of the object, AF on the background.
+     */
+    val gateSigmas: Double = 3.0,
 )
 
 object SizeDistance {
     /**
-     * Z = f × H / h (pinhole, MASTER_PROMPT Phase 5 task 2) from a box ([x], [y], [w], [h] in [frameW] × [frameH] work px)
-     * of an object of real height [prior]. The object's height runs along the frame's x axis when the frame is shown
-     * rotated by 90° or 270° (portrait: the sensor's long side is horizontal in the sensor frame), else along y.
+     * Z = f × H × k / h (pinhole, MASTER_PROMPT Phase 5 task 2) from a box ([x], [y], [w], [h] in [frameW] × [frameH]
+     * work px) of an upright object of real height [prior].
+     *  - [vertical]: the world's vertical in camera axes ([Upright.cameraVertical], from gravity). The height runs along
+     *    the image axis the vertical is closest to; k is its foreshortening when the phone is tilted up or down
+     *    ([Upright.foreshortening]). Null when the vertical lies between the axes or along the view.
+     *  - Without gravity (replays): along the frame's x axis when the frame is shown rotated by 90° or 270° (the app is
+     *    portrait: the sensor's long side is the phone's vertical), else along y; k = 1.
      * Null when the box touches the edge along that axis (it may be cut off) or is degenerate.
      */
     fun estimate(x: Double, y: Double, w: Double, h: Double, frameW: Int, frameH: Int, rotationDegrees: Int,
-                 f: FocalPx, prior: SizePrior, fromDetector: Boolean, cfg: DistanceConfig = DistanceConfig()): DistanceMeasurement? {
-        val alongX = rotationDegrees == 90 || rotationDegrees == 270
+                 f: FocalPx, prior: SizePrior, fromDetector: Boolean, cfg: DistanceConfig = DistanceConfig(),
+                 vertical: DoubleArray? = null): DistanceMeasurement? {
+        val axis = if (vertical != null) Upright.axis(vertical, cfg.rollMaxDeg, cfg.pitchMaxDeg) ?: return null
+            else if (rotationDegrees == 90 || rotationDegrees == 270) Upright.Axis.X else Upright.Axis.Y
+        val alongX = axis == Upright.Axis.X
         val ext = if (alongX) w else h
         val lo = if (alongX) x else y
         val size = if (alongX) frameW else frameH
         val focal = if (alongX) f.fx else f.fy
         if (ext <= 0 || prior.meanM <= 0) return null
         if (lo < cfg.edgePx || lo + ext > size - cfg.edgePx) return null
-        val z = focal * prior.meanM / ext
+        val k = if (vertical == null) 1.0 else
+            Upright.foreshortening(vertical, axis, if (alongX) (x + w / 2 - f.cx) / f.fx else (y + h / 2 - f.cy) / f.fy)
+        if (k < 0.2) return null
+        val z = focal * prior.meanM * k / ext
         val boxRel = (if (fromDetector) cfg.detectorBoxRel else cfg.motionBoxRel) + cfg.boxPx / ext
         val priorRel = prior.sdM / prior.meanM
         val rel = sqrt(priorRel * priorRel + boxRel * boxRel + f.relSigma * f.relSigma)
         return DistanceMeasurement(DistanceSource.SIZE, z, z * rel, priorRel = priorRel, detail =
-            String.format(java.util.Locale.US, "%s %.2f±%.2f m over %.1f px (%s box), f %.1f px", prior.cls.lowercase(), prior.meanM, prior.sdM, ext,
-                if (fromDetector) "detector" else "motion", focal))
+            String.format(java.util.Locale.US, "%s %.2f±%.2f m over %.1f px (%s box), f %.1f px, along %s%s", prior.cls.lowercase(), prior.meanM, prior.sdM, ext,
+                if (fromDetector) "detector" else "motion", focal, if (alongX) "x" else "y", if (vertical == null) "" else String.format(java.util.Locale.US, ", tilt factor %.3f", k)))
     }
 }
 
@@ -160,55 +193,80 @@ object DistanceFusion {
 
 /**
  * A track's distance over time (MASTER_PROMPT Phase 5 task 4, "feed Z into the track's state, smooth over time"): a
- * Kalman filter on x = [u, b], u = ln Z and b = ln(H_true / H_prior), the object's own size against its class prior.
+ * Kalman filter on x = [u, v, b], u = ln Z, v = du/dt = Ż/Z, b = ln(H_true / H_prior), the object's own size against its
+ * class prior.
  *  - A size measurement sees u − b (f·H_prior/h = Z·H_prior/H_true) with its box and focal-length noise; b starts at
  *    0 ± the prior's relative spread and never drifts. So repeated size measurements average their noise but not the
  *    prior's error: one person is 1.60 m tall on every frame.
  *  - A focus measurement sees u alone: with both, the filter learns b (the object's real size).
- *  - Between measurements u follows the track's own scale rate (Phase 4): d ln Z/dt = −d ln s/dt, so an approaching
- *    object's distance keeps falling between detector passes; the rate's uncertainty and a small random walk widen it.
+ *  - v is learned from the measurements themselves (review pass): the Phase 4 scale rate of the motion boxes drove the
+ *    distance far off on the public clips (a car the detector saw at 3.5 m reached 0.5 m), and the outlier gate then
+ *    refused the right boxes. u follows v between measurements; v may change by [DistanceConfig.rateWalk] per √s.
  */
-class DistanceFilter private constructor(private var u: Double, private var b: Double, private val p: DoubleArray) {
+class DistanceFilter private constructor(private var u: Double, private var v: Double, private var b: Double, private val p: DoubleArray) {
     val depthM: Double get() = exp(u)
     val logSigma: Double get() = sqrt(max(p[0], 0.0))
     val sigmaM: Double get() = depthM * logSigma
+    /** Ż/Z (1/s) from the distances: negative while approaching. */
+    val rate: Double get() = v
+    val rateSigma: Double get() = sqrt(max(p[4], 0.0))
     /** The object's size relative to its prior, exp(b) (1 = as the prior says). */
     val sizeFactor: Double get() = exp(b)
     var sizeUpdates = 0; private set
     var focusUpdates = 0; private set
     private var priorSet = false
 
-    fun predict(dt: Double, scaleRate: Double, scaleRateSigma: Double, cfg: DistanceConfig) {
+    /** x ← F x, P ← F P Fᵀ + Q, F = [[1, dt, 0], [0, 1, 0], [0, 0, 1]]. P is row-major 3 × 3. */
+    fun predict(dt: Double, cfg: DistanceConfig) {
         if (dt <= 0) return
-        u -= scaleRate * dt
-        p[0] += (scaleRateSigma * dt).let { it * it } + cfg.logRandomWalk * cfg.logRandomWalk * dt
+        u += v * dt
+        val p00 = p[0] + 2 * dt * p[1] + dt * dt * p[4]
+        val p01 = p[1] + dt * p[4]
+        val p02 = p[2] + dt * p[5]
+        p[0] = p00 + cfg.logRandomWalk * cfg.logRandomWalk * dt
+        p[1] = p01; p[3] = p01; p[2] = p02; p[6] = p02
+        p[4] += cfg.rateWalk * cfg.rateWalk * dt
     }
 
-    /** A measurement z = h·x + noise (variance [r]), h = (1, hb). */
+    private fun h(m: DistanceMeasurement) = if (m.source == DistanceSource.SIZE) -1.0 else 0.0
+    private fun r(m: DistanceMeasurement) = if (m.source == DistanceSource.SIZE) m.noiseLogSigma * m.noiseLogSigma else m.logSigma * m.logSigma
+
+    /** How many σ [m] is from what the filter expects (its innovation over √S). */
+    fun innovationSigmas(m: DistanceMeasurement): Double {
+        val hb = h(m)
+        val pb = if (m.source == DistanceSource.SIZE && !priorSet) m.priorRel * m.priorRel else p[8]
+        val cross = if (m.source == DistanceSource.SIZE && !priorSet) 0.0 else p[2]
+        val s = p[0] + 2 * hb * cross + hb * hb * pb + r(m)
+        return abs(ln(m.depthM) - (u + hb * b)) / sqrt(max(s, 1e-12))
+    }
+
+    /** A measurement z = h·x + noise (variance [r]), h = (1, 0, hb). */
     private fun update(z: Double, hb: Double, r: Double) {
-        val ph0 = p[0] + hb * p[1]; val ph1 = p[2] + hb * p[3] // P·hᵀ
-        val s = ph0 + hb * ph1 + r
-        val k0 = ph0 / s; val k1 = ph1 / s
+        val ph = DoubleArray(3) { i -> p[3 * i] + hb * p[3 * i + 2] } // P·hᵀ
+        val s = ph[0] + hb * ph[2] + r
         val y = z - (u + hb * b)
-        u += k0 * y; b += k1 * y
-        // P − K·S·Kᵀ (symmetric)
-        val p00 = p[0] - k0 * k0 * s; val p01 = p[1] - k0 * k1 * s; val p11 = p[3] - k1 * k1 * s
-        p[0] = p00; p[1] = p01; p[2] = p01; p[3] = max(p11, 0.0)
+        u += ph[0] / s * y; v += ph[1] / s * y; b += ph[2] / s * y
+        for (i in 0 until 3) for (j in 0 until 3) p[3 * i + j] -= ph[i] * ph[j] / s // P − K S Kᵀ
+        p[8] = max(p[8], 0.0)
     }
 
     fun add(m: DistanceMeasurement) {
         when (m.source) {
             DistanceSource.SIZE -> {
-                if (!priorSet) { p[3] = m.priorRel * m.priorRel; p[1] = 0.0; p[2] = 0.0; priorSet = true }
-                update(ln(m.depthM), -1.0, m.noiseLogSigma * m.noiseLogSigma); sizeUpdates++
+                if (!priorSet) { p[8] = m.priorRel * m.priorRel; p[2] = 0.0; p[6] = 0.0; p[5] = 0.0; p[7] = 0.0; priorSet = true }
+                update(ln(m.depthM), -1.0, r(m)); sizeUpdates++
             }
-            DistanceSource.FOCUS -> { update(ln(m.depthM), 0.0, m.logSigma * m.logSigma); focusUpdates++ }
+            DistanceSource.FOCUS -> { update(ln(m.depthM), 0.0, r(m)); focusUpdates++ }
         }
     }
 
     companion object {
-        /** A broad start (σ of ln Z = 2: a factor of e² either way) at the first measurement, which is then applied. */
-        fun start(m: DistanceMeasurement) = DistanceFilter(ln(m.depthM), 0.0, doubleArrayOf(4.0, 0.0, 0.0, 0.0)).also { it.add(m) }
+        /**
+         * A broad start at the first measurement, which is then applied: σ of ln Z = 2 (a factor of e² either way), the
+         * rate 0 ± [DistanceConfig.rateStart] per second.
+         */
+        fun start(m: DistanceMeasurement, cfg: DistanceConfig = DistanceConfig()) =
+            DistanceFilter(ln(m.depthM), 0.0, 0.0, doubleArrayOf(4.0, 0.0, 0.0, 0.0, cfg.rateStart * cfg.rateStart, 0.0, 0.0, 0.0, 0.0)).also { it.add(m) }
     }
 }
 

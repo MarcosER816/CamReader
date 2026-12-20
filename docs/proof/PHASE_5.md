@@ -3,8 +3,11 @@
 Status: **AWAITING DEVICE VERIFICATION** (automated proof complete; device checks Z1–Z4 in
 [DEVICE_CHECKS.md](../DEVICE_CHECKS.md) are Mark's, deferred with the Phase 2–4 checks at his request, D-045).
 
-- Code: commit {{COMMIT}}, version `0.5.0-phase5`.
-- CI: {{CI}}
+- Code: commit `2921b0e`; review pass: see "Review pass" below, version `0.5.0-phase5`.
+- CI: run [50575615484](https://github.com/MarcosER816/CamReader/actions/runs/50575615484) (`2921b0e`) **green, both jobs**:
+  "BUILD SUCCESSFUL in 15m 13s", **195 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests).
+  Artifacts: `motionscout-debug-apk`, `unit-test-results`, `track-csv`, `distance-csv` (new: the distance replays' CSVs),
+  `model-validation-report`.
 - Local run 2026-12-20: `./gradlew assembleDebug testDebugUnitTest lintDebug --rerun-tasks` (with `MOTIONSCOUT_REQUIRE_GPU_TEST=1`)
   BUILD SUCCESSFUL in 18 m 38 s. **195 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests).
   Lint: 0 errors, 10 warnings (as before). Kotlin compiler: 23 warnings, 8 of them new in the Phase 5 test files
@@ -17,7 +20,7 @@ Status: **AWAITING DEVICE VERIFICATION** (automated proof complete; device check
 | 1. Focal length in pixels per physical lens and zoom ratio for any stream: `LENS_INTRINSIC_CALIBRATION` if published, else f_mm / sensor width × image width; zoom crop (relative to the main lens's 1.0× view, never wider than the lens's own view); stream aspect and scaling; principal point; all from `DeviceCameraProfile` | `CameraModel`, `FocalPx` |
 | 2. Size prior Z = f·H/h on the height (least affected by pose), per-class priors with spread and one source each, in config | `SizeDistance`, `SizePriorTable`, `assets/config/distance_priors.json` |
 | 3. Focus distance: AF region on the track's box while zoomed, `LENS_FOCUS_DISTANCE` read once AF has locked, diopters → metres; only for APPROXIMATE or CALIBRATED focus calibration, otherwise ignored with the reason | `FocusDistance`, `SurveyCamera.focusOn`, `SurveySession.maybeFocus`, `DistanceStage` |
-| 4. Inverse-variance fusion (in ln Z), then a per-track filter (ln Z and the object's size against its prior), predicted between measurements by the track's scale rate; re-estimated after zooming in (more pixels, focus on the zoomed lens) | `DistanceFusion`, `DistanceFilter`, `DistanceStage` |
+| 4. Inverse-variance fusion (in ln Z), then a per-track filter (ln Z, its rate Ż/Z, and the object's size against its prior) with an outlier gate; re-estimated after zooming in (more pixels, focus on the zoomed lens) | `DistanceFusion`, `DistanceFilter`, `DistanceStage` |
 | 5. Distance ± σ on the overlay and HUD; in the export (`distanceTracks`, `distance`, `distanceFocal`), the record Phase 6's photo sidecar takes | `ui/MotionOverlay`, `ui/SurveyScreen`, `camera/SurveySession` |
 | Zoom test (until Phase 6's auto-zoom): `Zoom 2.4×` / `Back to survey`, AF every 2 s on the track nearest the centre | `SurveySession.toggleZoomTest`, `SurveyCamera.setZoom` |
 | On-device self-test: Probe → `distance` (focal table and the 2 % check on the phone) | `DistanceSelfTest`, `probe/ProbeRunner` |
@@ -45,7 +48,7 @@ The tests also cover:
 - σ = √(prior² + box² + focal²);
 - the focus reasons ("say so");
 - inverse-variance weights 0.8 / 0.2;
-- the 2-state filter keeping the prior's bias;
+- the track filter keeping the prior's bias and learning the rate;
 - the AF state values against the SDK's own constants;
 - the shipped priors table.
 ```
@@ -174,6 +177,145 @@ appleton_mass_ave      noise8 tracks with a distance  0, shown track-frames    0
 appleton_mass_ave      drop10 tracks with a distance  1, shown track-frames   29 of   29; range by class (median m) {person=20.1 (n 29)}; σ/Z median 0.094; frame-to-frame |Δ ln R| median 0.0077 (p90 0.0121); size measurements detector 2 / motion 0
 ```
 
+## Review pass (D-047: bugs, optimizations, errors, misconceptions)
+Done after the Phase 5 commit, before Phase 6. Found and fixed:
+1. **Misconception: the display rotation says how the phone is held.** The app is locked to portrait, so CameraX always
+   reports 90°.
+   - Held sideways, a person's height runs along the image's y axis, but the estimate measured x, their width. A
+     person at 10 m read 33.3 m.
+   - Tilted up or down, the height is foreshortened: +15 % at the centre and up to +39 % off-centre at 30°.
+   - Fix (`Upright`): the world's vertical from the accelerometer's gravity (1 s mean, rejected if it is more than 25 %
+     away from 1 g), carried into camera axes by the gyro mapping calibrated on this phone (D-033).
+   - The height is measured along the image axis the vertical is within 30° of, with no estimate in between or when the
+     camera points more than 60° up or down.
+   - Foreshortening k = |d_a − d_z·p_a| at the box's centre. That is exact for a vertical segment, perspective
+     included: the box centre's shift cancels the finite-size term.
+   - The roll is left out of k: the width fills in what a roll takes from the height (2 % at 30°, where cos 30° would
+     say 13 %).
+   - Test `UprightTest`: every case exact with gravity, and unchanged for a level phone. Without gravity (replays) the
+     old rule stays.
+2. **Bug: a frame whose capture result had not arrived yet** (no zoom, no lens) got the survey zoom's focal length: 4×
+   wrong while zoomed in. Such a frame now keeps the last frame's focal length.
+3. **Bug: one detector box, two tracks.** Fusion can match a detection to two blobs, and both tracks then took the same
+   box (seen in the public-clip replay: tracks 21 and 22 at 2.88 and 2.84 m on one frame). The box now goes to the
+   first track; the other uses its own motion box.
+4. **Misconception: the tracker's scale rate is the distance's rate.**
+   - The first version predicted ln Z between measurements by Phase 4's scale rate. That rate comes from motion boxes,
+     with sizes compensated by the frame's homography when there is no gyro.
+   - On the public clips it was badly off. On red_light_cyclist, track #9's detector boxes said 3.3–3.8 m while the
+     prediction drove it to 0.5 m; track #6's said 14 m while it fell to 5.5 m.
+   - Once the outlier gate (below) was in, the gate refused the right boxes: up to 52 of 120 detector boxes per clip.
+   - Fix: the filter has a third state, v = Ż/Z, learned from the measurements themselves (random walk 0.1/s per √s;
+     0.3 left the rate at ±0.19/s). The detector box's carry-forward uses it too. Test
+     `DistanceTest.filterLearnsTheRate`: after 3 s of a 2 m/s approach, Ż/Z −0.081 ± 0.087 /s (truth −0.142).
+   - Replays after the fix: refusals 4–9 per clip (5–8 % of detector boxes, 0–1 on the person clips). The frame-to-frame
+     change of ln R fell: median 0.0128 → 0.0018 (crosswalk), 0.0061 → 0.0042 (alewife), 0.0171 → 0.0043 (red light), clean clips, against
+     the Phase 5 commit.
+   - The σ between measurements is now larger and honest about the unknown rate: median σ/Z 0.10–0.24 on the clean clips (was 0.08–0.24),
+     so fewer track-frames are shown.
+   - 5–8 % refusals is more than a 5 % detector-box noise would give (0.3 %): real detector boxes on these 320 px street
+     clips are noisier than assumed. The phone's own value is a device check (Z1).
+5. **Bug: one bad measurement could pull a distance far off.**
+   - The case: the box-sharing fix above gave track 22 its own motion box, which covered only part of the person. It said
+     55 ± 12 m for someone at about 3 m, and the filter took it.
+   - Fix: a measurement more than 3 σ (its own and the filter's) from what the track's filter expects is left out
+     (`DistanceFilter.innovationSigmas`). A detector box that disagrees with a track built from motion boxes alone
+     starts it again, because the motion boxes were the outliers.
+   - No lock-out: three refused measurements in a row that are as trusted as the track's own also start it again.
+     That means a detector box, or a motion box on a track without detector boxes; a motion box never overrides
+     detector boxes. Test: an object that really moved to 5 m is refused twice, then taken.
+   - Focus is gated the same way: AF locked on a fence at 3 m in front of a person at 10 m (±7 %) is left out, and the
+     HUD says so. AF on the far background is ±72 % at 30 m: within the gate, and it barely moves the distance.
+   - Counted in the export (`distance.rejectedMeasurements`, `distanceTracks[].rejected`).
+   - Test: `DistanceStageTest.outlierGate`.
+6. **Bug: `focusOn` could leave the zoom test waiting forever.** With no camera or analysis use case yet, or an
+   exception while building the action, it returned without calling back, so no further AF action was ever started.
+   Every path now calls back. (Found while checking the CameraX docs: a cancelled action completes as a failure,
+   which was already handled.)
+7. **Reporting:** a track whose label faded between detector passes showed its distance with no class (most of the
+   replay's shown frames). It now reports the class whose prior the distance uses. A change of class restarts the
+   track's filter (another prior).
+8. **Errors in the first draft of D-048, corrected before the commit.**
+   - "Fusing in metres leans far": it leans near.
+   - A one-state filter's "±0.5 %" was presented like a run; it is computed.
+   - A comment said the AF point's orientation is the analysis buffer's; the docs only say "surface orientation"
+     (device check Z3).
+   - The AF state values are now pinned to the SDK's own constants.
+9. **Clean-up:** the 8 new compiler warnings in the Phase 5 test files are gone. The export counts how each frame's
+   height axis was chosen (`distance.uprightFrames`).
+
+Checked and left as they are:
+- **Detection latency:** a detector box is from the frame the job ran on, carried forward by frames since the match.
+  At 0.2/s scale rate and about 50 ms of latency that is 1 %.
+- **Cost per frame:** about 100 accelerometer samples are averaged and the focal length is computed per frame.
+  Negligible next to the tracker's 0.07–0.38 ms.
+- **Range is measured at the box centre:** the tape measure goes to the body too.
+- **The zoom compensation in `MotionEngine.withZoom` needs both frames' zoom from their capture results.** Phase 6
+  zooms continuously and must check how often the result arrives before the frame (the HUD's "meta hit").
+
+### Results after the review pass
+- Local run 2026-12-20: `./gradlew assembleDebug testDebugUnitTest lintDebug` (with `MOTIONSCOUT_REQUIRE_GPU_TEST=1`)
+  BUILD SUCCESSFUL. **198 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests): the 195 of
+  `2921b0e`, `UprightTest` (2) and `DistanceStageTest.outlierGate`. Lint: 0 errors, 10 warnings (unchanged). Kotlin
+  compiler: 0 warnings in the files this pass compiled.
+- The output blocks above are from `2921b0e`. The tests whose numbers changed print, after the review pass:
+```
+DistanceTest: 11 tests, 0 failures, 0 errors
+filter, a 1.90 m man at 10 m with the 1.683 m prior: size only (300 frames) → 8.99 m ± 6.6 % (truth 10 m, 1.6 σ away); after 40 focus readings → 10.11 m ± 1.8 %, size factor 1.136 (truth 1.129)
+rate: walking 2 m/s from 20 m, after 3 s at 14.1 m: filter 14.78 m, Ż/Z -0.081 ± 0.087 /s (truth -0.142)
+DistanceStageTest: 4 tests, 0 failures, 0 errors
+walk: a 1.683 m person, survey zoom 0.6× (UW, fixed focus): 3 s standing at 40 m, then to 10 m at 2 m/s; then zoom 2.4× (tele) and AF
+  UW 0.6× at 40 m (motion box) truth 40.00 m  → 40.04 ± 7.62 m ( +0.1 %, σ 19.0 %, 0.00 σ)  size 9 focus 0 factor 1.000
+  UW 0.6× at 20 m (walking)  truth 20.00 m  → 20.23 ± 1.56 m ( +1.2 %, σ  7.7 %, 0.15 σ)  size 52 focus 0 factor 1.000
+  UW 0.6× at 10 m (walking)  truth 10.00 m  →  9.78 ± 0.70 m ( -2.2 %, σ  7.2 %, 0.31 σ)  size 102 focus 0 factor 1.000
+  tele 2.4× at 10 m, size    truth 10.00 m  →  9.93 ± 0.71 m ( -0.7 %, σ  7.1 %, 0.09 σ)  size 16 focus 0 factor 1.000
+  tele 2.4× at 10 m, + focus truth 10.00 m  →  9.97 ± 0.70 m ( -0.3 %, σ  7.0 %, 0.05 σ)  size 16 focus 1 factor 1.002
+  one detector measurement at 10 m: UW 24.0 px → σ 9.3 %; tele 93.4 px → σ 8.7 %
+  summary: detector sizes 85, motion sizes 34, focus {ok=1, lens 3 is fixed-focus=1}
+walk: a 1.900 m person, survey zoom 0.6× (UW, fixed focus): 3 s standing at 40 m, then to 10 m at 2 m/s; then zoom 2.4× (tele) and AF
+  UW 0.6× at 40 m (motion box) truth 40.00 m  → 34.35 ± 6.37 m (-14.1 %, σ 18.5 %, 0.82 σ)  size 9 focus 0 factor 1.000
+  UW 0.6× at 20 m (walking)  truth 20.00 m  → 18.34 ± 1.39 m ( -8.3 %, σ  7.6 %, 1.15 σ)  size 63 focus 0 factor 1.000
+  UW 0.6× at 10 m (walking)  truth 10.00 m  →  9.08 ± 0.65 m ( -9.2 %, σ  7.1 %, 1.35 σ)  size 113 focus 0 factor 1.000
+  tele 2.4× at 10 m, size    truth 10.00 m  →  8.56 ± 0.61 m (-14.4 %, σ  7.1 %, 2.19 σ)  size 16 focus 0 factor 1.000
+  tele 2.4× at 10 m, + focus truth 10.00 m  →  8.68 ± 0.61 m (-13.2 %, σ  7.0 %, 2.02 σ)  size 16 focus 1 factor 1.010
+  one detector measurement at 10 m: UW 25.1 px → σ 9.2 %; tele 104.9 px → σ 8.6 %
+  summary: detector sizes 100, motion sizes 30, focus {ok=1, lens 3 is fixed-focus=1}
+walk: a 1.550 m person, survey zoom 0.6× (UW, fixed focus): 3 s standing at 40 m, then to 10 m at 2 m/s; then zoom 2.4× (tele) and AF
+  UW 0.6× at 40 m (motion box) truth 40.00 m  → 45.92 ± 9.14 m (+14.8 %, σ 19.9 %, 0.69 σ)  size 9 focus 0 factor 1.000
+  UW 0.6× at 20 m (walking)  truth 20.00 m  → 21.30 ± 1.66 m ( +6.5 %, σ  7.8 %, 0.81 σ)  size 46 focus 0 factor 1.000
+  UW 0.6× at 10 m (walking)  truth 10.00 m  → 11.20 ± 0.81 m (+12.0 %, σ  7.2 %, 1.57 σ)  size 96 focus 0 factor 1.000
+  tele 2.4× at 10 m, size    truth 10.00 m  → 10.81 ± 0.77 m ( +8.1 %, σ  7.1 %, 1.09 σ)  size 16 focus 0 factor 1.000
+  tele 2.4× at 10 m, + focus truth 10.00 m  → 10.78 ± 0.76 m ( +7.8 %, σ  7.0 %, 1.07 σ)  size 16 focus 1 factor 0.998
+  one detector measurement at 10 m: UW 21.0 px → σ 9.5 %; tele 84.6 px → σ 8.7 %
+  summary: detector sizes 76, motion sizes 37, focus {ok=1, lens 3 is fixed-focus=1}
+outlier gate: {motion box=4} (bad motion boxes; distance stays 10.00 m), restart on the first detector box → 10.00 m, AF on a fence at 3 m: {focus=1}, AF at 30 m: moved 10.00 → 10.17 m
+UprightTest: 2 tests, 0 failures, 0 errors (all 27 rows exact with gravity; a few rows here)
+tilt  0.0° at p +0.0, 10.0 m: with gravity 10.000 m (-0.00 %), without 10.000 m (-0.00 %)
+tilt  0.0° at p +0.3, 10.0 m: with gravity 10.000 m (-0.00 %), without 10.000 m (-0.00 %)
+tilt 15.0° at p +0.0, 10.0 m: with gravity 10.000 m (-0.00 %), without 10.348 m (+3.48 %)
+tilt 15.0° at p +0.3, 10.0 m: with gravity 10.000 m (+0.00 %), without 11.252 m (+12.52 %)
+tilt 30.0° at p +0.0, 10.0 m: with gravity 10.000 m (+0.00 %), without 11.527 m (+15.27 %)
+tilt 30.0° at p +0.3, 10.0 m: with gravity 10.000 m (-0.00 %), without 13.941 m (+39.41 %)
+sideways at 10 m: with gravity 10.000 m, by the display rotation 33.315 m (measures the width)
+DistanceReplayTest: 1 tests, 0 failures, 0 errors
+crosswalk_close_call   clean  tracks with a distance  5, shown track-frames  119 of  160; range by class (median m) {car=9.8 (n 46), person=14.3 (n 73)}; σ/Z median 0.237; frame-to-frame |Δ ln R| median 0.0018 (p90 0.0110); size measurements detector 5 / motion 2; gated out {motion box=1}
+crosswalk_close_call   noise8 tracks with a distance  2, shown track-frames   83 of   95; range by class (median m) {car=9.1 (n 80), person=2.3 (n 3)}; σ/Z median 0.207; frame-to-frame |Δ ln R| median 0.0389 (p90 0.0443); size measurements detector 10 / motion 0; gated out {}
+crosswalk_close_call   drop10 tracks with a distance  7, shown track-frames  137 of  144; range by class (median m) {car=9.0 (n 34), person=2.7 (n 103)}; σ/Z median 0.189; frame-to-frame |Δ ln R| median 0.0052 (p90 0.0233); size measurements detector 9 / motion 3; gated out {motion box=1}
+alewife_intersection   clean  tracks with a distance 11, shown track-frames  485 of  621; range by class (median m) {car=17.8 (n 392), truck=26.3 (n 93)}; σ/Z median 0.193; frame-to-frame |Δ ln R| median 0.0042 (p90 0.0383); size measurements detector 67 / motion 2; gated out {detector box=8}
+alewife_intersection   noise8 tracks with a distance 14, shown track-frames  708 of  823; range by class (median m) {car=19.9 (n 640), truck=18.2 (n 68)}; σ/Z median 0.231; frame-to-frame |Δ ln R| median 0.0086 (p90 0.0309); size measurements detector 79 / motion 11; gated out {detector box=9, motion box=3}
+alewife_intersection   drop10 tracks with a distance 10, shown track-frames  378 of  469; range by class (median m) {car=15.3 (n 307), truck=25.8 (n 71)}; σ/Z median 0.184; frame-to-frame |Δ ln R| median 0.0053 (p90 0.0483); size measurements detector 57 / motion 3; gated out {detector box=8}
+red_light_cyclist      clean  tracks with a distance 13, shown track-frames  560 of  626; range by class (median m) {car=14.2 (n 554), truck=38.9 (n 6)}; σ/Z median 0.096; frame-to-frame |Δ ln R| median 0.0043 (p90 0.0282); size measurements detector 120 / motion 6; gated out {detector box=6}
+red_light_cyclist      noise8 tracks with a distance 18, shown track-frames 1002 of 1141; range by class (median m) {car=7.0 (n 997), truck=39.1 (n 5)}; σ/Z median 0.154; frame-to-frame |Δ ln R| median 0.0108 (p90 0.0401); size measurements detector 116 / motion 24; gated out {detector box=4, motion box=12}
+red_light_cyclist      drop10 tracks with a distance  9, shown track-frames  468 of  512; range by class (median m) {car=13.2 (n 462), truck=39.0 (n 6)}; σ/Z median 0.103; frame-to-frame |Δ ln R| median 0.0092 (p90 0.0438); size measurements detector 95 / motion 8; gated out {detector box=9}
+appleton_mass_ave      clean  tracks with a distance  3, shown track-frames   39 of   39; range by class (median m) {car=24.0 (n 18), person=67.6 (n 21)}; σ/Z median 0.240; frame-to-frame |Δ ln R| median 0.0014 (p90 0.0058); size measurements detector 2 / motion 1; gated out {}
+appleton_mass_ave      noise8 tracks with a distance  0, shown track-frames    0 of    0; range by class (median m) {}; σ/Z median NaN; frame-to-frame |Δ ln R| median NaN (p90 NaN); size measurements detector 0 / motion 0; gated out {}
+appleton_mass_ave      drop10 tracks with a distance  1, shown track-frames   29 of   29; range by class (median m) {person=21.2 (n 29)}; σ/Z median 0.224; frame-to-frame |Δ ln R| median 0.0015 (p90 0.0040); size measurements detector 2 / motion 0; gated out {}
+```
+- The known-size table (`knownSizeAtKnownDistancesWithin2Percent`) is unchanged: 46 rows, worst exact error 2.84e-15.
+- Walk: every estimate is still within ±25 % and 3 σ. The widest is the 1.90 m person on the tele, −14.4 % at 2.19 σ:
+  the prior's own bias (1.683 m for a 1.90 m man), which only a focus reading or the person's real height removes.
+  The σ grew a little (6.5–7.0 % → 7.0–7.2 % at 10 m): the unknown rate adds to it between measurements.
+
 ## Device checks (Mark, tape measure) — deferred (D-045)
 Z1–Z4 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 5". Target ±25 % for 5–20 m (MASTER_PROMPT), unchanged.
 
@@ -187,6 +329,8 @@ Z1–Z4 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 5". Target ±25 % for
 ## Limitations (also in STATUS and D-048)
 - Real accuracy is unmeasured: tape-measure check Z1.
 - The prior is a standing adult: children, seated people and riders read too far.
+- The phone's tilt is corrected from gravity (review pass). The device-to-camera axes come from the gyro calibration
+  (D-033), not from a measured tilt (device check Z1's tilted reading).
 - Double-deckers read about 20 % near; trucks have a weak prior (±25 % alone); classes without a prior get no size
   estimate.
 - The survey lens (ultrawide) is fixed-focus, so focus exists only after zooming. On the tele it is ±12 % at 5 m and ±24 % at
