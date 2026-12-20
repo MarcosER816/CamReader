@@ -910,19 +910,18 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 - **Not done:** instance masks (YOLOE's prototypes are not read); the scene map is not moved with the camera between
   scene passes (≤ 0.5 s old: the windows are wide); still people are never labelled (they are not movers, by design).
 
-## D-045 Device checks deferred; phases continue from a written plan (Mark, 2026-12-20: "Let's stop doing the test for now and keep doing stages, so make sure you put everything where it needs to be in case it needs to be reviewed in the future")
-- **Decision:** the device checks of Phase 2 (round 10, v0.2.9) and Phase 3 (D0–D4, v0.3.0) are deferred. Work goes on
-  with Phase 4 and later without waiting for them. MASTER_PROMPT §1 rule 1 says not to start phase N+1 before phase N is
+## D-045 Device checks deferred; the next phases go on without them (Mark, 2026-12-20: "Let's stop doing the test for now and keep doing stages, so make sure you put everything where it needs to be in case it needs to be reviewed in the future")
+- **Decision:** the device checks of Phase 2 (round 10, v0.2.9) and Phase 3 (D0–D4, v0.3.0) are deferred. The next
+  phases Mark sends start without waiting for them. MASTER_PROMPT §1 rule 1 says not to start phase N+1 before phase N is
   DONE; Mark lifts that for now, as he did for single phases in D-032 and D-044. Nothing is called DONE without his
   results: Phases 2 and 3, and each new phase, stay **AWAITING DEVICE VERIFICATION**.
 - **Where to look when the testing restarts:** `docs/DEVICE_CHECKS.md`, section "Deferred device checks (backlog)": one
   row per phase with its open checks and a pointer to the full steps; the latest build in `docs/STATUS.md` holds every
   phase, so one install covers all of them. Each phase's automated proof (CI run, test output, numbers) is in
   `docs/proof/PHASE_N.md`, its choices here, its versions and sources in `docs/RESEARCH.md`.
-- **Phases 4–7 have no prompt from Mark** (MASTER_PROMPT §3 describes 0–2; Phase 3 was his own prompt). They are taken
-  from what §0 and §2 still ask for and written down in `docs/PHASE_PLAN.md` in the §3 form (goal, tasks, proof, device
-  checks, fallbacks, don'ts), with a table from each §0 item to its phase. The plan adds and drops no requirement. Mark can
-  replace any phase with his own prompt; his prompt wins and the plan is updated.
+- **Phases come only from Mark.** MASTER_PROMPT §3 describes phases 0–2 and Phase 3 was Mark's own prompt. A plan for
+  phases 4–7 that Claude wrote from §0 and §2 (commit `da1bfbf`) was withdrawn the same day at Mark's request ("Don't
+  invent more phases"); no work was done under it. The next phase starts when Mark sends its prompt.
 - **Rejected:** stopping until the checks are done (Mark asked to keep going); marking phases DONE on automated proof
   alone (rule 2 needs his results); folding the deferred checks into one new list and deleting the old rounds (the round
   history explains why the code is the way it is).
