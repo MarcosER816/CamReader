@@ -254,6 +254,8 @@ Checked and left as they are:
   zooms continuously and must check how often the result arrives before the frame (the HUD's "meta hit").
 
 ### Results after the review pass
+- CI: run [50632614475](https://github.com/MarcosER816/CamReader/actions/runs/50632614475) (`7554656`) **green, both jobs**:
+  "BUILD SUCCESSFUL in 12m 8s", **198 tests, 0 failures, 0 errors, 3 skipped** (counted from its `unit-test-results`).
 - Local run 2026-12-20: `./gradlew assembleDebug testDebugUnitTest lintDebug` (with `MOTIONSCOUT_REQUIRE_GPU_TEST=1`)
   BUILD SUCCESSFUL. **198 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests): the 195 of
   `2921b0e`, `UprightTest` (2) and `DistanceStageTest.outlierGate`. Lint: 0 errors, 10 warnings (unchanged). Kotlin

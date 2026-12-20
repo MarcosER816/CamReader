@@ -1,0 +1,228 @@
+package com.motionscout.capture
+
+import com.motionscout.detect.AppClass
+import com.motionscout.detect.Region
+import com.motionscout.detect.TrackLabel
+import com.motionscout.track.ObjectTracker
+import com.motionscout.track.Observation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Phase 6 state machine (D-049) with a fake camera controller: MASTER_PROMPT Phase 6 proof, second bullet (happy path,
+ * object lost mid-zoom, two new objects, timeouts) plus the aim fallback. The scene is simulated in the survey view
+ * (320 × 240 at 0.6×); a frame at zoom z shows it scaled by z / 0.6 about the centre, as CONTROL_ZOOM_RATIO does. The
+ * real Phase 4 tracker runs on it; a zoom step hands the tracker the scale homography, as the motion stage does
+ * (withZoom / the lens-switch bridge, Phase 6 task 3). Stills: 4096 × 3072, rotation 90 like the analysis frames, so a
+ * box maps by × 12.8: the expected box in the still is the true box × 12.8, independent of StillMapping. The motion boxes
+ * carry 0.7 px of noise per edge (survey px; a 10 × 24 px person) and their own velocity, as Phase 2's blobs do.
+ */
+class AutoCaptureTest {
+    private val w = 320; private val h = 240
+    private val survey = 0.6; private val tele = 2.4
+    private val dtNs = 33_333_333L
+
+    /** An object in the survey view: centre at time t (s) and size, seen from [from] to [until] (s). */
+    private class Obj(val x0: Double, val y0: Double, val vx: Double, val vy: Double, val bw: Double, val bh: Double, val from: Double = 0.0, val until: Double = 1e9) {
+        fun at(t: Double) = doubleArrayOf(x0 + vx * t, y0 + vy * t)
+    }
+
+    /** Fake CameraX: a zoom shows after [zoomFrames] frames, AF answers after [focusFrames], the still after [stillFrames]. */
+    private class FakeCamera(start: Double) : CaptureCamera {
+        var zoom = start; private set
+        var zoomFrames = 10; var focusFrames = 3; var stillFrames = 4
+        var answersZoom = true; var answersFocus = true; var answersStill = true; var stillLateFrames = -1; var hasAf = true
+        val zoomCalls = ArrayList<Double>(); var focusCalls = 0; var stillCalls = 0
+        private var pendingZoom: Pair<Double, Int>? = null
+        private var pendingFocus: Pair<(Boolean) -> Unit, Int>? = null
+        private var pendingStill: Pair<(StillResult) -> Unit, Int>? = null
+        override fun setZoom(ratio: Double) { zoomCalls += ratio; if (answersZoom) pendingZoom = ratio to zoomFrames }
+        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean {
+            if (!hasAf) return false
+            focusCalls++; if (answersFocus) pendingFocus = done to focusFrames
+            return true
+        }
+        override fun takePicture(done: (StillResult) -> Unit) {
+            stillCalls++
+            if (answersStill) pendingStill = done to stillFrames else if (stillLateFrames >= 0) pendingStill = done to stillLateFrames
+        }
+        /** Start of a frame: the zoom that frame shows. */
+        fun beginFrame() { pendingZoom = pendingZoom?.let { (z, n) -> if (n <= 1) { zoom = z; null } else z to n - 1 } }
+        /** After the frame was handled: callbacks that are due, with the exposure time of this frame. */
+        fun endFrame(ts: Long) {
+            pendingFocus?.let { (cb, n) -> if (n <= 1) { pendingFocus = null; cb(true) } else pendingFocus = cb to n - 1 }
+            pendingStill?.let { (cb, n) -> if (n <= 1) { pendingStill = null; cb(StillResult.Ok(Still(ByteArray(0), 4096, 3072, 90, ts))) } else pendingStill = cb to n - 1 }
+        }
+    }
+
+    private class Run(val auto: AutoCapture, val cam: FakeCamera, val jobs: List<CaptureJob>, val states: List<CaptureState>, val truthAt: (Long, Int) -> RectD?)
+
+    /**
+     * Runs [frames] frames. Observations: each visible object's box at the frame's zoom (centre inside the frame), a
+     * Phase 2 id per zoom step, reported once Phase 2 has seen it 3 frames (it restarts its tracks on a lens switch).
+     */
+    private fun run(objs: List<Obj>, frames: Int, cfg: AutoCaptureConfig = AutoCaptureConfig(), label: Boolean = true, vanishOnZoom: Boolean = false,
+                    setup: (FakeCamera) -> Unit = {}): Run {
+        val cam = FakeCamera(survey).also(setup)
+        val jobs = ArrayList<CaptureJob>()
+        val states = arrayListOf(CaptureState.SURVEY)
+        val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, cfg = cfg, onTransition = { _, to -> states += to }) { jobs += it }
+        auto.setEnabled(true)
+        val tracker = ObjectTracker()
+        val rnd = java.util.Random(49)
+        var lastZoom = survey
+        var epoch = 0
+        val seenIn = IntArray(objs.size)
+        val zoomAt = HashMap<Long, Double>()
+        fun boxAt(o: Obj, t: Double, z: Double): RectD {
+            val c = o.at(t); val s = z / survey
+            val cx = w / 2.0 + (c[0] - w / 2.0) * s; val cy = h / 2.0 + (c[1] - h / 2.0) * s
+            return RectD(cx - o.bw * s / 2, cy - o.bh * s / 2, cx + o.bw * s / 2, cy + o.bh * s / 2)
+        }
+        for (i in 0 until frames) {
+            val ts = i * dtNs; val t = ts / 1e9
+            cam.beginFrame()
+            val z = cam.zoom
+            zoomAt[ts] = z
+            var hm: DoubleArray? = null
+            if (z != lastZoom) {
+                val s = z / lastZoom; val cx = w / 2.0; val cy = h / 2.0
+                hm = doubleArrayOf(s, 0.0, cx * (1 - s), 0.0, s, cy * (1 - s), 0.0, 0.0, 1.0)
+                epoch++; seenIn.fill(0); lastZoom = z
+            }
+            val obs = ArrayList<Observation>()
+            objs.forEachIndexed { k, o ->
+                if (t < o.from || t > o.until || (vanishOnZoom && cam.zoomCalls.isNotEmpty())) return@forEachIndexed
+                // the motion blob: the true box with 0.7 px (survey px) of noise on every edge
+                val n = 0.7 * z / survey
+                val tb = boxAt(o, t, z)
+                val b = RectD(tb.left + n * rnd.nextGaussian(), tb.top + n * rnd.nextGaussian(), tb.right + n * rnd.nextGaussian(), tb.bottom + n * rnd.nextGaussian())
+                if (b.cx !in 0.0..w.toDouble() || b.cy !in 0.0..h.toDouble()) return@forEachIndexed
+                seenIn[k]++
+                if (seenIn[k] < 3) return@forEachIndexed
+                val l = max(0.0, b.left); val r = min(w.toDouble(), b.right); val tp = max(0.0, b.top); val bt = min(h.toDouble(), b.bottom)
+                // with the blob's own motion, px/s at this zoom, as Phase 2's residual flow gives it
+                obs += Observation(l, tp, r - l, bt - tp, hint = 1000 * epoch + k, priorHits = seenIn[k], vx = o.vx * z / survey, vy = o.vy * z / survey)
+            }
+            val tf = tracker.update(obs, hm, ts, w, h, null, hm)
+            val labels = if (label) tf.tracks.associate { it.id to TrackLabel(AppClass.PERSON, 3.0, Region.GROUND, "person", 0) } else emptyMap()
+            auto.onFrame(CaptureFrame(tf, z, if (z >= tele) "4" else if (z >= 1.0) "2" else "3", 9.0, 90, labels))
+            cam.endFrame(ts)
+        }
+        // true box of object k at the frame time ts, in the still (× 12.8)
+        val truth = { ts: Long, k: Int -> zoomAt[ts]?.let { z -> boxAt(objs[k], ts / 1e9, z) }?.let { b -> RectD(b.left * 12.8, b.top * 12.8, b.right * 12.8, b.bottom * 12.8) } }
+        return Run(auto, cam, jobs, states, truth)
+    }
+
+    private fun iou(a: RectD, b: RectD) = a.intersect(b).area() / (a.area() + b.area() - a.intersect(b).area())
+    private fun contains(outer: CropPlan, b: RectD) = outer.left <= b.left && outer.top <= b.top && outer.right >= b.right && outer.bottom >= b.bottom
+
+    @Test fun happyPath() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150)
+        println("states ${r.states}  zooms ${r.cam.zoomCalls}  summary ${r.auto.summary()}")
+        assertEquals(listOf(CaptureState.SURVEY, CaptureState.CANDIDATE, CaptureState.ZOOMING, CaptureState.CAPTURING, CaptureState.COOLDOWN, CaptureState.SURVEY), r.states)
+        val job = r.jobs.single()
+        assertEquals("optical max: centred and slow", tele, job.plan!!.zoom, 1e-9)
+        assertEquals(tele, job.frame.zoom!!, 1e-9)
+        assertEquals(listOf(tele, survey), r.cam.zoomCalls)
+        assertEquals("AF before the still", 1, r.cam.focusCalls)
+        val truth = r.truthAt(job.still.timestampNs, 0)!!
+        val crop = CropPlanner.plan(job.boxInStill, 4096, 3072, 90)
+        println("still box ${job.boxInStill}  truth $truth  IoU ${iou(job.boxInStill, truth)}  σ ${job.predictSigmaPx} px  crop $crop")
+        assertTrue("IoU ${iou(job.boxInStill, truth)}", iou(job.boxInStill, truth) > 0.7)
+        assertTrue("the crop holds the whole object", contains(crop, truth))
+        assertEquals(1, r.auto.status.captured)
+        assertTrue("captured once", r.auto.isCaptured(job.trackId))
+        for (k in listOf("CANDIDATE", "ZOOMING", "CAPTURING")) assertTrue("time in $k", k in job.stateMs)
+    }
+
+    @Test fun objectLostMidZoomSavesNothing() {
+        // the object is gone from the moment the zoom is asked for
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, vanishOnZoom = true)
+        val s = r.auto.summary()
+        println("states ${r.states}  summary $s")
+        assertTrue(r.jobs.isEmpty())
+        assertEquals(0, r.cam.stillCalls)
+        assertTrue(s.aborts.keys.toString(), s.aborts.keys.any { it == "not seen again after zooming" || it == "lost mid-zoom" })
+        assertEquals("back to survey", survey, r.cam.zoom, 1e-9)
+        assertEquals(CaptureState.SURVEY, r.auto.status.state)
+    }
+
+    /** B heads for the right edge (gone within the exit horizon), A stays near the centre: B first, then A; both captured. */
+    @Test fun twoNewObjectsBothCapturedInOrder() {
+        val a = Obj(150.0, 125.0, 4.0, 0.0, 10.0, 24.0)
+        val b = Obj(200.0, 110.0, 45.0, 0.0, 10.0, 24.0)
+        val r = run(listOf(a, b), 240)
+        println("states ${r.states}  zooms ${r.cam.zoomCalls}  plans ${r.jobs.map { it.plan }}")
+        assertEquals(2, r.jobs.size)
+        val first = r.jobs[0]; val second = r.jobs[1]
+        assertTrue("B (leaving) first: ${first.boxInStill}", iou(first.boxInStill, r.truthAt(first.still.timestampNs, 1)!!) > 0.6)
+        assertTrue("then A: ${second.boxInStill}", iou(second.boxInStill, r.truthAt(second.still.timestampNs, 0)!!) > 0.6)
+        assertTrue("B leaving: less zoom (${first.plan!!.zoom}) than A (${second.plan!!.zoom})", first.plan.zoom < second.plan.zoom)
+        assertTrue(first.trackId != second.trackId)
+    }
+
+    @Test fun zoomThatNeverArrivesTimesOut() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150) { it.answersZoom = false }
+        assertTrue(r.jobs.isEmpty())
+        assertTrue(r.auto.summary().aborts.toString(), (r.auto.summary().aborts["zoom did not arrive"] ?: 0) >= 1)
+    }
+
+    @Test fun stillThatNeverComesTimesOutAndALateOneIsIgnored() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 220, AutoCaptureConfig(maxAttempts = 1)) {
+            it.answersStill = false; it.stillLateFrames = 110 // 3.7 s: after the 3 s timeout
+        }
+        val s = r.auto.summary()
+        println("summary $s")
+        assertTrue(r.jobs.isEmpty())
+        assertEquals(1, s.aborts["no still within 3000 ms"])
+        assertEquals(1, s.lateCallbacks)
+    }
+
+    @Test fun focusThatNeverAnswersStillCaptures() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150) { it.answersFocus = false }
+        assertEquals(1, r.jobs.size)
+        assertEquals(1, r.auto.summary().focusTimeouts)
+        assertTrue("the still waited ≈ focusTimeout", r.jobs.single().stateMs.getValue("CAPTURING") >= 800.0)
+    }
+
+    @Test fun objectAtTheEdgeShowsTheArrowAndCapturesAtSurveyZoom() {
+        val r = run(listOf(Obj(305.0, 40.0, 0.0, 0.0, 10.0, 24.0)), 90) { it.hasAf = false }
+        val job = r.jobs.single()
+        println("plan ${job.plan}  states ${r.states}")
+        assertEquals(survey, job.plan!!.zoom, 1e-9)
+        assertTrue(job.aimed)
+        assertTrue(CaptureState.ZOOMING !in r.states)
+        assertTrue("no zoom asked", r.cam.zoomCalls.isEmpty())
+        assertTrue(iou(job.boxInStill, r.truthAt(job.still.timestampNs, 0)!!) > 0.7)
+    }
+
+    @Test fun disabledOrUnlabelledDoesNothing() {
+        val cam = FakeCamera(survey)
+        val off = AutoCapture(cam, survey, tele, 340.0, 4.0 / 3.0) { error("no capture") }
+        val tracker = ObjectTracker()
+        for (i in 0 until 30) {
+            val tf = tracker.update(listOf(Observation(160.0, 110.0, 10.0, 24.0, hint = 1, priorHits = 5)), null, i * dtNs, w, h)
+            off.onFrame(CaptureFrame(tf, survey, "3", 1.86, 90, tf.tracks.associate { it.id to TrackLabel(AppClass.PERSON, 3.0, Region.GROUND, "person", 0) }))
+        }
+        assertTrue(cam.zoomCalls.isEmpty() && cam.stillCalls == 0)
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 90, label = false)
+        assertTrue("motion-only tracks are not captured", r.jobs.isEmpty() && r.cam.stillCalls == 0)
+    }
+
+    @Test fun exitTimePriority() {
+        val auto = AutoCapture(FakeCamera(survey), survey, tele, 340.0, 4.0 / 3.0) {}
+        val tracker = ObjectTracker()
+        var tf = tracker.update(emptyList(), null, 0, w, h)
+        for (i in 1..20) tf = tracker.update(listOf(
+            Observation(100.0 + 3.0 * i, 100.0, 10.0, 20.0, hint = 1, priorHits = 5), // 90 px/s to the right, at x ≈ 165: out in 1.7 s
+            Observation(200.0, 150.0 - 1.0 * i, 10.0, 20.0, hint = 2, priorHits = 5), // 30 px/s up, at y ≈ 140: 4.7 s
+        ), null, i * dtNs, w, h)
+        val (right, up) = tf.shown.sortedBy { it.cx }
+        assertEquals((w - right.cx) / right.vx, auto.exitTime(right, w, h), 0.05)
+        assertEquals(Double.POSITIVE_INFINITY, auto.exitTime(up, w, h), 0.0) // 4.7 s > the 3 s horizon
+    }
+}

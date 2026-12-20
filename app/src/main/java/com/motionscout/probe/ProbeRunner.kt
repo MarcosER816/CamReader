@@ -22,7 +22,7 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
     var report: ProbeReport = newReport()
         private set
 
-    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER, DISTANCE }
+    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER, DISTANCE, CAPTURE }
 
     suspend fun runAll(preview: SurfaceTexture?) {
         report = newReport()
@@ -57,6 +57,8 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
                 Section.DISTANCE -> report = report.copy(distance = withContext(Dispatchers.Default) {
                     com.motionscout.distance.DistanceSelfTest.run(com.motionscout.camera.DeviceProfileProvider.get(context))
                 })
+                // Phase 6 (D-049): the app's EXIF read back by the platform's ExifInterface; region decoding.
+                Section.CAPTURE -> report = report.copy(capture = withContext(Dispatchers.IO) { com.motionscout.camera.CaptureSelfTest.run(context) })
             }
             log("ok: $section")
         } catch (e: Throwable) {

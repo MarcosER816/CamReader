@@ -1,0 +1,219 @@
+# PHASE 6 proof — Auto-zoom, capture and virtual zoom
+
+Status: **AWAITING DEVICE VERIFICATION** (automated proof complete; device checks C1–C7 in
+[DEVICE_CHECKS.md](../DEVICE_CHECKS.md) are Mark's, deferred with the Phase 2–5 checks at his request, D-045).
+
+- Code: commit `<this commit>` (the hash is recorded with the review pass), version `0.6.0-phase6` (versionCode 15).
+- CI: pending at commit time; recorded with the review pass.
+- Local run 2026-12-20: `./gradlew assembleDebug testDebugUnitTest lintDebug` (with `MOTIONSCOUT_REQUIRE_GPU_TEST=1`)
+  BUILD SUCCESSFUL in 13 m 59 s. **230 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests):
+  the 198 of Phase 5 and 32 new. Lint: 0 errors, 13 warnings. 3 of them are new, all in the on-phone self-test:
+  - `android.media.ExifInterface` (2): deliberate, the platform's reader is the independent check;
+  - one KTX hint.
+
+  See the review pass. The outputs below are from that run.
+- Replay (`CaptureReplayTest`, new after that run), with every Kotlin file recompiled (`--rerun-tasks`): BUILD SUCCESSFUL in 1 m 27 s, 1 test, 0 failures. The full recompile shows 22 Kotlin warnings, not 0: see the review pass.
+- Design, numbers and limitations: D-049. Sources: RESEARCH.md, "Phase 6 capture".
+
+## What was built
+| Task (MASTER_PROMPT Phase 6) | Where |
+|---|---|
+| 1. State machine SURVEY → CANDIDATE → ZOOMING → CAPTURING → COOLDOWN → SURVEY, a timeout on every state. Priority: the object leaving the frame first (exit time at its own velocity), then the one closest to the centre | `capture/AutoCapture` |
+| 2. Zoom solver: the predicted boxes at the zoomed frame's arrival (lens-switch latency) and at the still (+150 ms), grown by 2 σ and the crop margin, inside the centred 1/z view; clamped to [survey, optical max]; off-centre → aim arrow and capture at survey zoom | `capture/ZoomSolver`, `ui/MotionOverlay` |
+| 3. Tracking through the zoom: same lens, the zoom scale in the gyro prior (D-048); lens switch, the motion engine's bridge (focal-length ratio × gyro rotation) moves the tracks, ids kept | `motion/MotionEngine`, `track/TrackingStage`, `distance/DistanceStage`, `detect/DetectionPipeline` |
+| 4. ImageCapture at the largest JPEG size, CAPTURE_MODE_MINIMIZE_LATENCY, bound with Preview + ImageAnalysis while auto-capture is on; the analysis box → the still (aspect, crop, rotation, zoom) | `camera/SurveyCamera`, `capture/StillMapping` |
+| 5. Virtual zoom: crop with 20 % margin, upscaled only below 640 px (≤ ×4), upright; the full still too (setting, default on) | `capture/CropPlanner`, `camera/CaptureSaver` |
+| 6. Files `Pictures/MotionScout/YYYYMMDD_HHmmss_SSS_<class>_<trackId>.jpg` (+ `_full.jpg`), EXIF (time with offset and sub-seconds, zoom, focal length, 35 mm equivalent, orientation, unique id, description), JSON sidecar in `Download/MotionScout/captures/` | `capture/ExifWriter`, `capture/CaptureFiles`, `capture/CaptureOutputs`, `camera/CaptureSaver` |
+| 7. COOLDOWN back to the survey zoom; the track marked captured (✓ on the overlay) | `capture/AutoCapture`, `ui/MotionOverlay` |
+| `Auto` button (off by default), HUD `capture:` and `saved` lines, export `capture`, `captures`, `stillSize`, `tracksBridged` | `ui/SurveyScreen`, `camera/SurveySession` |
+| On-phone self-test: Probe → `capture` (the app's EXIF read back by `android.media.ExifInterface`; BitmapRegionDecoder on a known region) | `camera/CaptureSelfTest`, `probe/ProbeRunner` |
+
+## Automated proof
+
+### Zoom solver (`ZoomSolverTest`, 5 tests)
+MASTER_PROMPT: "centred & slow → optical max; near edge → low zoom; heading out < heading in; never > optical max; never
+< survey". Survey 0.6×, optical max 2.4×, 320 × 240 work frame.
+- `handComputedBound`: three bounds worked out by hand in the test (1.75, 1.5, 1.65) to 1e-9.
+- `neverAboveOpticalMaxNorBelowSurvey`: 2000 random positions (also partly outside the frame), sizes and σ; every
+  plan within [0.6, 2.4].
+```
+centred: ZoomPlan(zoom=2.4, fromZoom=0.6, maxByPosition=3.6363636363636367, maxBySize=3.8297872340425534, limit=optical max, aimX=null, aimY=null)
+near edge: ZoomPlan(zoom=0.8, fromZoom=0.6, maxByPosition=0.8205128205128205, maxBySize=4.2857142857142865, limit=position, aimX=null, aimY=null)
+at edge: ZoomPlan(zoom=0.6, fromZoom=0.6, maxByPosition=0.631578947368421, maxBySize=4.2857142857142865, limit=position, aimX=0.9240168324218909, aimY=-0.38235179272629966)
+heading out: ZoomPlan(zoom=0.8, fromZoom=0.6, maxByPosition=0.8494858443876195, maxBySize=2.4784183651165503, limit=position, aimX=null, aimY=null)
+heading in: ZoomPlan(zoom=2.15, fromZoom=0.6, maxByPosition=2.178465630338441, maxBySize=2.4784183651165494, limit=position, aimX=null, aimY=null)
+```
+"At edge": the position allows only 0.63× (gain under 1.15×), but centred it would zoom: the aim arrow points to the
+object, and the capture is at the survey zoom.
+
+### Coordinate mapping and the crop (`StillMappingTest`, 9 tests)
+Every expected box is worked out by hand in the test's comments. The phone's case: a 4:3 sensor mounted at 90°,
+analysis 1280 × 960 at rotation 90.
+- the 4096 × 3072 still (same aspect and rotation): × 3.2;
+- a still the HAL stored upright (3072 × 4096, rotation 0);
+- a 16:9 still (a centred cut of the 4:3 crop region);
+- a sensor at 270°;
+- a box seen at 0.6× into a still at 2.4×: 4× about the centre;
+- round trips through 5 geometries are the identity (1e-6);
+- the upright box for the sidecar;
+- the crop: 20 % margin, upscaled to a 640 px long side only when smaller, moved inside near an edge, `clipped` only when
+  the box itself is cut or the crop is larger than the still.
+
+### Files: names, EXIF, sidecar (`CaptureFilesTest`, 6 tests)
+The EXIF is read back by an independent reader, metadata-extractor 2.22.0 (Maven Central). The pixels are unchanged by
+the EXIF swap, and `getDateOriginal` gives the instant back. An existing EXIF (the HAL's) is replaced, never doubled,
+and a JFIF APP0 stays first. The orientation follows the rotation. The sidecar decodes with every documented field.
+The outputs of one capture (`outputsOfOneCapture`): 59 mm equivalent, digital zoom 1.0 on the tele at 2.4×, the box
+upright in the sidecar.
+```
+IFD0: Image Description=MotionScout person #12 10.3+-1.1 m zoom 2.40x, Make=TestMake, Model=Test Model, Orientation=Right side, top (Rotate 90 CW), Software=MotionScout 0.6.0, Date/Time=2026:12:20 14:03:07
+Exif: Exif Version=2.32, Date/Time Original=2026:12:20 14:03:07, Time Zone Original=+01:00, Focal Length=9 mm, Sub-Sec Time Original=045, Color Space=sRGB, Exif Image Width=64 pixels, Exif Image Height=48 pixels, Digital Zoom Ratio=1.2, Focal Length 35=59 mm, Unique Image ID=0123456789abcdef0123456789abcdef
+```
+
+### State machine with a fake camera (`AutoCaptureTest`, 9 tests)
+The real Phase 4 tracker runs on a simulated scene. The survey view is 320 × 240 at 0.6×; a frame at zoom z shows the
+scene × z/0.6 about the centre. The motion boxes have 0.7 px of noise per edge and their own velocity, as Phase 2's
+blobs do. The fake camera answers after a set number of frames:
+- the zoom after 10 frames;
+- AF after 3;
+- the still after 4.
+
+A zoom step hands the tracker the scale homography, as the motion stage does. Stills are 4096 × 3072 at rotation 90, so
+the true box in the still is the true box × 12.8, independently of StillMapping.
+
+MASTER_PROMPT's cases:
+- `happyPath`: one walker, zoomed to the optical max, captured, back to survey. The captured box against the truth: IoU
+  0.906; the crop (with margin) contains the true box.
+  ```
+  states [SURVEY, CANDIDATE, ZOOMING, CAPTURING, COOLDOWN, SURVEY]  zooms [2.4, 0.6]  summary CaptureSummary(attempts=1, captures=1, aborts={}, aimed=0, lensFallbacks=0, lateCallbacks=0, focus={locked=1}, focusTimeouts=0, recentPlans=[ZoomPlan(zoom=2.4, fromZoom=0.6, maxByPosition=2.482143766800485, maxBySize=2.701559613073559, limit=optical max, aimX=null, aimY=null)], stateMedianMs={CANDIDATE=99.999999, ZOOMING=399.999996, CAPTURING=166.666665, COOLDOWN=333.33333}, stillDelayMedianMs=99.999999)
+  still box RectD(left=2558.4486565300786, top=785.5265862679171, right=3039.6885521986464, bottom=2063.4022630854956)  truth RectD(left=2539.519995084801, top=819.2, right=3051.519995084801, bottom=2048.0)  IoU 0.9059149935035234  σ 25.494835899140185 px  crop CropPlan(left=2462, top=529, right=3136, bottom=2319, outWidth=1790, outHeight=674, upscale=1.0, clipped=false)
+  ```
+- `objectLostMidZoomSavesNothing`: the object vanishes when the zoom arrives. It aborts ("not seen again after
+  zooming"), asks for no still and zooms back.
+  ```
+  states [SURVEY, CANDIDATE, ZOOMING, COOLDOWN, SURVEY]  summary CaptureSummary(attempts=1, captures=0, aborts={not seen again after zooming=1}, aimed=0, lensFallbacks=0, lateCallbacks=0, focus={}, focusTimeouts=0, recentPlans=[ZoomPlan(zoom=2.4, fromZoom=0.6, maxByPosition=2.482143766800485, maxBySize=2.701559613073559, limit=optical max, aimX=null, aimY=null)], stateMedianMs={CANDIDATE=99.999999, ZOOMING=1366.666653, COOLDOWN=333.33333}, stillDelayMedianMs=null)
+  ```
+- `twoNewObjectsBothCapturedInOrder`: B is heading for the edge, so it goes first, at 0.9× (its position limits the
+  zoom). Then A at 2.4×. Each is captured once.
+  ```
+  states [SURVEY, CANDIDATE, ZOOMING, CAPTURING, COOLDOWN, SURVEY, CANDIDATE, ZOOMING, CAPTURING, COOLDOWN, SURVEY]  zooms [0.9, 0.6, 2.4, 0.6]  plans [ZoomPlan(zoom=0.9, fromZoom=0.6, maxByPosition=0.9131270690879115, maxBySize=2.9712313744343057, limit=position, aimX=null, aimY=null), ZoomPlan(zoom=2.4, fromZoom=0.6, maxByPosition=2.7428400016920667, maxBySize=3.3219948693080616, limit=optical max, aimX=null, aimY=null)]
+  ```
+- Timeouts:
+  - `zoomThatNeverArrivesTimesOut` ("zoom did not arrive");
+  - `stillThatNeverComesTimesOutAndALateOneIsIgnored`: the still comes after the 3 s timeout, is counted as late and
+    saves nothing;
+  - `focusThatNeverAnswersStillCaptures`: AF timeout 800 ms, then the still.
+  ```
+  summary CaptureSummary(attempts=1, captures=0, aborts={no still within 3000 ms=1}, aimed=0, lensFallbacks=0, lateCallbacks=1, focus={locked=1}, focusTimeouts=0, recentPlans=[ZoomPlan(zoom=2.4, fromZoom=0.6, maxByPosition=2.482143766800485, maxBySize=2.701559613073559, limit=optical max, aimX=null, aimY=null)], stateMedianMs={CANDIDATE=99.999999, ZOOMING=399.999996, CAPTURING=3099.999969, COOLDOWN=333.33333}, stillDelayMedianMs=null)
+  ```
+- Also:
+  - `objectAtTheEdgeShowsTheArrowAndCapturesAtSurveyZoom`;
+  - `disabledOrUnlabelledDoesNothing`;
+  - `exitTimePriority`.
+  ```
+  plan ZoomPlan(zoom=0.6, fromZoom=0.6, maxByPosition=0.6127949384839355, maxBySize=3.318273973422086, limit=position, aimX=0.8729411376477967, aimY=-0.4878255530434731)  states [SURVEY, CANDIDATE, CAPTURING, COOLDOWN, SURVEY]
+  ```
+
+### Tracks through a lens switch (`TrackThroughZoomTest`, 2 tests; `DistanceStageTest.detectorBoxFromBeforeAZoomIsNotUsed`)
+- The motion engine on synthetic frames switching from the ultrawide (98.02°) to the tele (32.48°). The bridge's scale
+  equals the focal ratio tan(49.01°)/tan(16.24°) to 1e-9. It is handed over once, from the last segment to the new one.
+  A gap over 450 ms gives no bridge.
+- The tracker keeps the id through the bridge and starts a new one without it.
+- The distance stage leaves out a detector box measured before a zoom step (in the other view's pixels).
+```
+bridge scale 3.9507 (focal ratio 3.9507), from segment 1 to 2
+bridged: id before 1, after 1, box 40.0×96.0 at (221.5, 161.5), bridges 1
+not bridged: id before 1, after 2, box 40.0×96.0 at (221.5, 161.5), bridges 0
+```
+Effect on the Phase 5 synthetic walk: after the zoom to 2.4×, one detector box from before the zoom is no longer used
+(size measurements 16 → 15 on the tele). The tele readings moved by at most 0.2 %, for example the 1.683 m person
+9.93 → 9.91 m at 10 m. The public-clip replays of Phases 4 and 5 print the same numbers as before.
+
+### Replay of the public clips with a simulated zoom (informational, `CaptureReplayTest`)
+The four public clips (clean, noise8, drop10) through motion → tracking → auto-capture. A simulated camera zooms
+digitally: a frame at zoom z is the clip frame × z about its centre. It has the phone's lens map: the main lens "2"
+below 2.4×, the tele "4" from 2.4×, a lens switch with the motion engine's bridge. The phone is held still (the gyro
+reports no rotation, so a same-lens zoom reaches the engine as its prior). Latencies: zoom 100 ms on the same lens,
+340 ms for a switch, AF 200 ms, still 150 ms.
+
+Survey 1.0×, optical max 2.4×. Classes come from a run without zoom (the recorded detections exist only for the
+clip's own frames): each zoomed track takes the label of the unzoomed track it overlaps most (IoU ≥ 0.3, in the
+unzoomed view).
+
+Each capture is checked against the unzoomed run at the still's time:
+- the IoU of the captured box, mapped back to the unzoomed view, with the best unzoomed track;
+- whether that track is the one that gave the label when the attempt started;
+- how much of its box the saved crop covers.
+
+The unzoomed boxes are estimates too, not ground truth. CSV: CI artifact `capture-csv`.
+```
+crosswalk_close_call   clean  frames 120 (results 119), attempts 4, captures 2, aborts {not seen while planning=2}, aimed 2, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position)
+    captured #4 ?        at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 73 % of it; ms {CANDIDATE=0, CAPTURING=367}
+    captured #15 OTHER    at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+crosswalk_close_call   noise8 frames 120 (results 119), attempts 3, captures 0, aborts {lost at the still=3}, aimed 3, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position), 1.00 (position)
+crosswalk_close_call   drop10 frames 106 (results 105), attempts 3, captures 2, aborts {lost mid-zoom=1}, aimed 0, zooms 1.00→1.15→1.00, bridged 0, plans 1.15 (position), 1.00 (size), 1.00 (size)
+    captured #8 OTHER    at 1.00× (size): IoU with the unzoomed track 0.44, same object yes, crop covers 69 % of it; ms {CANDIDATE=0, CAPTURING=399}
+    captured #1 OTHER    at 1.00× (size): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=396}
+alewife_intersection   clean  frames 120 (results 117), attempts 5, captures 2, aborts {not seen while planning=1, lost mid-zoom=1}, aimed 0, zooms 1.00→1.95→1.00→2.40→1.00, bridged 2, plans 1.95 (position), 2.40 (optical max), 1.00 (size), 2.40 (optical max)
+    captured #2 ?        at 1.95× (position): IoU with the unzoomed track 0.11, same object no, crop covers 100 % of it; ms {CANDIDATE=0, ZOOMING=100, CAPTURING=367}
+    captured #8 CAR      at 1.00× (size): IoU with the unzoomed track 0.40, same object yes, crop covers 97 % of it; ms {CANDIDATE=0, CAPTURING=367}
+alewife_intersection   noise8 frames 120 (results 117), attempts 3, captures 1, aborts {not seen again after zooming=1, left the frame=1}, aimed 1, zooms 1.00→2.40→1.00, bridged 2, plans 2.40 (optical max), 1.00 (size), 1.00 (position)
+    captured #20 CAR      at 1.00× (size): IoU with the unzoomed track 0.94, same object yes, crop covers 88 % of it; ms {CANDIDATE=0, CAPTURING=367}
+alewife_intersection   drop10 frames 106 (results 103), attempts 5, captures 2, aborts {lost at the still=1, lost mid-zoom=1}, aimed 3, zooms 1.00→2.40→1.00, bridged 2, plans 1.00 (position), 1.00 (position), 2.40 (optical max), 1.00 (position), 2.40 (optical max)
+    captured #4 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=365}
+    captured #3 CAR      at 1.00× (position): IoU with the unzoomed track 0.95, same object yes, crop covers 100 % of it; ms {CANDIDATE=30, CAPTURING=370}
+red_light_cyclist      clean  frames 120 (results 119), attempts 5, captures 3, aborts {not seen while planning=1, lost at the still=1}, aimed 3, zooms 1.00, bridged 0, plans 1.00 (size), 1.00 (position), 1.00 (position), 1.00 (position)
+    captured #9 CAR      at 1.00× (size): IoU with the unzoomed track 1.00, same object yes, crop covers 98 % of it; ms {CANDIDATE=0, CAPTURING=367}
+    captured #12 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+    captured #10 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+red_light_cyclist      noise8 frames 120 (results 117), attempts 4, captures 2, aborts {not seen again after zooming=1}, aimed 1, zooms 1.00→2.40→1.00→1.85→1.00, bridged 2, plans 2.40 (optical max), 1.00 (position), 1.85 (position), 2.40 (optical max)
+    captured #10 CAR      at 1.00× (position): IoU with the unzoomed track 0.81, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+    captured #18 ?        at 1.85× (position): IoU with the unzoomed track 0.02, same object yes, crop covers 22 % of it; ms {CANDIDATE=0, ZOOMING=100, CAPTURING=367}
+red_light_cyclist      drop10 frames 106 (results 105), attempts 4, captures 4, aborts {}, aimed 3, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position), 1.00 (size), 1.00 (position)
+    captured #1 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=66, CAPTURING=431}
+    captured #5 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=501, CAPTURING=401}
+    captured #2 CAR      at 1.00× (size): IoU with the unzoomed track 1.00, same object yes, crop covers 92 % of it; ms {CANDIDATE=0, CAPTURING=369}
+    captured #8 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=229, CAPTURING=366}
+appleton_mass_ave      clean  frames 120 (results 119), attempts 2, captures 0, aborts {lost at the still=1, not seen while planning=1}, aimed 1, zooms 1.00, bridged 0, plans 1.00 (position)
+appleton_mass_ave      noise8 frames 120 (results 119), attempts 0, captures 0, aborts {}, aimed 0, zooms 1.00, bridged 0, plans 
+appleton_mass_ave      drop10 frames 106 (results 105), attempts 1, captures 0, aborts {not seen while planning=1}, aimed 0, zooms 1.00, bridged 0, plans 
+all: 18 captures in 12 runs; same object 17; IoU median 1.00; crop covers ≥ 95 % in 13
+```
+What it shows:
+- **At the survey zoom the path works:** 18 captures. In 17 the box is on the object that started the attempt
+  (median IoU 1.00 with the unzoomed track), and 13 crops cover ≥ 95 % of the object's unzoomed box. Most captures
+  are at 1.00×: on these clips the objects are mostly near the edges, so the plan aims (arrow) or finds no gain.
+- **The zoomed path does not work yet on real footage.** 7 zooms reached the frames: 5 lost the object ("lost
+  mid-zoom", "not seen again after zooming"), and 2 captured the wrong place:
+  - alewife clean at 1.95×: IoU 0.11, another object;
+  - red light noise8 at 1.85×: IoU 0.02, the crop covers 22 % of the object.
+
+  The synthetic proof above (`AutoCaptureTest`) passes because its boxes come straight from the scene. On real frames,
+  the motion stage after a zoom step does not hand the tracker the object again in time, or hands it a wrong box. This
+  is the review pass's first item.
+- Some captures have no class (`?`): the zoomed track had lost its label from the unzoomed run by the still's frame
+  (a replay artefact, but the sidecar should keep the class the attempt started with: review pass).
+
+## Review pass (D-047: bugs, optimizations, errors, misconceptions)
+In progress: the next commit. First item: the zoomed path on the replay (above).
+
+## Device checks (Mark) — deferred (D-045)
+C1–C7 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 6":
+- C1 a person walking across at ~10 m, 3 crops, the zoom used, back to survey (a car if possible);
+- C2 still delay;
+- C3 the crop on the object;
+- C4 id through the lens switch;
+- C5 the camera with the still stream bound;
+- C6 self-test;
+- C7 files in the gallery.
+
+## Limitations (also in STATUS and D-048/D-049)
+- Nothing here has run on the phone yet. The camera's real behaviour, whether the crop lands on the object, and the
+  still's latency and clock are all device checks.
+- The capture latency (150 ms) is assumed. The still's timestamp is assumed to be on the frames' clock (2 s guard).
+- The lenses' offset from each other is ignored in the bridge (parallax, small beyond a few metres).
+- A large same-lens zoom step without a gyro can lose the tracks (the flow may fail; the gyro prior carries it on the
+  phone).
+- The gallery is in memory, per session: Phase 7 adds the persistent one and the re-identification.
+- No GPS in EXIF (Phase 9 setting). The HAL's own EXIF (exposure, ISO) is not kept.
+- The sidecar is in `Download/MotionScout/captures/`, not next to the photo (MediaStore rule).

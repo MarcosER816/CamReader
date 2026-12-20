@@ -69,8 +69,12 @@ class MotionEngine(
     private var prevMid = 0L
     private var prevLens: String? = null
     private var prevZoom: Float? = null
+    private var prevHFov: Double? = null
     /** Restarts so far (MotionResult.segment). */
     private var segment = 0
+    /** Phase 6 task 3: the lens-switch bridge waiting for the next result, and the segment it starts from. */
+    private var pendingBridge: DoubleArray? = null
+    private var pendingBridgeFrom = -1
     /** Last epipole and how many frames it has been carried without a new estimate (D-040). */
     private var epipole: Epipole? = null
     private var epipoleAge = 0
@@ -116,11 +120,22 @@ class MotionEngine(
             } else src.copyTo(curr)
         }
         val lens = f.meta?.physicalCameraId
-        val restart = prev.empty() || prev.size() != curr.size() || f.timestampNs - prevTs > cfg.maxFrameGapNs ||
-            f.timestampNs <= prevTs || (lens != null && prevLens != null && lens != prevLens)
-        if (restart) { segmenter.reset(); associator.reset(); resetChange(); resetEpipole(); swap(f, lens); segment++; return null }
-
         val hFov = hFovFor(f)
+        val lensChange = lens != null && prevLens != null && lens != prevLens
+        val restart = prev.empty() || prev.size() != curr.size() || f.timestampNs - prevTs > cfg.maxFrameGapNs ||
+            f.timestampNs <= prevTs || lensChange
+        if (restart) {
+            // Phase 6 task 3 (D-049): across a lens switch the scene is the same, only the view changed: hand the
+            // tracker the bridge so it keeps its tracks. Any other restart (gap, size change) drops it.
+            val chains = lensChange && !prev.empty() && prev.size() == curr.size() && f.timestampNs > prevTs &&
+                f.timestampNs - prevTs <= cfg.maxBridgeGapNs
+            val b = if (chains) bridge(f, hFov) else null
+            val earlier = pendingBridge
+            if (b != null && earlier != null) pendingBridge = mul3(b, earlier) // two switches before a result: chain them
+            else { pendingBridge = b; pendingBridgeFrom = segment }
+            segmenter.reset(); associator.reset(); resetChange(); resetEpipole(); swap(f, lens, hFov); segment++; return null
+        }
+
         val gyroH = gyro?.let { g ->
             val fov = hFov ?: return@let null
             val theta = g(prevMid + cfg.gyroTimeOffsetNs, f.midExposureNs + cfg.gyroTimeOffsetNs) ?: return@let null
@@ -230,8 +245,10 @@ class MotionEngine(
         result.hFovDeg = hFov
         result.rotationH = gyroArr
         result.segment = segment
+        result.prevTimestampNs = prevTs
+        pendingBridge?.let { b -> result.bridge = b; result.bridgeFrom = pendingBridgeFrom; pendingBridge = null }
         stats.add(result)
-        swap(f, lens)
+        swap(f, lens, hFov)
         latest = result
         return result
     }
@@ -311,16 +328,30 @@ class MotionEngine(
     private fun withZoom(h: Mat, zoom: Float?) {
         val z0 = prevZoom ?: return; val z1 = zoom ?: return
         if (z0 <= 0f || abs(z1 / z0 - 1f) < 1e-3f) return
-        val s = (z1 / z0).toDouble()
         val a = DoubleArray(9); h.get(0, 0, a)
-        val cx = (curr.cols() - 1) / 2.0; val cy = (curr.rows() - 1) / 2.0
-        for (j in 0 until 3) { a[j] = s * a[j] + cx * (1 - s) * a[6 + j]; a[3 + j] = s * a[3 + j] + cy * (1 - s) * a[6 + j] }
-        h.put(0, 0, *a)
+        h.put(0, 0, *scaleAboutCentre(a, (z1 / z0).toDouble(), curr.cols(), curr.rows()))
     }
 
-    private fun swap(f: Frame, lens: String?) {
+    private fun swap(f: Frame, lens: String?, hFov: Double?) {
         val t = prev; prev = curr; curr = t
-        prevTs = f.timestampNs; prevMid = f.midExposureNs; prevLens = lens; prevZoom = f.meta?.zoomRatio
+        prevTs = f.timestampNs; prevMid = f.midExposureNs; prevLens = lens; prevZoom = f.meta?.zoomRatio; prevHFov = hFov
+    }
+
+    /**
+     * Phase 6 task 3 (D-049): previous frame (old lens) → [f] (new lens). Both views are centred pinhole views of the
+     * same scene: K₁·R·K₀⁻¹ = S·(K₀·R·K₀⁻¹), S the focal-length ratio f₁/f₀ = tan(hFOV₀/2) / tan(hFOV₁/2) about the centre
+     * (same frame width), R the gyro's rotation over the gap (identity without a gyro). The lenses' small offset from
+     * each other (parallax of a ~1 cm baseline) is left out. Null without both fields of view.
+     */
+    private fun bridge(f: Frame, hFov1: Double?): DoubleArray? {
+        val fov0 = prevHFov ?: return null; val fov1 = hFov1 ?: return null
+        val s = kotlin.math.tan(Math.toRadians(fov0) / 2) / kotlin.math.tan(Math.toRadians(fov1) / 2)
+        val a = gyro?.let { g ->
+            val theta = g(prevMid + cfg.gyroTimeOffsetNs, f.midExposureNs + cfg.gyroTimeOffsetNs) ?: return@let null
+            val m = gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov0))
+            DoubleArray(9).also { m.get(0, 0, it); m.release() }
+        } ?: doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+        return scaleAboutCentre(a, s, curr.cols(), curr.rows())
     }
 
     /** Residual vectors on a grid inside the motion mask (x, y, dx, dy). */
@@ -359,6 +390,17 @@ class MotionEngine(
          * uncompensated on the 111 frame pairs with clear rotation; the next-best mapping gave 1.66 px.
          */
         val DEFAULT_GYRO_AXES = listOf(2, 1, 3)
+
+        /** S·[a]: S scales by [s] about the frame centre ((w − 1)/2, (h − 1)/2, pixel-index coordinates like the intrinsics). */
+        fun scaleAboutCentre(a: DoubleArray, s: Double, w: Int, h: Int): DoubleArray {
+            val cx = (w - 1) / 2.0; val cy = (h - 1) / 2.0
+            val r = a.copyOf()
+            for (j in 0 until 3) { r[j] = s * a[j] + cx * (1 - s) * a[6 + j]; r[3 + j] = s * a[3 + j] + cy * (1 - s) * a[6 + j] }
+            return r
+        }
+
+        /** [a]·[b], row-major 3×3. */
+        fun mul3(a: DoubleArray, b: DoubleArray) = DoubleArray(9) { k -> val i = k / 3; val j = k % 3; a[3 * i] * b[j] + a[3 * i + 1] * b[3 + j] + a[3 * i + 2] * b[6 + j] }
     }
 }
 

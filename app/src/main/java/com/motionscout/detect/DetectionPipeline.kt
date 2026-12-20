@@ -41,6 +41,12 @@ class DetectionPipeline(
     @Volatile var lastError: String? = null; private set
     val stats = DetectStats()
 
+    /**
+     * Phase 6 (D-049): the zoom or the lens changed. The scene map (sky / water / ground) is in the old view's pixels:
+     * drop it until the next scene pass rather than read regions off the wrong place.
+     */
+    fun onCameraChange() { scene = null; stats.cameraChanges++ }
+
     /** Frame bus subscriber: keeps the last few frames, so a job can run on the frame its motion result describes. */
     fun onFrame(f: Frame) = synchronized(frames) {
         frames.addLast(f)
@@ -138,6 +144,8 @@ class DetectStats(private val keep: Int = 600) {
     var noFrame = 0L
     var busyFrames = 0L
     var errors = 0L
+    /** Zoom or lens changes that dropped the scene map (Phase 6). */
+    @Volatile var cameraChanges = 0L
     private var matched = 0L
     private var unmatched = 0L
     private var ignored = 0L
@@ -174,7 +182,7 @@ class DetectStats(private val keep: Int = 600) {
         passMs = passMs.entries.associate { it.key.name to SummaryStat.of(it.value.toList()) },
         matchedBlobs = matched, unmatchedBlobs = unmatched, ignoredDetections = ignored, usedDetections = used,
         trackFramesByClass = LinkedHashMap(shownClasses), trackFramesByRegion = LinkedHashMap(regions),
-        framesWithoutImage = noFrame, framesWhileBusy = busyFrames, errors = errors, lastError = lastError,
+        framesWithoutImage = noFrame, framesWhileBusy = busyFrames, errors = errors, lastError = lastError, cameraChanges = cameraChanges,
     )
 }
 
@@ -202,4 +210,6 @@ data class DetectSummary(
     val framesWhileBusy: Long,
     val errors: Long,
     val lastError: String?,
+    /** Zoom or lens changes that dropped the scene map (Phase 6, D-049). */
+    val cameraChanges: Long = 0,
 )

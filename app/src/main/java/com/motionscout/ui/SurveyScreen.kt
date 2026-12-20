@@ -104,6 +104,8 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     var tracks by remember { mutableStateOf<com.motionscout.track.TrackFrame?>(null) }
     var distances by remember { mutableStateOf<Map<Int, com.motionscout.distance.TrackDistance>>(emptyMap()) }
     var zoomTest by remember { mutableStateOf(session.zoomTest) }
+    var autoCapture by remember { mutableStateOf(session.autoCaptureOn) }
+    var captureStatus by remember { mutableStateOf<com.motionscout.capture.CaptureStatus?>(null) }
     var detectOn by remember { mutableStateOf(session.detectEnabled) }
     var detectGpu by remember { mutableStateOf(session.detectGpu) }
     fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
@@ -132,6 +134,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             // Phase 5: distances by track id (one frame behind the tracks at most; they change slowly).
             distances = session.distance.latest?.tracks.orEmpty()
             trackLabels = if (session.detectEnabled) session.detection?.labels.orEmpty() else emptyMap()
+            captureStatus = session.autoCapture.status.takeIf { it.enabled || it.state != com.motionscout.capture.CaptureState.SURVEY }
             delay(66)
         }
         motionResult = null; trackLabels = emptyMap(); tracks = null; distances = emptyMap()
@@ -155,7 +158,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             }
         },
     )
-    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks, distances)
+    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks, distances, captureStatus)
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
@@ -190,8 +193,13 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                 OutlinedButton(enabled = session.detection != null && detectOn, onClick = {
                     detectGpu = !detectGpu; session.detectGpu = detectGpu
                 }) { Text(if (detectGpu) "Det GPU" else "Det CPU") }
-                // Phase 5 zoom test (D-048): optical maximum + AF on the track nearest the centre; Phase 6 automates it.
-                OutlinedButton(enabled = !recording, onClick = { session.toggleZoomTest(); zoomTest = session.zoomTest }) {
+                // Phase 6 (D-049): auto-zoom and capture of each new object (off by default: it takes over the zoom).
+                FilledTonalButton(enabled = !recording, onClick = {
+                    session.toggleAutoCapture(); autoCapture = session.autoCaptureOn; zoomTest = session.zoomTest
+                    note(if (autoCapture) "auto-capture ON: photos go to Pictures/MotionScout" else "auto-capture off")
+                }) { Text(if (autoCapture) "Auto ON" else "Auto off") }
+                // Phase 5 zoom test (D-048): optical maximum + AF on the track nearest the centre.
+                OutlinedButton(enabled = !recording, onClick = { session.toggleZoomTest(); zoomTest = session.zoomTest; autoCapture = session.autoCaptureOn }) {
                     Text(if (zoomTest) "Back to survey" else "Zoom ${session.profile.opticalMaxZoomRatio}×")
                 }
                 OutlinedButton(enabled = !recording, onClick = onOpenProbe) { Text("Probe") }
@@ -212,7 +220,7 @@ private fun hudLines(s: SurveySession): List<String> {
         "MotionScout ${BuildConfig.VERSION_NAME} ${BuildConfig.GIT_SHA}",
         "fps camera ${f1(st.cameraFps())}  analysis ${f1(st.analysisFps())}",
         "latency ${f1(st.latencyMedianMs())} ms  handle ${f1(st.handleMedianMs())} ms",
-        meta?.physicalCameraId?.takeIf { it != s.expectedSurveyLens && !s.zoomTest }?.let { "⚠ lens $it active, survey lens is ${s.expectedSurveyLens}: re-applying ${s.camera.surveyZoom}x" },
+        meta?.physicalCameraId?.takeIf { it != s.expectedSurveyLens && !s.zoomTest && !s.autoCaptureOn }?.let { "⚠ lens $it active, survey lens is ${s.expectedSurveyLens}: re-applying ${s.camera.surveyZoom}x" },
         "zoom ${meta?.zoomRatio?.let { String.format(Locale.US, "%.2f", it) } ?: "–"} (req ${s.camera.zoomGuard.target})  phys ${meta?.physicalCameraId ?: "–"}  f ${meta?.focalLengthMm ?: "–"} mm",
         // Phase 5 (D-048): the focal length in use, the nearest shown distance, and the focus reading.
         s.distance.latest?.let { d ->
@@ -222,6 +230,13 @@ private fun hudLines(s: SurveySession): List<String> {
                 if (it.sizeUpdates > 0) "size" else "", if (it.focusUpdates > 0) (if (it.sizeUpdates > 0) "+focus" else "focus") else "") } ?: "")
         },
         if (s.zoomTest) "focus: ${s.distance.latest?.focusNote ?: s.focusNote ?: "waiting for a track near the centre"}" else null,
+        // Phase 6 (D-049): the capture state machine and the last saved capture.
+        s.autoCapture.status.let { c ->
+            if (!s.autoCaptureOn && c.state == com.motionscout.capture.CaptureState.SURVEY) "capture: off"
+            else "capture: ${c.state}" + (c.targetId?.let { " #$it" } ?: "") + (c.zoomAsked?.let { String.format(Locale.US, " → %.2f×", it) } ?: "") +
+                "  captured ${c.captured}  still ${s.camera.stillSize?.let { "${it.width}x${it.height}" } ?: "–"}" + (c.note?.let { "  ($it)" } ?: "")
+        },
+        s.lastCapture?.let { c -> if (c.error != null) "⚠ save failed: ${c.error}" else "saved ${c.base}" + (c.distanceM?.let { d -> String.format(Locale.US, " %.1f±%.1f m", d, c.distanceSigmaM ?: Double.NaN) } ?: "") + String.format(Locale.US, " %.0f ms", c.saveMs) },
         "analysis ${size?.let { "${it.width}x${it.height}" } ?: "–"}  meta hit ${summary.metaHitRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "–"}  gyro ${s.gyro.buffer.count()}",
         "thermal ${s.thermal.statusName()}  headroom ${if (headroom.isNaN()) "n/a" else String.format(Locale.US, "%.2f", headroom)}",
         "zoom re-applied ${s.camera.zoomGuard.reapplies}x",

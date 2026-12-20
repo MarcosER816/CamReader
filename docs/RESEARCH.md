@@ -239,6 +239,68 @@ part of the page it shortened, so their wording is not checked against the page.
   1/s ± 1/H in diopters (thin-lens approximation, for s much larger than the focal length). The app takes AF's error as
   uniform over that span (σ = D_h/√3). This is a textbook result, derived here, not quoted.
 
+## Phase 6 capture (checked 2026-12-20, D-049)
+These were read with the web-fetch agent. "Verbatim" quotes came back word for word. "Summary" ones came from the fetch
+tool's summary of a page it shortened, so their wording is not checked against the page.
+- **ImageCapture:** https://developer.android.com/reference/androidx/camera/core/ImageCapture . Verbatim:
+  - CAPTURE_MODE_MINIMIZE_LATENCY: "Optimizes capture pipeline to prioritize latency over image quality. When the
+    capture mode is set to MIN_LATENCY, images may capture faster but the image quality may be reduced."
+  - getJpegQuality: "JPEG compression quality 95 is set for `CAPTURE_MODE_MINIMIZE_LATENCY` and 100 is set for
+    `CAPTURE_MODE_MAXIMIZE_QUALITY`."
+  - getOutputFormat: "If the output format was not provided to `setOutputFormat`, this will return the default of
+    `OUTPUT_FORMAT_JPEG`." The app checks the format of every image it receives.
+  - getResolutionInfo: "the received image might have been rotated to the upright orientation using the target rotation
+    setting by the device". So the mapping uses each image's own size and rotation, never the bound resolution.
+  - The page does not say which clock `takePicture`'s timestamp uses: the app guards it (D-049).
+- **Rotation:** https://developer.android.com/reference/androidx/camera/core/ImageInfo . Verbatim, getRotationDegrees:
+  "This is a clockwise rotation in degrees that needs to be applied to the image buffer. Note that for images that are
+  in `JPEG` this value will match the rotation defined in the EXIF." getTimestamp: "Details on the timestamp depend on the
+  source providing the image".
+- **MediaStore:**
+  - https://developer.android.com/reference/android/provider/MediaStore.MediaColumns (RELATIVE_PATH), verbatim:
+    "content must be placed under a top-level directory that is relevant to the media type. For example, attempting to
+    place a `audio/mpeg` file under `Environment.DIRECTORY_PICTURES` will be rejected."
+  - DATE_TAKEN, verbatim: "Note that images must define both `ExifInterface.TAG_DATETIME_ORIGINAL` and
+    `ExifInterface#TAG_OFFSET_TIME_ORIGINAL` to reliably determine this value in relation to the epoch." The app writes
+    both, and sets DATE_TAKEN itself.
+  - https://developer.android.com/training/data-storage/shared/media , verbatim:
+    - images are "stored in the `DCIM/` and `Pictures/` directories", downloads are "stored in the `Download/` directory";
+    - "you don't need storage-related permissions to access and modify media files that your app owns, including files
+      in the `MediaStore.Downloads` collection".
+- **BitmapRegionDecoder:** https://developer.android.com/reference/android/graphics/BitmapRegionDecoder .
+  `newInstance(byte[] data, int offset, int length)` was "Added in API level 31" and is not deprecated; the boolean
+  overloads are deprecated "In favor of `newInstance(byte[], int, int)`". decodeRegion "Decodes a rectangle region in
+  the image specified by rect" and returns "null if the image data could not be decoded" (the saver checks for null).
+- **EXIF tags:**
+  - https://developer.android.com/reference/androidx/exifinterface/media/ExifInterface . Verbatim:
+    - OffsetTimeOriginal: tag 36881, format "±HH:MM", "7 Bytes including NULL for termination";
+    - SubSecTimeOriginal: tag 37521;
+    - Orientation: tag 274, unsigned short; ORIENTATION_ROTATE_90 = 6 "Indicates the image is rotated by 90 degree
+      clockwise", ROTATE_180 = 3, ROTATE_270 = 8;
+    - PixelXDimension: tag 40962, "Unsigned short or Unsigned long".
+  - From the same page, summary:
+    - DateTimeOriginal "YYYY:MM:DD HH:MM:SS";
+    - DigitalZoomRatio: tag 41988, "If the numerator of the recorded value is 0, this indicates that digital zoom was
+      not used";
+    - FocalLength: tag 37386, mm;
+    - FocalLengthIn35mmFilm: tag 41989, "0 means the focal length is unknown";
+    - ImageUniqueID: tag 42016, 32 hex characters;
+    - ExifVersion: tag 36864, 4 bytes, undefined;
+    - ColorSpace: tag 40961, sRGB = 1.
+  - IFDs and types: https://exiftool.org/TagNames/EXIF.html (secondary source, "Last revised Dec 12, 2026"):
+    - Make, Model, Orientation, Software, DateTime (0x0132) and the ExifOffset pointer (0x8769) are in IFD0;
+    - the other tags are in the Exif IFD.
+
+    The CIPA DC-008 standard itself could not be read (HTTP 503). So the TIFF/APP1 layout ("II", 42, "Exif\0\0") is
+    the long-standing format the app's writer follows, checked by two independent readers:
+    - metadata-extractor in the JVM tests;
+    - `android.media.ExifInterface` in the on-phone self-test.
+- **metadata-extractor** (test only): `com.drewnoakes:metadata-extractor:2.22.0`, the latest on Maven Central
+  (maven-metadata.xml: release 2.22.0, lastUpdated 2026-10-21). Apache-2.0 (POM). Depends on `com.adobe.xmp:xmpcore:6.1.11`.
+  https://repo1.maven.org/maven2/com/drewnoakes/metadata-extractor/2.22.0/
+- **35 mm equivalent focal length:** f₃₅ = f_px × 43.27 mm / image diagonal in px (the full-frame diagonal
+  √(36² + 24²) = 43.27 mm). This is the usual diagonal convention, derived here, not quoted.
+
 ## Lens distortion on the ultrawide (measured 2026-12-19, D-042)
 - Camera 3 reports LENS_DISTORTION (−0.006859, 0.01345, −0.007017, 0, 0) (Phase 0 probe). A homography fitted in
   undistorted coordinates (Android's radial model, either sign) changed the edge residual of Mark's three clips by

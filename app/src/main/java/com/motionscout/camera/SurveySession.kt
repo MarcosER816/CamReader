@@ -94,10 +94,78 @@ class SurveySession(private val context: Context) {
     @Volatile private var focusBusy = false
 
     fun toggleZoomTest() {
+        if (!zoomTest && autoCaptureOn) toggleAutoCapture() // one of the two drives the zoom
         zoomTest = !zoomTest
         distance.afRequest = null; focusNote = null
         if (zoomTest) camera.setZoom(profile.opticalMaxZoomRatio) else { camera.cancelFocus(); camera.setZoom(camera.surveyZoom) }
     }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Phase 6 (D-049): the capture state machine's view of the camera. */
+    private val captureCamera = object : com.motionscout.capture.CaptureCamera {
+        override fun setZoom(ratio: Double) { main.post { camera.setZoom(ratio.toFloat()) } }
+        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean {
+            val m = camera.metaCache.latest
+            val lens = cameraModel.lensFor(m?.physicalCameraId, m?.zoomRatio?.toDouble())
+            if (lens == null || !lens.hasAutofocus) return false
+            main.post {
+                camera.focusOn(xNorm.toFloat(), yNorm.toFloat()) { ok, at ->
+                    // the lock is also the Phase 5 focus-distance reading for this track ("re-estimate after zooming")
+                    if (ok) distance.afRequest = com.motionscout.distance.AfRequest(trackId, xNorm, yNorm, at)
+                    done(ok)
+                }
+            }
+            return true
+        }
+        override fun takePicture(done: (com.motionscout.capture.StillResult) -> Unit) = camera.takePicture(done)
+    }
+
+    /** Width / height of the sensor in sensor orientation (the main lens's active array; 4:3 on Mark's phone). */
+    private val sensorAspect: Double = profile.lens(com.motionscout.profile.LensRole.MAIN)?.let { l ->
+        val w = l.activeArrayWidth ?: l.pixelArrayWidth; val h = l.activeArrayHeight ?: l.pixelArrayHeight
+        if (w != null && h != null && h > 0) w.toDouble() / h else null
+    } ?: (4.0 / 3.0)
+
+    private val captures = ArrayList<com.motionscout.capture.CaptureRecord>()
+    @Volatile var lastCapture: com.motionscout.capture.CaptureRecord? = null; private set
+
+    /** Phase 6: crops and saves on its own thread. */
+    val saver = CaptureSaver(context, lensFor = { job ->
+        val z = job.frame.zoom
+        val l = cameraModel.lensFor(job.frame.lensId, z)
+        com.motionscout.capture.StillLens(job.frame.lensId ?: l?.id, job.frame.focalLengthMm ?: l?.focalLengthMm?.toDouble(), l?.zoomEquivalent?.toDouble())
+    }, sensorAspect = sensorAspect, software = "MotionScout ${BuildConfig.VERSION_NAME}", appVersion = BuildConfig.VERSION_NAME, gitSha = BuildConfig.GIT_SHA) { rec ->
+        synchronized(captures) { captures += rec; while (captures.size > MAX_CAPTURE_RECORDS) captures.removeAt(0) }
+        lastCapture = rec
+    }
+
+    /**
+     * Phase 6 (D-049): SURVEY → CANDIDATE → ZOOMING → CAPTURING → COOLDOWN. Zoom latency: the probe's slowest lens
+     * switch (D-005), [DEFAULT_ZOOM_LATENCY_MS] if the probe has none.
+     */
+    val autoCapture = com.motionscout.capture.AutoCapture(
+        captureCamera, surveyZoom = camera.surveyZoom.toDouble(), opticalMax = profile.opticalMaxZoomRatio.toDouble(),
+        zoomLatencyMs = profile.maxSwitchLatencyMs ?: DEFAULT_ZOOM_LATENCY_MS, sensorAspect = sensorAspect,
+        expectedLens = { z -> cameraModel.lensFor(null, z)?.id },
+        sink = saver::enqueue,
+    )
+    @Volatile var autoCaptureOn = false; private set
+
+    /** Main thread. Auto-capture on (binds the still use case: the camera restarts) or off (back to the survey zoom). */
+    fun toggleAutoCapture() {
+        autoCaptureOn = !autoCaptureOn
+        if (autoCaptureOn && zoomTest) toggleZoomTest()
+        camera.setCaptureEnabled(autoCaptureOn)
+        autoCapture.setEnabled(autoCaptureOn)
+        if (!autoCaptureOn) { camera.cancelFocus(); camera.setZoom(camera.surveyZoom) }
+    }
+
+    /** Session reset (Phase 7 adds the persistent gallery): forget which tracks were captured. */
+    fun clearCaptured() = autoCapture.clearCaptured()
+
+    private var lastZoom: Float? = null
+    private var lastLens: String? = null
 
     /** Motion thread: while zoomed, now and then an AF action on the track nearest the centre. */
     private fun maybeFocus(tf: com.motionscout.track.TrackFrame, meta: com.motionscout.pipeline.FrameMeta?) {
@@ -146,8 +214,16 @@ class SurveySession(private val context: Context) {
             // Review pass (D-048): the world's vertical from gravity; the app is locked to portrait, the phone may not be.
             val vertical = com.motionscout.distance.Upright.cameraVertical(
                 accel.buffer.range(r.timestampNs - distance.cfg.gravityWindowNs, r.timestampNs), MotionEngine.DEFAULT_GYRO_AXES)
-            distance.onFrame(t.tracks, meta, r.rotationDegrees, if (detectEnabled) detection?.labels.orEmpty() else emptyMap(), vertical)
+            val labels = if (detectEnabled) detection?.labels.orEmpty() else emptyMap()
+            val df = distance.onFrame(t.tracks, meta, r.rotationDegrees, labels, vertical)
             maybeFocus(t.tracks, meta)
+            // Phase 6 (D-049): a zoom step or lens switch moves everything in the image: the scene map is stale.
+            if (meta != null) {
+                if ((lastZoom != null && meta.zoomRatio != lastZoom) || (lastLens != null && meta.physicalCameraId != lastLens)) detection?.onCameraChange()
+                lastZoom = meta.zoomRatio; lastLens = meta.physicalCameraId
+            }
+            autoCapture.onFrame(com.motionscout.capture.CaptureFrame(t.tracks, meta?.zoomRatio?.toDouble(), meta?.physicalCameraId,
+                meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks))
         },
     ) else null
     val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null
@@ -173,6 +249,7 @@ class SurveySession(private val context: Context) {
     fun stop() { recorder.stop(); gyro.stop(); accel.stop(); thermal.stop() }
     fun shutdown() {
         motion?.shutdown()
+        saver.shutdown()
         detectExec.execute { detection?.close() ?: runner.close() }
         detectExec.shutdown()
     }
@@ -236,6 +313,11 @@ class SurveySession(private val context: Context) {
             distanceFocal = camera.analysisSize?.let { a -> cameraModel.table(a.width, a.height, profile.switchUpRatios.values.sorted().map { it.toDouble() } + profile.opticalMaxZoomRatio.toDouble()) },
             sizePriorsVersion = distance.priors.version,
             distanceTracks = distance.latest?.tracks?.values?.sortedBy { it.id },
+            autoCaptureOn = autoCaptureOn,
+            capture = autoCapture.summary(),
+            captures = synchronized(captures) { captures.toList() },
+            stillSize = camera.stillSize?.let { "${it.width}x${it.height}" },
+            tracksBridged = tracking.bridged,
             detectEnabled = detectEnabled,
             detectGpu = detectGpu,
         )
@@ -262,6 +344,9 @@ class SurveySession(private val context: Context) {
         const val GYRO_MARGIN_NS = 20_000_000L
         /** Zoom test: a new AF action at most this often (CameraX keeps a lock 3 s). */
         const val FOCUS_EVERY_NS = 2_000_000_000L
+        /** Lens-switch latency when the probe measured none (D-005 measured 340 ms median, 379 ms max on Mark's phone). */
+        const val DEFAULT_ZOOM_LATENCY_MS = 400.0
+        const val MAX_CAPTURE_RECORDS = 200
     }
 
     private fun stamp() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
@@ -313,6 +398,13 @@ data class Phase1Report(
      * with this frame's size and focus measurements and their fusion. Phase 6's photo sidecar takes the same record.
      */
     val distanceTracks: List<com.motionscout.distance.TrackDistance>? = null,
+    /** Phase 6 (D-049): auto-capture switch, the state machine's counters, the saved captures and the still size bound. */
+    val autoCaptureOn: Boolean = false,
+    val capture: com.motionscout.capture.CaptureSummary? = null,
+    val captures: List<com.motionscout.capture.CaptureRecord> = emptyList(),
+    val stillSize: String? = null,
+    /** Lens switches the tracks were carried across (Phase 6 task 3). */
+    val tracksBridged: Int = 0,
 )
 
 @Serializable

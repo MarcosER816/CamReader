@@ -227,6 +227,38 @@ class DistanceStageTest {
             b.latest!!.tracks[5]!!.depthM, c.summary().rejectedMeasurements, before, c.latest!!.tracks[5]!!.depthM))
     }
 
+    /**
+     * Phase 6 (D-049): tracks now live through zoom steps, so a detector box measured on the main lens at 1.0× and fused
+     * a frame after the switch to the tele at 2.4× (in the old view's pixels: 2.4× too small) must not be read with the
+     * tele's focal length (it would say 24 m for a person at 10 m). It is skipped; the next detector box, measured on
+     * the tele, is used.
+     */
+    @Test fun detectorBoxFromBeforeAZoomIsNotUsed() {
+        val st = DistanceStage(model, priors)
+        var n = 0
+        repeat(30) { still(st, n++, det = it % 3 == 0) }
+        assertEquals(10.0, st.latest!!.tracks[5]!!.depthM, 0.5)
+        val main = model.focalPx("2", 1.0, 320, 240)!!
+        val ext = main.fx * 1.683 / 10.0
+        val stale = listOf(main.cx - ext / 2, main.cy - 0.175 * ext, main.cx + ext / 2, main.cy + 0.175 * ext)
+        val tele = model.focalPx("4", 2.4, 320, 240)!!
+        val before = st.summary().detectorSizeMeasurements
+        for (k in 0 until 3) {
+            val tNs = 1_000_000_000L + n++ * 33_333_333L
+            val te = tele.fx * 1.683 / 10.0
+            val tr = TrackOut(5, TrackState.CONFIRMED, true, tele.cx - te / 2, tele.cy - 0.175 * te, te, 0.35 * te, 0.0, 0.0, 0.0, 0.0, n, n, 0, 5, motion(10.0, 0.0, tele.cx, tele.cy))
+            val label = TrackLabel(AppClass.PERSON, 3.0, Region.GROUND, "person", 1 + k, stale, AppClass.PERSON)
+            val tf = TrackFrame(tNs, 320, 240, tele.intrinsics(), listOf(tr), emptyMap(), emptyMap(), emptyList(), 0.0)
+            st.onFrame(tf, FrameMeta(tNs, zoomRatio = 2.4f, physicalCameraId = "4"), 90, mapOf(5 to label))
+        }
+        assertEquals("the stale detector box is skipped", before, st.summary().detectorSizeMeasurements)
+        assertEquals(10.0, st.latest!!.tracks[5]!!.depthM, 0.5)
+        // a fresh detector box on the tele, once the focal length has been the tele's for the detection's latency
+        repeat(6) { still(st, n++, det = it == 5, lens = "4", zoom = 2.4f) }
+        assertEquals(before + 1, st.summary().detectorSizeMeasurements)
+        assertEquals(10.0, st.latest!!.tracks[5]!!.depthM, 0.5)
+    }
+
     @Test fun unknownClassAndCutOffBoxesGiveNoDistance() {
         val st = DistanceStage(model, priors)
         val f = model.focalPx("3", 0.6, 320, 240)!!

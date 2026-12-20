@@ -15,6 +15,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
 | 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
+| 6 | 0.6.0-phase6 (D-049) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -260,3 +261,60 @@ is fixed-focus, so focus readings exist only while zoomed.
 | 10 m, phone sideways | | — | — | |
 
 Plus: the person's height; Z2 focus usable yes / no (at which distances); Z3 AF on the person yes / no.
+
+## Phase 6 — auto-zoom and capture (build 0.6.0-phase6, D-049; also runs the Phase 2–5 checks)
+What is new on the screen:
+- **`Auto off` / `Auto ON`** turns auto-capture on (off by default). It takes over the zoom: turning it on cancels the
+  `Zoom 2.4×` test, and the camera restarts once, because the still stream is added.
+- **HUD line** `capture: STATE #id → z×  captured N  still WxH  (note)`:
+  - STATE is SURVEY, CANDIDATE, ZOOMING, CAPTURING or COOLDOWN;
+  - the note says what happened, for example `zoom 2.40× (optical max)`, `captured #3`, `abort #3: not seen again after
+    zooming`.
+- **After each photo,** `saved <name> d±σ m N ms`.
+- **Overlay:** the target's box is green, captured ids get a ✓, and a yellow arrow points towards an object too far
+  off-centre to zoom on (it is then photographed at the survey zoom).
+- **Photos** go to `Pictures/MotionScout/`: the crop `<date>_<time>_<class>_<id>.jpg` and the full still `…_full.jpg`.
+  The JSON with the details is in `Download/MotionScout/captures/`.
+
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_6.md`.
+2. **C1 — Person walking across at ~10 m** (MASTER_PROMPT Phase 6). Outdoors, the phone held still (a tripod or
+   leaning on something helps), survey zoom. Tap `Auto off` so it reads `Auto ON`. A person walks across the view at
+   about 10 m (tape or paces), from one side to the other. Watch the HUD. Write down:
+   - the states it goes through;
+   - the zoom it used (`→ z×`);
+   - whether it went back to survey (0.6×) afterwards.
+
+   Repeat 3 times (3 crops). A car passing by if possible.
+3. **C2 — Still delay:** after C1, Export stats. The JSON's `capture.stillDelayMedianMs` is the time from asking for the
+   still to its exposure (the app assumes 150 ms). Write down the number.
+4. **C3 — The crop on the object:** open the 3 crops in the gallery. For each: is the whole person (head to feet) in
+   the crop? Is the person centred, or shifted to one side (which side)? Compare with the `_full.jpg` of the same name.
+5. **C4 — Through the lens switch:** while zooming, does the box keep its number (the same `#id` before and after the
+   zoom)? The export's `tracksBridged` counts the times the tracks were carried across a lens switch, and
+   `capture.lensFallbacks` the times the zoom landed on another lens than expected.
+6. **C5 — The camera after `Auto`:** with `Auto ON`, does the preview still run smoothly, and does the HUD's frame rate
+   stay about the same as with `Auto off`? Write down both FPS readings. Does the HUD show `still 4096x3072` (or which
+   size)?
+7. **C6 — Self-test on the phone (1 tap):** Probe → `capture` → Save JSON. The `capture` block must say
+   `"allPass": true`. It writes a small JPEG with the app's EXIF, reads it back with Android's own ExifInterface, and
+   decodes a region of it.
+8. **C7 — Files:** in the phone's Gallery or Files app:
+   - Do the photos show upright?
+   - Does the photo's info (details) show the date, the zoom and the focal length?
+   - Is there a JSON per photo in `Download/MotionScout/captures/`?
+9. Phases 2–5 checks as listed above.
+
+**Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did C6):
+
+| Run | What walked by | States seen | Zoom used | Back to survey? | Whole object in the crop? | Centred / shifted (side) |
+|---|---|---|---|---|---|---|
+| 1 | person, ~10 m | | | | | |
+| 2 | person, ~10 m | | | | | |
+| 3 | person, ~10 m | | | | | |
+| 4 (if possible) | car | | | | | |
+
+Plus:
+- C2 `stillDelayMedianMs`;
+- C4 same id through the zoom yes / no, `tracksBridged`, `lensFallbacks`;
+- C5 FPS with `Auto off` / `Auto ON`, and the still size;
+- C7 upright yes / no, details shown yes / no, sidecar present yes / no.

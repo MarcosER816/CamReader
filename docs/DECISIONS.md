@@ -1156,3 +1156,151 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - Fusing in metres: with σ = r·Z the nearer estimate gets the smaller σ and more weight, so the result leans near.
   - Reading the focus distance in PASSIVE_FOCUSED: continuous AF may be on the background, not the object.
   - A one-state filter (above).
+
+## D-049 Phase 6 auto-zoom and capture: state machine, zoom solver, still mapping, virtual zoom, files, tracks through a lens switch (MASTER_PROMPT Phase 6)
+- **Layout.** The logic is pure Kotlin in `capture/`, tested on the JVM:
+  - `AutoCapture` (state machine);
+  - `ZoomSolver`;
+  - `StillMapping` and `CropPlanner`;
+  - `ExifWriter`;
+  - `CaptureNames` / `CaptureSidecar`;
+  - `CaptureOutputs` (everything one capture writes).
+
+  The Android side:
+  - `SurveyCamera` (ImageCapture);
+  - `camera/CaptureSaver` (decode, crop, MediaStore);
+  - `camera/CaptureSelfTest` (Probe → `capture`);
+  - `SurveySession` (wiring).
+- **Switch.** The `Auto` button turns auto-capture on (default off). It excludes the Phase 5 `Zoom 2.4×` test: only
+  one of the two drives the zoom. ImageCapture is bound only while auto-capture is on, so turning it on or off rebinds
+  the camera (a short restart).
+- **Task 1: state machine.** SURVEY → CANDIDATE → ZOOMING → CAPTURING → COOLDOWN → SURVEY. It is driven by the
+  analysed frames, on their sensor clock. Every state has a timeout. Camera callbacks carry a token, so one that
+  arrives after its attempt ended (a timeout) is counted as late and ignored.
+  - **SURVEY.** The next new object is a track that is all of these:
+    - confirmed, seen in this frame, with ≥ 5 hits;
+    - labelled by the detector (class ≠ UNKNOWN: motion alone also moves leaves and shadows);
+    - not captured yet;
+    - under 2 attempts.
+
+    **Priority (chosen):** the one that leaves the frame first. Its exit time is the time for the box centre to reach an
+    edge at its own velocity. Objects not leaving within 3 s go after it, closest to the centre first. Reason: a
+    leaving object has one chance, a staying one can wait.
+  - **CANDIDATE.** Solves the zoom on the predicted boxes. While the plan is below the optical maximum and the object
+    stays more than 2 s, it waits up to 600 ms for the prediction to settle: a young track's velocity σ shrinks over
+    its first frames. Without the wait, the synthetic happy path zoomed to 1.9× instead of 2.4×.
+  - **ZOOMING.** Done when all of these hold:
+    - the zoom shows in the frames' metadata (3 % tolerance);
+    - the frames are on the lens the probe's zoom sweep saw at that ratio. After 1 s, any lens is accepted and counted
+      as a "lens fallback" (the HAL may crop the ultrawide digitally first);
+    - the track is seen again.
+
+    Timeouts: 2 s for the zoom, 1 s to be seen again.
+  - **CAPTURING.**
+    - AF on the object first, when the lens can focus, for at most 800 ms; a lock also feeds the Phase 5 focus
+      distance.
+    - Then the still: it must arrive within 3 s.
+    - The object's box at the still's timestamp is the Phase 4 prediction from the last analysed frame before the
+      still, mapped into the still (task 4).
+    - Nothing is saved if the track was unseen for more than 3 frames, or if less than 60 % of the predicted box falls
+      inside the still.
+    - A still whose timestamp is more than 2 s from the frames' is taken as being on another clock: the newest frame
+      is used, and the sidecar says so.
+  - **COOLDOWN.** Asks for the survey zoom. It lasts until that zoom shows, at least 300 ms, at most 2 s. Then the track
+    is marked captured (the in-memory gallery, until Phase 7).
+- **Task 2: zoom solver.** At zoom z the frame shows the centred 1/(z/z₀) of the current one (CONTROL_ZOOM_RATIO,
+  D-048).
+  - Boxes: the track's boxes predicted at two times, both with their covariance:
+    - zoom latency: the probe's maximum lens-switch latency, 379 ms (D-005), else 400 ms;
+    - zoom latency + 150 ms capture latency (assumed until device check C2 measures it).
+  - Each box grows by its margin and its uncertainty:
+    e = half-size·(1 + 2·0.2) + 2·√(σ_centre² + σ_size²/4).
+  - z ≤ z₀·min(W/2 / (|dx| + ex), H/2 / (|dy| + ey)); the smaller of the two boxes wins.
+  - Rounded down to 0.05, clamped to [survey zoom, optical maximum].
+  - A gain under 1.15× is not worth a lens switch: the capture is at the current zoom. When the position alone holds
+    the zoom back (centred, it would zoom), the overlay shows an aim arrow towards the object.
+  - The plan records what limited it: "optical max", "position" or "size".
+- **Task 3: tracks through a zoom.**
+  - **Same lens.** A zoom scales the image about its centre. The gyro's homography gets the scale (D-048 `withZoom`).
+    It seeds the flow, and when the flow's estimate fails (a large zoom step can cause that), the engine uses it
+    instead (EgoMethod.GYRO). TrackingStage takes it too if a result ever has no ego estimate. Without a gyro, a large
+    same-lens step can lose the tracks.
+  - **Lens switch.** The motion engine restarts (the two lenses' frames don't chain), but hands the tracker a bridge:
+    - S = tan(hFOV₀/2) / tan(hFOV₁/2) about the centre, times the gyro's rotation over the gap;
+    - only when the gap is ≤ 450 ms (the tracker's own 0.5 s limit);
+    - two switches before a result are chained.
+
+    TrackingStage moves its tracks by ego·bridge and keeps their ids.
+  - Flow velocities use the pair's own time step.
+  - DistanceStage ignores detector boxes measured at another focal length: the detector's latency, about 3 frames.
+  - DetectionPipeline drops its scene map on a zoom or lens change.
+- **Task 4: still.**
+  - ImageCapture settings:
+    - CAPTURE_MODE_MINIMIZE_LATENCY (JPEG quality 95 by default for that mode);
+    - flash off, 4:3;
+    - the profile's largest JPEG size (4096 × 3072), else 4096 × 3072;
+    - added to the same SessionConfig as Preview and ImageAnalysis.
+  - Mapping: both streams show the request's crop region, each cut to its own aspect about the centre and stored with
+    its own rotation (`ImageInfo.getRotationDegrees`: "a clockwise rotation in degrees that needs to be applied to the
+    image buffer"). So: analysis buffer → upright → shared normalised units (crop-region width 1, the aspect cut undone)
+    → the still's zoom (× z_still / z_frame) → the still's upright → its buffer.
+  - Analysis 1280 × 960 (work 320 × 240) to a 4096 × 3072 still, both at rotation 90: ×12.8.
+  - The still's timestamp is assumed to be the sensor timestamp on the frames' clock; a 2 s guard catches a mismatch.
+    The docs do not say ("Details on the timestamp depend on the source providing the image").
+- **Task 5: virtual zoom.**
+  - The crop is the box plus 20 % of its size on every side, moved inside the still when it fits, else cut to it
+    (`clipped` in the sidecar).
+  - Only that region is decoded (`BitmapRegionDecoder`), then turned upright.
+  - It is upscaled only when its long side is under 640 px, by at most ×4: upscaling adds no detail, it only makes small
+    crops easy to view.
+  - Saved as JPEG 95 with EXIF orientation 1.
+  - The full still (setting, default on) keeps the camera's JPEG bytes: no re-encoding. Only its EXIF is replaced by the
+    app's, with the orientation tag.
+- **Task 6: files.**
+  - Name: `YYYYMMDD_HHmmss_SSS_<class>_<trackId>`, local time of the still. The still's boot-time timestamp is turned
+    into wall time.
+  - Photos: crop `<base>.jpg` and full `<base>_full.jpg` in `Pictures/MotionScout/`, through MediaStore with IS_PENDING
+    and DATE_TAKEN. The app needs no storage permission for its own files.
+  - EXIF is written by the app's own minimal writer (little-endian TIFF in an APP1 segment, read back in the tests by
+    metadata-extractor 2.22.0 and on the phone by `android.media.ExifInterface`). Fields:
+    - IFD0: Make, Model, Software, DateTime, ImageDescription (class, id, distance, zoom, lens), Orientation;
+    - Exif IFD: ExifVersion 0232, DateTimeOriginal, OffsetTimeOriginal, SubSecTimeOriginal, ColorSpace sRGB,
+      PixelX/YDimension, FocalLength (mm), FocalLengthIn35mmFilm, DigitalZoomRatio, ImageUniqueID.
+  - The 35 mm equivalent is from the still's focal length in pixels over its diagonal (43.27 mm full-frame diagonal).
+  - DigitalZoomRatio = zoom / the lens's own zoom (1 when the lens is used whole), × the crop's own zoom for the crop.
+  - The HAL's EXIF (exposure, ISO, its GPS if any) is not kept.
+  - **GPS is not written:** the app has no location permission, and the setting is Phase 9's (MASTER_PROMPT: "GPS only
+    if enabled").
+  - Sidecar JSON (schema `motionscout.capture/1`), `Download/MotionScout/captures/<base>.json`. Fields:
+    - app version and git sha;
+    - files;
+    - class, its evidence and the detector's label;
+    - region (GROUND/SKY/WATER/UNSURE);
+    - distance ± σ, depth, 3D velocity, approaching / receding / crossing, radial rate, τ;
+    - zoom planned and used, what limited it;
+    - physical camera id, focal length;
+    - full-image size, the box and the crop in the full image (upright px), upscale, clipped;
+    - prediction time and σ, clock mismatch;
+    - time per state, aimed.
+  - **Not next to the photo, against the prompt:** MediaStore keeps each collection under its own top-level folders.
+    Its docs: "content must be placed under a top-level directory that is relevant to the media type"; images in
+    `DCIM/` and `Pictures/`, downloads in `Download/`. Whether `application/json` may go under `Pictures/` is not
+    stated, so the app does not rely on it. The sidecar is found by the same base name.
+- **Task 7:** COOLDOWN zooms back. The captured track's id gets a ✓ on the overlay, and the HUD shows the last save.
+- **Diagnostics:** the export's `capture` block holds:
+  - attempts, captures, aborts by reason, aims, lens fallbacks, late callbacks, AF outcomes and timeouts;
+  - the last plans, median time per state, the median still delay;
+  - `captures` (each saved file with its time to save);
+  - `stillSize` and `tracksBridged`.
+- **Tests.**
+  - JVM: `ZoomSolverTest`, `StillMappingTest`, `CaptureFilesTest` (EXIF read back by an independent reader),
+    `AutoCaptureTest` (a fake camera with the real Phase 4 tracker), `TrackThroughZoomTest`, `DistanceStageTest`.
+  - Replay: `CaptureReplayTest`, the public clips with a simulated zoom.
+  - Phone: Probe → `capture` self-test, EXIF and region decode on the phone's own Android.
+- **Known limits.**
+  - The lenses' offset from each other (parallax) is ignored in the bridge.
+  - Track boxes count pixel centres (centroids) and StillMapping pixel edges: at most 0.5 work px (6.4 still px), well
+    inside the margin.
+  - The capture latency of 150 ms is assumed (C2).
+  - Binding ImageCapture may change the streams the HAL gives (C3, C5).
+  - The gallery is in memory and per session (Phase 7).

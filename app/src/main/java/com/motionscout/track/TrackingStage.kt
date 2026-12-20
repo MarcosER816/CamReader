@@ -2,6 +2,7 @@ package com.motionscout.track
 
 import com.motionscout.motion.Blob
 import com.motionscout.motion.Intrinsics
+import com.motionscout.motion.MotionEngine
 import com.motionscout.motion.MotionResult
 import kotlinx.serialization.Serializable
 
@@ -12,7 +13,8 @@ class TrackedMotion(val motion: MotionResult, val tracks: TrackFrame, val blobs:
  * Phase 4 (D-046) on the live and replay paths: Phase 2 motion results → [ObjectTracker] → [TrackedMotion].
  * Observations are the confirmed blobs seen this frame (not the boxes Phase 2 keeps at a predicted place, not the
  * parallax-hidden ones); each brings its Phase 2 id as a hint and its sightings as hits. Camera: the frame's
- * homography for positions, the gyro's rotation (if any) for sizes. A restart of the motion engine restarts tracking.
+ * homography for positions, the gyro's rotation (if any) for sizes. A restart of the motion engine restarts tracking,
+ * except across a lens switch (Phase 6 task 3, D-049), which the engine bridges: the tracks are moved by it and kept.
  * Call from one thread (the motion thread).
  */
 class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
@@ -22,16 +24,33 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
     private var lastTs = Long.MIN_VALUE
     /** Phase 2 blob id → track id, for the boxes Phase 2 keeps while a blob is unseen. */
     private var lastMap: Map<Int, Int> = emptyMap()
+    /** Lens switches the tracks were carried across (Phase 6 task 3). */
+    var bridged = 0; private set
 
     fun onMotion(r: MotionResult): TrackedMotion {
-        if (r.segment != segment) { tracker.reset(); segment = r.segment; lastMap = emptyMap(); lastTs = Long.MIN_VALUE }
-        // Phase 2's own motion is px per frame pair: px/s over this frame's interval.
-        val dt = if (lastTs == Long.MIN_VALUE || r.timestampNs <= lastTs) 1 / 30.0 else (r.timestampNs - lastTs) / 1e9
+        // Phase 6 task 3 (D-049): a lens switch hands over a bridge from our last frame; anything else starts again.
+        val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
+        if (r.segment != segment) {
+            if (bridge == null) { tracker.reset(); lastTs = Long.MIN_VALUE } else bridged++
+            segment = r.segment; lastMap = emptyMap()
+        }
+        // Phase 2's own motion is px per frame pair: px/s over that pair's interval.
+        val pair = if (r.prevTimestampNs != Long.MIN_VALUE && r.timestampNs > r.prevTimestampNs) r.timestampNs - r.prevTimestampNs
+            else if (lastTs != Long.MIN_VALUE && r.timestampNs > lastTs) r.timestampNs - lastTs else 0L
+        val dt = if (pair > 0) pair / 1e9 else 1 / 30.0
         lastTs = r.timestampNs
         val obs = r.blobs.filter { it.missed == 0 }.map { Observation(it.x, it.y, it.w, it.h, it.id, it.age, it.flowDx / dt, it.flowDy / dt) }
         val k = r.hFovDeg?.let { Intrinsics.fromHfov(r.width, r.height, it) }
-        val h = r.ego.h.takeIf { it.size == 9 }?.toDoubleArray()
-        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, r.rotationH ?: h)
+        // Camera motion: the ego estimate; when it failed for this pair (blur, a zoom step), the gyro's rotation (with the
+        // zoom step, MotionEngine.withZoom) rather than none (Phase 6, D-049).
+        val ego = r.ego.h.takeIf { it.size == 9 }?.toDoubleArray()
+        var h = ego ?: r.rotationH
+        var hSize = r.rotationH ?: h
+        if (bridge != null) {
+            h = h?.let { MotionEngine.mul3(it, bridge) } ?: bridge
+            hSize = hSize?.let { MotionEngine.mul3(it, bridge) } ?: bridge
+        }
+        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()
         val out = ArrayList<Blob>(r.blobs.size)

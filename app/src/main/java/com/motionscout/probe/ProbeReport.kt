@@ -36,6 +36,8 @@ data class ProbeReport(
     val tracker: com.motionscout.track.TrackerSelfTest? = null,
     /** Phase 5 (D-048): focal lengths per lens and zoom from the shipped profile, and the synthetic distance check. */
     val distance: com.motionscout.distance.DistanceSelfTest.Result? = null,
+    /** Phase 6 (D-049): EXIF written by the app, read back by android.media.ExifInterface; BitmapRegionDecoder crop. */
+    val capture: com.motionscout.camera.CaptureSelfTest.Result? = null,
     val errors: List<String> = emptyList(),
 )
 

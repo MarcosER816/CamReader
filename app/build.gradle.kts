@@ -17,8 +17,8 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.5.0-phase5"
+        versionCode = 15
+        versionName = "0.6.0-phase6"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
+    testImplementation(libs.metadata.extractor)
     // D-037: the GPU change stage's shaders run in the JVM tests through LWJGL on Mesa's software GPU (EGL, GLES 3.1).
     testImplementation(libs.lwjgl)
     testImplementation(libs.lwjgl.opengles)

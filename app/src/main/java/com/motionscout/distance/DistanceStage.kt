@@ -74,8 +74,10 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
     val stats = DistanceStats()
 
     private var lastFocal: FocalPx? = null
+    /** The focal length (px) of the last frames, newest last: a detector box is only used at the focal it was measured with. */
+    private val fxHistory = ArrayDeque<Double>()
 
-    fun reset() { states.clear(); lastTs = Long.MIN_VALUE; lastFocal = null }
+    fun reset() { states.clear(); lastTs = Long.MIN_VALUE; lastFocal = null; fxHistory.clear() }
 
     /**
      * [vertical]: the world's vertical in camera axes from gravity ([Upright.cameraVertical]; null without an
@@ -87,11 +89,13 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
         if (dt in 1e-3..0.5) frameDt = 0.9 * frameDt + 0.1 * dt
         val zoom = meta?.zoomRatio?.toDouble()
         // A frame whose capture result has not arrived (no zoom, no lens) keeps the last frame's focal length: the
-        // survey zoom's would be 4× off while zoomed in (review pass). A lens change restarts the tracks anyway.
+        // survey zoom's would be 4× off while zoomed in (review pass). Tracks live through lens changes (Phase 6), so
+        // their distance filters do too: the size measurements use each frame's own focal length.
         val known = meta?.zoomRatio != null || meta?.physicalCameraId != null
         val focal = if (known || lastFocal == null) model?.focalPx(meta?.physicalCameraId, zoom, tf.width, tf.height)
             else lastFocal?.takeIf { it.width == tf.width && it.height == tf.height }
         if (known && focal != null) lastFocal = focal
+        fxHistory.addLast(focal?.fx ?: Double.NaN); while (fxHistory.size > FX_HISTORY) fxHistory.removeFirst()
         val lens = model?.lensFor(meta?.physicalCameraId, zoom)
         stats.upright(when {
             vertical == null -> "no gravity (display rotation)"
@@ -189,11 +193,24 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
      * now by the distance filter's rate; else the motion box, at most every [MOTION_EVERY] frames (its errors are
      * correlated from frame to frame and would otherwise count many times).
      */
+    /**
+     * Phase 6 (D-049): the focal length has not changed over the last [frames] frames. Tracks now live through zoom steps
+     * and lens switches, so a detector box measured before one (in the other view's pixels) must not be read with this
+     * frame's focal length. [DETECT_LATENCY_FRAMES] covers the frames a detection job takes before it is fused.
+     */
+    private fun sameFocalSince(frames: Int): Boolean {
+        val now = fxHistory.lastOrNull() ?: return false
+        if (now.isNaN()) return false
+        val n = minOf(frames + 1, fxHistory.size)
+        for (i in fxHistory.size - n until fxHistory.size) if (!(kotlin.math.abs(fxHistory[i] / now - 1) <= 0.01)) return false
+        return true
+    }
+
     private fun sizeMeasurement(t: TrackOut, label: TrackLabel?, cls: AppClass, prior: SizePrior, focal: FocalPx, rot: Int, tf: TrackFrame,
                                 st: St?, vertical: DoubleArray?, detUsed: Set<List<Double>>): Pair<DistanceMeasurement, List<Double>?>? {
         val db = label?.detBox
         val age = label?.framesSinceMatch
-        if (db != null && age != null && age <= cfg.maxDetectorBoxAgeFrames && label.detCls == cls && db !in detUsed) {
+        if (db != null && age != null && age <= cfg.maxDetectorBoxAgeFrames && label.detCls == cls && db !in detUsed && sameFocalSince(age + DETECT_LATENCY_FRAMES)) {
             if (st?.lastDetBox == db) return null // this detection was used already; the next one comes within a few frames
             // size ∝ 1/Z: carried by the distance filter's own rate (the motion boxes' scale rate is not trusted, review pass)
             val k = exp(-(st?.filter?.rate ?: 0.0) * age * frameDt)
@@ -216,6 +233,10 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
     companion object {
         /** Motion-box size measurements: at most one per this many frames (about 3 per second at 30 fps). */
         const val MOTION_EVERY = 10
+        /** Frames of focal-length history kept (≥ maxDetectorBoxAgeFrames + DETECT_LATENCY_FRAMES + 1). */
+        const val FX_HISTORY = 16
+        /** Frames a detection job may take between its frame and its fusion (Phase 3 jobs run ~30–90 ms, D-044). */
+        const val DETECT_LATENCY_FRAMES = 3
     }
 }
 

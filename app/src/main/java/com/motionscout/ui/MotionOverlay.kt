@@ -34,6 +34,8 @@ private val LabelBack = android.graphics.Paint().apply { color = 0xAA000000.toIn
 private val UnknownPaint = android.graphics.Paint(LabelPaint).apply { color = 0xFFFFB300.toInt() }
 private val PathDot = Color(0xFFFFFFFF)
 private val LostDash = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))
+private val Target = Color(0xFF76FF03)
+private val Aim = Color(0xFFFFEA00)
 
 /**
  * Phase 2 debug overlay: motion-mask tint (flow and small-object change), residual-flow arrows (×4), confirmed (red;
@@ -43,7 +45,7 @@ private val LostDash = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))
  */
 @Composable
 fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap(), tracks: TrackFrame? = null,
-                  distances: Map<Int, com.motionscout.distance.TrackDistance> = emptyMap()) {
+                  distances: Map<Int, com.motionscout.distance.TrackDistance> = emptyMap(), capture: com.motionscout.capture.CaptureStatus? = null) {
     val maskImage: ImageBitmap? = remember(result) {
         result?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
             val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, 1f, 1f)
@@ -89,12 +91,25 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                 drawText(text, r0[0], ty, paint)
             }
         }
+        // Phase 6 (D-049): the aim arrow when the object is too far off-centre to zoom (turn the phone that way).
+        if (capture?.aimX != null && capture.aimY != null) {
+            val (cx0, cy0) = g.toView((r.width / 2.0).toFloat(), (r.height / 2.0).toFloat())
+            val (ax, ay) = g.vectorToView(capture.aimX.toFloat(), capture.aimY.toFloat())
+            val n = hypot(ax, ay).takeIf { it > 1e-6f } ?: 1f
+            val ux = ax / n; val uy = ay / n
+            val tip = Offset(cx0 + ux * 220f, cy0 + uy * 220f)
+            drawLine(Aim, Offset(cx0, cy0), tip, strokeWidth = 14f)
+            drawLine(Aim, tip, Offset(tip.x - ux * 60f - uy * 40f, tip.y - uy * 60f + ux * 40f), strokeWidth = 14f)
+            drawLine(Aim, tip, Offset(tip.x - ux * 60f + uy * 40f, tip.y - uy * 60f - ux * 40f), strokeWidth = 14f)
+        }
         // Phase 4 (D-046): tracks instead of blobs: "#id class ▲ τ", own velocity (where it is in 0.5 s), path dots for the
         // next second (every 0.2 s); a lost track (unseen, waiting to be re-found) is dashed at its predicted place.
         if (tracks != null && tracks.timestampNs == r.timestampNs) {
             for (t in tracks.shown) {
                 val lost = t.state == TrackState.LOST
                 val b = g.boxToView(t.x, t.y, t.w, t.h, minSide = 36f)
+                // Phase 6: the auto-capture target, in green around the box
+                if (capture != null && capture.targetId == t.id) drawRect(Target, Offset(b[0] - 10f, b[1] - 10f), Size(b[2] - b[0] + 20f, b[3] - b[1] + 20f), style = Stroke(6f))
                 drawRect(if (lost) Confirmed.copy(alpha = 0.6f) else Confirmed, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]),
                     style = Stroke(if (lost) 3f else 5f, pathEffect = if (lost) LostDash else null))
                 val (cx, cy) = g.toView(t.cx.toFloat(), t.cy.toFloat())
@@ -113,7 +128,8 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                 }
                 // Phase 5 (D-048): distance ± σ (straight line from the phone) once its σ is small enough.
                 val dist = distances[t.id]?.takeIf { it.shown }?.let { String.format(java.util.Locale.US, " %.1f±%.1fm", it.rangeM, it.rangeSigmaM) } ?: ""
-                val text = "#${t.id}" + (cls?.let { " $it" } ?: "") + dist + radial + if (lost) " (lost)" else ""
+                val shot = if (capture != null && t.id in capture.capturedIds) " ✓" else ""
+                val text = "#${t.id}" + (cls?.let { " $it" } ?: "") + dist + radial + shot + if (lost) " (lost)" else ""
                 label(t.x, t.y, t.w, t.h, text, if (l?.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint)
             }
             return@Canvas

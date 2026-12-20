@@ -15,6 +15,8 @@ bytedecoOpenblas = "0.3.31-1.5.13"
 lwjgl = "3.4.3"
 serialization = "1.13.0"
 junit = "4.13.2"
+# Test-only EXIF reader for the Phase 6 saved-file proof (D-049); Maven Central, released 2026-10-21.
+metadataExtractor = "2.22.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -38,6 +40,7 @@ lwjgl-opengles = { module = "org.lwjgl:lwjgl-opengles", version.ref = "lwjgl" }
 lwjgl-egl = { module = "org.lwjgl:lwjgl-egl", version.ref = "lwjgl" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 junit = { module = "junit:junit", version.ref = "junit" }
+metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadataExtractor" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

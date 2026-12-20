@@ -1,0 +1,221 @@
+package com.motionscout.capture
+
+import com.motionscout.bundle.BundleReader
+import com.motionscout.detect.DetectModel
+import com.motionscout.detect.DetectionPipeline
+import com.motionscout.detect.RecordedModelRunner
+import com.motionscout.detect.TrackLabel
+import com.motionscout.motion.MotionConfig
+import com.motionscout.motion.MotionEngine
+import com.motionscout.pipeline.Frame
+import com.motionscout.pipeline.FrameBus
+import com.motionscout.pipeline.FrameMeta
+import com.motionscout.pipeline.PixelFormat
+import com.motionscout.pipeline.ReplaySource
+import com.motionscout.probe.ModelLabels
+import com.motionscout.testing.FrameAugment
+import com.motionscout.testing.TestOpenCv
+import com.motionscout.track.TrackFrame
+import com.motionscout.track.TrackOut
+import com.motionscout.track.TrackingStage
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.tan
+
+/**
+ * Phase 6 offline replay (D-049), informational: the four public street clips (clean and degraded with [FrameAugment])
+ * through motion → tracking → auto-capture, with a simulated camera that zooms. The clips have one fixed view, so a zoom
+ * is simulated digitally: a frame at zoom z is the clip frame scaled by z / 1.0 about its centre (what CONTROL_ZOOM_RATIO
+ * does), and the camera is given the phone's lens map: the main lens "2" below 2.4×, the tele "4" from 2.4× (a lens
+ * switch: the motion engine restarts and bridges, Phase 6 task 3). The phone held still: the gyro reports no rotation, so
+ * a same-lens zoom reaches the motion engine as its prior (withZoom). Zoom latency 100 ms on the same lens, 340 ms for a
+ * lens switch (D-005); AF answers after 200 ms; the still comes 150 ms after asking.
+ *
+ * Classes: the detector's recorded outputs exist only for the clip's own frames, so a run without zoom gives the labels
+ * (as in the Phase 5 replay), and each track of the zoomed run takes the label of the unzoomed track it overlaps most
+ * (IoU ≥ 0.3, both in the unzoomed view). Each capture is then checked against the unzoomed run at the still's time:
+ * the IoU of the captured box (mapped back to the unzoomed view) with the best unzoomed track, whether that is the same
+ * object that gave the label when the attempt started, and how much of that object's box the saved crop (box + 20 %)
+ * covers. The unzoomed run's boxes are estimates too: there is no ground truth. CSV: app/build/reports/capture/.
+ */
+class CaptureReplayTest {
+    private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "testdata/public/sources.json").exists() }
+    private val ids = listOf("crosswalk_close_call", "alewife_intersection", "red_light_cyclist", "appleton_mass_ave")
+    private val names = Json { ignoreUnknownKeys = true }.decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
+    private val modelNames = mapOf(DetectModel.COCO to names.getValue(DetectModel.COCO.asset), DetectModel.OPEN_VOCAB to names.getValue(DetectModel.OPEN_VOCAB.asset))
+    private val outDir = File(root, "app/build/reports/capture").apply { mkdirs() }
+    private val survey = 1.0; private val tele = 2.4
+    /** The assumed camera of the Phase 5 replay: the phone's main lens at 1.0×, hFOV 70°. */
+    private val hFov0 = 70.0
+    private val stillW = 1280; private val stillH = 960
+
+    @Before fun load() = TestOpenCv.load()
+
+    private fun lensFor(z: Double) = if (z < tele - 1e-9) "2" else "4"
+    private fun hFov(z: Double) = Math.toDegrees(2 * atan(tan(Math.toRadians(hFov0) / 2) * survey / z))
+
+    /** The clip frame at zoom [z]: scaled by z / survey about the centre (bilinear), with the zoom and lens in its metadata. */
+    private fun zoomed(f: Frame, z: Double): Frame {
+        val s = z / survey; val w = f.width; val h = f.height; val src = f.luma()
+        val out = if (abs(s - 1) < 1e-9) src.copyOf() else ByteArray(w * h).also { o ->
+            val cx = (w - 1) / 2.0; val cy = (h - 1) / 2.0 // pixel centres, as MotionEngine.scaleAboutCentre
+            for (y in 0 until h) {
+                val sy = cy + (y - cy) / s; val y0 = floor(sy).toInt().coerceIn(0, h - 2); val fy = sy - y0
+                for (x in 0 until w) {
+                    val sx = cx + (x - cx) / s; val x0 = floor(sx).toInt().coerceIn(0, w - 2); val fx = sx - x0
+                    val i = y0 * w + x0
+                    val a = (src[i].toInt() and 255) * (1 - fx) + (src[i + 1].toInt() and 255) * fx
+                    val b = (src[i + w].toInt() and 255) * (1 - fx) + (src[i + w + 1].toInt() and 255) * fx
+                    o[y * w + x] = (a * (1 - fy) + b * fy + 0.5).toInt().coerceIn(0, 255).toByte()
+                }
+            }
+        }
+        return Frame(f.timestampNs, w, h, PixelFormat.GRAY8, out, f.rotationDegrees, FrameMeta(f.timestampNs, zoomRatio = z.toFloat(), physicalCameraId = lensFor(z)), f.arrivalNs)
+    }
+
+    /** The simulated camera, on the clip's clock: [beginFrame] applies a zoom that is due, [endFrame] answers AF and stills. */
+    private inner class SimCamera(start: Double, private val rotation: Int) : CaptureCamera {
+        var zoom = start; private set
+        private var now = 0L
+        private var pendingZoom: Pair<Double, Long>? = null
+        private var pendingFocus: Pair<(Boolean) -> Unit, Long>? = null
+        private var pendingStill: Pair<(StillResult) -> Unit, Long>? = null
+        override fun setZoom(ratio: Double) {
+            val switch = lensFor(ratio) != lensFor(pendingZoom?.first ?: zoom)
+            pendingZoom = ratio to now + if (switch) 340_000_000L else 100_000_000L
+        }
+        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean { pendingFocus = done to now + 200_000_000L; return true }
+        override fun takePicture(done: (StillResult) -> Unit) { pendingStill = done to now + 150_000_000L }
+        fun beginFrame(ts: Long) { now = ts; pendingZoom?.let { (z, due) -> if (ts >= due) { zoom = z; pendingZoom = null } } }
+        fun endFrame(ts: Long) {
+            pendingFocus?.let { (cb, due) -> if (ts >= due) { pendingFocus = null; cb(true) } }
+            pendingStill?.let { (cb, due) -> if (ts >= due) { pendingStill = null; cb(StillResult.Ok(Still(ByteArray(0), stillW, stillH, rotation, ts))) } }
+        }
+    }
+
+    private fun box(t: TrackOut) = RectD(t.x, t.y, t.x + t.w, t.y + t.h)
+    private fun iou(a: RectD, b: RectD): Double { val i = a.intersect(b).area(); return i / max(a.area() + b.area() - i, 1e-9) }
+
+    class Capture(val trackId: Int, val cls: String, val zoom: Double, val limit: String?, val iou: Double, val sameObject: Boolean, val cropCover: Double, val stateMs: Map<String, Double>)
+    class Out(val frames: Int, val zoomedResults: Int, val captures: List<Capture>, val summary: CaptureSummary, val bridged: Int, val zooms: List<Double>)
+
+    private fun replay(id: String, variant: String, augment: (List<Frame>) -> List<Frame>, csv: StringBuilder): Out {
+        val bus = FrameBus(); val clean = ArrayList<Frame>()
+        bus.subscribe("collect") { clean += it }
+        BundleReader(File(root, "testdata/public/$id.zip")).use { ReplaySource(it, bus).run() }
+        val rec = Json.parseToJsonElement(File(root, "testdata/public/detections/$id.json").readText()).jsonObject
+        assertEquals(clean.size, rec.getValue("frames").jsonPrimitive.int)
+        val frames = augment(clean)
+        val index = frames.associate { f -> f.timestampNs to clean.indices.minByOrNull { abs(clean[it].timestampNs - f.timestampNs) }!! }
+        val still: (Long, Long) -> DoubleArray? = { _, _ -> doubleArrayOf(0.0, 0.0, 0.0) } // the phone held still
+
+        // 1. Without zoom: tracks and their labels per frame.
+        val pipeline = DetectionPipeline(RecordedModelRunner(rec, index, modelNames), modelNames)
+        val baseEngine = MotionEngine(MotionConfig(), { hFov(survey) }, still)
+        val baseTracking = TrackingStage()
+        val base = java.util.TreeMap<Long, Pair<TrackFrame, Map<Int, TrackLabel>>>()
+        for (f in frames) {
+            pipeline.onFrame(f)
+            val r = baseEngine.process(f) ?: continue
+            val t = baseTracking.onMotion(r)
+            pipeline.onMotion(r, t.blobs)
+            base[f.timestampNs] = t.tracks to HashMap(pipeline.labels)
+        }
+
+        // 2. With auto-capture and the simulated zoom.
+        val rot = frames.first().rotationDegrees
+        val cam = SimCamera(survey, rot)
+        val engine = MotionEngine(MotionConfig(), { f -> f.meta?.zoomRatio?.let { hFov(it.toDouble()) } }, still)
+        val tracking = TrackingStage()
+        val aspect = CaptureOutputs.uprightAspect(4.0 / 3.0, rot)
+        val labelFrom = HashMap<Int, Int>() // zoomed track → the unzoomed track it was labelled from (last frame)
+        val labelAtPick = HashMap<Int, Int>()
+        val captures = ArrayList<Capture>()
+        val zooms = ArrayList<Double>()
+        var results = 0
+        val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, expectedLens = ::lensFor) { job ->
+            val z = job.frame.zoom ?: survey
+            val sv = StreamGeom(job.frame.tracks.width, job.frame.tracks.height, rot, survey)
+            val sg = StreamGeom(job.still.width, job.still.height, job.still.rotationDegrees, z)
+            val boxS = StillMapping.map(job.boxInStill, sg, sv, aspect)
+            val crop = CropPlanner.plan(job.boxInStill, job.still.width, job.still.height, job.still.rotationDegrees)
+            val cropS = StillMapping.map(RectD(crop.left.toDouble(), crop.top.toDouble(), crop.right.toDouble(), crop.bottom.toDouble()), sg, sv, aspect)
+            val b = base.floorEntry(job.still.timestampNs)?.value
+            val best = b?.first?.shown?.maxByOrNull { iou(box(it), boxS) }
+            val bi = best?.let { iou(box(it), boxS) } ?: 0.0
+            val cover = best?.let { box(it).intersect(cropS).area() / max(box(it).area(), 1e-9) } ?: 0.0
+            val same = best != null && labelAtPick[job.trackId] == best.id
+            val cls = job.label?.cls?.name ?: "?"
+            captures += Capture(job.trackId, cls, z, job.plan?.limit, bi, same, cover, job.stateMs)
+            csv.append(String.format(Locale.US, "%s,%s,%d,%s,%.2f,%s,%.3f,%b,%.3f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", id, variant, job.trackId, cls, z, job.plan?.limit ?: "",
+                bi, same, cover, boxS.left, boxS.top, boxS.right, boxS.bottom, job.stateMs["ZOOMING"] ?: 0.0, job.predictedMs))
+        }
+        auto.setEnabled(true)
+        for (f in frames) {
+            cam.beginFrame(f.timestampNs)
+            val z = cam.zoom
+            if (zooms.lastOrNull() != z) zooms += z
+            val r = engine.process(zoomed(f, z))
+            if (r != null) {
+                results++
+                val t = tracking.onMotion(r)
+                // labels from the unzoomed run: the track each zoomed track overlaps most, in the unzoomed view
+                val b = base.floorEntry(f.timestampNs)?.value
+                val labels = HashMap<Int, TrackLabel>()
+                if (b != null) {
+                    val from = StreamGeom(t.tracks.width, t.tracks.height, rot, z); val to = StreamGeom(t.tracks.width, t.tracks.height, rot, survey)
+                    for (tr in t.tracks.shown) {
+                        val m = StillMapping.map(box(tr), from, to, aspect)
+                        val best = b.first.shown.maxByOrNull { iou(box(it), m) } ?: continue
+                        if (iou(box(best), m) < 0.3) continue
+                        val l = b.second[best.id] ?: continue
+                        labels[tr.id] = l; labelFrom[tr.id] = best.id
+                    }
+                }
+                val before = auto.status.targetId
+                auto.onFrame(CaptureFrame(t.tracks, z, lensFor(z), null, rot, labels))
+                val now = auto.status.targetId
+                if (now != null && now != before) labelFrom[now]?.let { labelAtPick[now] = it }
+            }
+            cam.endFrame(f.timestampNs)
+        }
+        val s = auto.summary()
+        println(String.format(Locale.US, "%-22s %-6s frames %3d (results %3d), attempts %d, captures %d, aborts %s, aimed %d, zooms %s, bridged %d, plans %s",
+            id, variant, frames.size, results, s.attempts, s.captures, s.aborts, s.aimed, zooms.joinToString("→") { "%.2f".format(Locale.US, it) }, tracking.bridged,
+            s.recentPlans.joinToString { "%.2f (%s)".format(Locale.US, it.zoom, it.limit) }))
+        for (c in captures) println(String.format(Locale.US, "    captured #%d %-8s at %.2f× (%s): IoU with the unzoomed track %.2f, same object %s, crop covers %.0f %% of it; ms %s",
+            c.trackId, c.cls, c.zoom, c.limit ?: "-", c.iou, if (c.sameObject) "yes" else "no", c.cropCover * 100, c.stateMs.mapValues { "%.0f".format(Locale.US, it.value) }))
+        return Out(frames.size, results, captures, s, tracking.bridged, zooms)
+    }
+
+    @Test fun publicClips() {
+        val variants = listOf<Pair<String, (List<Frame>) -> List<Frame>>>(
+            "clean" to { fs -> fs },
+            "noise8" to { fs -> fs.map { FrameAugment.gaussian(it, 8.0, seed = (it.timestampNs / 1000).toInt()) } },
+            "drop10" to { fs -> FrameAugment.dropAndJitter(fs, 0.1, 3_000_000L, seed = 9) },
+        )
+        val csv = StringBuilder("clip,variant,track,class,zoom,limit,iou_unzoomed,same_object,crop_cover,left,top,right,bottom,zooming_ms,predicted_ms\n")
+        val outs = ArrayList<Out>()
+        for (id in ids) for ((v, fn) in variants) outs += replay(id, v, fn, csv)
+        File(outDir, "captures.csv").writeText(csv.toString())
+        val all = outs.flatMap { it.captures }
+        println(String.format(Locale.US, "all: %d captures in %d runs; same object %d; IoU median %.2f; crop covers ≥ 95 %% in %d",
+            all.size, outs.size, all.count { it.sameObject }, all.map { it.iou }.sorted().let { if (it.isEmpty()) Double.NaN else it[it.size / 2] }, all.count { it.cropCover >= 0.95 }))
+        for (o in outs) {
+            assertTrue("every frame after the first gives a result or is a restart", o.zoomedResults > 0)
+            assertEquals("captures in the summary", o.captures.size, o.summary.captures)
+        }
+    }
+}

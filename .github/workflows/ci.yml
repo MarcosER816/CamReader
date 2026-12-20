@@ -61,6 +61,12 @@ jobs:
         with:
           name: distance-csv
           path: app/build/reports/distance/
+      # Phase 6 (D-049): the captures of the public-clip replay with a simulated zoom
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: capture-csv
+          path: app/build/reports/capture/
 
   models:
     name: Validate shipped LiteRT models (Python)

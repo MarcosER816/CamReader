@@ -13,6 +13,7 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SessionConfig
@@ -116,7 +117,55 @@ class SurveyCamera(
         }
     }
 
+    /**
+     * Phase 6 (D-049): the still use case, bound only while auto-capture is on (binding it changes the camera's stream
+     * set, so the survey alone keeps the stream set Phases 1–5 were checked with). Largest JPEG the probe confirmed,
+     * CAPTURE_MODE_MINIMIZE_LATENCY ("images may capture faster but the image quality may be reduced"), flash off.
+     */
+    @Volatile var captureEnabled = false; private set
+    @Volatile private var imageCapture: ImageCapture? = null
+    @Volatile var stillSize: Size? = null; private set
+    private val stillExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "still") }
+    private var boundOwner: LifecycleOwner? = null
+    private var boundSurface: Preview.SurfaceProvider? = null
+
+    /** Main thread. Binds or unbinds the still use case (the camera restarts: about a second without frames). */
+    fun setCaptureEnabled(on: Boolean) {
+        if (on == captureEnabled) return
+        captureEnabled = on
+        val o = boundOwner; val sp = boundSurface
+        if (o != null && sp != null) bind(o, sp)
+    }
+
+    /** Any thread. Takes a still; [done] once, on the still thread: JPEG bytes, buffer size, rotation, sensor timestamp. */
+    fun takePicture(done: (com.motionscout.capture.StillResult) -> Unit) {
+        val ic = imageCapture ?: return done(com.motionscout.capture.StillResult.Failed("still use case not bound"))
+        try {
+            ic.takePicture(stillExecutor, object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val r = try {
+                        if (image.format != android.graphics.ImageFormat.JPEG) com.motionscout.capture.StillResult.Failed("format ${image.format}, not JPEG")
+                        else {
+                            val buf = image.planes[0].buffer
+                            val bytes = ByteArray(buf.remaining()).also { buf.get(it) }
+                            com.motionscout.capture.StillResult.Ok(com.motionscout.capture.Still(bytes, image.width, image.height, image.imageInfo.rotationDegrees, image.imageInfo.timestamp))
+                        }
+                    } catch (e: Exception) {
+                        com.motionscout.capture.StillResult.Failed("${e.javaClass.simpleName}: ${e.message}")
+                    } finally { image.close() }
+                    done(r)
+                }
+                override fun onError(exception: androidx.camera.core.ImageCaptureException) {
+                    done(com.motionscout.capture.StillResult.Failed("ImageCaptureException ${exception.imageCaptureError}: ${exception.message}"))
+                }
+            })
+        } catch (e: Exception) {
+            done(com.motionscout.capture.StillResult.Failed("${e.javaClass.simpleName}: ${e.message}"))
+        }
+    }
+
     fun bind(owner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
+        boundOwner = owner; boundSurface = surfaceProvider
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
@@ -135,7 +184,17 @@ class SurveyCamera(
                     .build().also { it.setAnalyzer(analysisExecutor, ::analyze); analysisUseCase = it }
                 // Session-level configuration (CameraX 1.7 SessionConfig, replaces the deprecated Camera2Interop.Extender, D-027):
                 // fixed 30 fps, EIS off, and the repeating-request callback that feeds FrameMetaCache / ZoomGuard / HUD.
-                val session = SessionConfig.Builder(preview, analysis)
+                // Phase 6: the still use case while auto-capture is on: 4:3, the probe's largest JPEG size.
+                val still = if (!captureEnabled) null else ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setFlashMode(ImageCapture.FLASH_MODE_OFF)
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder().setAspectRatioStrategy(ratio43)
+                            .setResolutionStrategy(ResolutionStrategy(profile.maxJpegSize?.let { Size(it.first, it.second) } ?: STILL_FALLBACK_SIZE,
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build(),
+                    ).build()
+                imageCapture = still
+                val session = SessionConfig.Builder(listOfNotNull(preview, analysis, still))
                     .setFrameRateRange(Range(FPS, FPS))
                     .camera2Interop {
                         setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
@@ -148,6 +207,8 @@ class SurveyCamera(
                 cam.cameraControl.setZoomRatio(zoomGuard.target)
                 // CameraX resets zoom to 1.0 whenever the camera closes (app in background, Share sheet, screen off).
                 // Set it again on every reopen; ZoomGuard catches any other drift.
+                stillSize = still?.resolutionInfo?.resolution
+                cam.cameraInfo.cameraState.removeObservers(owner) // a re-bind (auto-capture toggled) must not stack observers
                 cam.cameraInfo.cameraState.observe(owner) { st ->
                     if (st.type == CameraState.Type.OPEN) {
                         zoomGuard.onCameraOpened(SystemClock.elapsedRealtimeNanos())
@@ -163,10 +224,10 @@ class SurveyCamera(
 
     fun unbind() {
         provider?.unbindAll()
-        camera = null
+        camera = null; imageCapture = null
     }
 
-    fun shutdown() { unbind(); analysisExecutor.shutdown(); callbackExecutor.shutdown() }
+    fun shutdown() { unbind(); analysisExecutor.shutdown(); callbackExecutor.shutdown(); stillExecutor.shutdown() }
 
     /** Whether frames must carry chroma (I420); otherwise only the Y plane is copied (GRAY8). */
     @Volatile var wantChroma: () -> Boolean = { false }
@@ -203,5 +264,7 @@ class SurveyCamera(
         val ANALYSIS_SIZE = Size(1280, 960)
         /** Fixed 30 fps: in the probe's AE range list ("30-30"); prevents low-light drops to 15 fps. */
         const val FPS = 30
+        /** Still size when the profile has no JPEG size (the probe's 4:3 maximum on Mark's phone). */
+        val STILL_FALLBACK_SIZE = Size(4096, 3072)
     }
 }

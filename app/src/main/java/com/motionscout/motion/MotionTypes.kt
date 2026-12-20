@@ -205,6 +205,11 @@ data class MotionConfig(
     val parallaxZoneFraction: Double = 0.5,
     // Pipeline
     val maxFrameGapNs: Long = 200_000_000L,
+    /**
+     * Phase 6 task 3 (D-049): a lens switch restarts the engine, but the tracker carries its tracks across it when the
+     * frames before and after are at most this far apart (below the tracker's own 0.5 s gap limit).
+     */
+    val maxBridgeGapNs: Long = 450_000_000L,
     val arrowStepPx: Int = 16,
 ) {
     /** The ε cap (px) at a change resolution [width] px wide. */
@@ -306,4 +311,14 @@ class MotionResult(
     var rotationH: DoubleArray? = null
     /** Phase 4: counts the engine's restarts (gap, lens or size change); a new value means the frames don't chain. */
     var segment: Int = 0
+    /** Timestamp of the frame this one was compared with (its pair; Long.MIN_VALUE if unknown). */
+    var prevTimestampNs: Long = Long.MIN_VALUE
+    /**
+     * Phase 6 task 3 (D-049), on the first result after a lens switch: the homography (row-major 3×3, work px) from the
+     * last frame of segment [bridgeFrom] to this result's pair's first frame: the focal-length ratio of the two lenses
+     * about the centre times the gyro's rotation over the gap. The tracker composes it with this pair's motion and keeps
+     * its tracks; null: the segments don't chain.
+     */
+    var bridge: DoubleArray? = null
+    var bridgeFrom: Int = -1
 }
