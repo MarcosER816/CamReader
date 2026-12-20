@@ -3,8 +3,8 @@
 Status: **AWAITING DEVICE VERIFICATION** (automated proof complete; device checks C1–C7 in
 [DEVICE_CHECKS.md](../DEVICE_CHECKS.md) are Mark's, deferred with the Phase 2–5 checks at his request, D-045).
 
-- Code: commit `<this commit>` (the hash is recorded with the review pass), version `0.6.0-phase6` (versionCode 15).
-- CI: pending at commit time; recorded with the review pass.
+- Code: commit `2b8c5cc`, version `0.6.0-phase6` (versionCode 15). The review pass is the next commit (below).
+- CI run 50636185272 on `2b8c5cc`: green (Android build + unit tests; Python model validation). BUILD SUCCESSFUL in 14 m 29 s, 231 tests, 0 failures, 3 skipped (the 230 below + `CaptureReplayTest`, which printed the same replay as below).
 - Local run 2026-12-20: `./gradlew assembleDebug testDebugUnitTest lintDebug` (with `MOTIONSCOUT_REQUIRE_GPU_TEST=1`)
   BUILD SUCCESSFUL in 13 m 59 s. **230 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests):
   the 198 of Phase 5 and 32 new. Lint: 0 errors, 13 warnings. 3 of them are new, all in the on-phone self-test:
@@ -195,7 +195,117 @@ What it shows:
   (a replay artefact, but the sidecar should keep the class the attempt started with: review pass).
 
 ## Review pass (D-047: bugs, optimizations, errors, misconceptions)
-In progress: the next commit. First item: the zoomed path on the replay (above).
+- Code: commit `<review commit>` (the next one after `2b8c5cc`), version `0.6.1-phase6` (versionCode 16).
+- Local run 2026-12-20 with every task re-run (`--rerun-tasks`), `MOTIONSCOUT_REQUIRE_GPU_TEST=1`:
+  - `./gradlew assembleDebug testDebugUnitTest lintDebug` BUILD SUCCESSFUL in 14 m 27 s;
+  - **235 tests, 0 failures, 0 errors, 3 skipped (the local-only private-clip tests)**;
+  - Kotlin warnings 22 → 2 on that full recompile, both in `PrivateClipLocalTest` (a `!!` removed from the wrong line); fixed and recompiled: 0;
+  - lint 0 errors, 11 warnings (was 13).
+- CI: recorded with the Phase 7 commit.
+
+### 1. The zoomed path on real footage (the first item)
+A trace of every frame of an attempt (`MOTIONSCOUT_CAPTURE_TRACE=clip/variant`, e.g. `red_light_cyclist/noise8`) prints:
+- the zoom, the lens, the ego method and its inliers, the number of blobs;
+- the capture state;
+- the target's state, seen or not, frames lost, hits and velocity;
+- its box mapped back to the unzoomed view, and the best unzoomed track with its IoU;
+- the unzoomed track the label came from.
+
+It showed four causes, and one more appeared once they were fixed:
+
+| What the trace showed | Change |
+|---|---|
+| A same-lens zoom step was no restart. The first zoomed pair's flow failed (GYRO, 0 inliers), Phase 2 went on comparing history taken in the old view, and the track took a stale blob through its Phase 2 id hint, which restarted its filter at a wrong box | A zoom step is handled like a lens switch: restart + bridge (S = z₁/z₀ about the centre × gyro rotation). `MotionConfig.restartOnZoomStep` (on) |
+| After a bridge Phase 2 confirms nothing for 4–13 frames (change pairs need 8 frames of history); the prediction drifts and the object is not found again | For 30 frames after a bridge, Phase 2's unconfirmed candidates may re-find carried tracks: IoU ≥ 0.3 with the predicted box, never a new track. `TrackSummary.reacquired` |
+| A plan made on a young box: the box grew after planning, 2.4× put the object outside the view | ZOOMING re-plans every frame until the zoom arrives (a plan ≥ 10 % lower replaces it, at most 2×; no zoom gain cancels it). `CaptureSummary.replans` |
+| Captures without a class (`?`): the zoomed track had lost its label by the still's frame | The job keeps the last label and distance seen during the attempt |
+| (after the above) red light noise8 at 1.85×: re-found on the object (IoU 0.84–0.87), then its box shrank onto fragments (14×30 → 3×5 px) and another object; saved with 22 % of the object in the crop | Size guard: √(w·h) within 2.5× of the planned size (× the zoom since), on entering CAPTURING and at the still; else abort "size changed after zooming" |
+
+Replay after the changes:
+```
+crosswalk_close_call   clean  frames 120 (results 119), attempts 4, captures 2, aborts {not seen while planning=2}, aimed 2, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position)
+    captured #4 OTHER    at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 73 % of it; ms {CANDIDATE=0, CAPTURING=367}
+    captured #15 OTHER    at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+crosswalk_close_call   noise8 frames 120 (results 119), attempts 3, captures 0, aborts {lost at the still=3}, aimed 3, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position), 1.00 (position)
+crosswalk_close_call   drop10 frames 106 (results 103), attempts 3, captures 1, aborts {lost at the still=2}, aimed 1, re-plans 0, zooms 1.00→1.15→1.00, bridged 2, plans 1.15 (position), 1.00 (position), 1.00 (size)
+    captured #21 PERSON   at 1.00× (size): IoU with the unzoomed track 0.37, same object no, crop covers 97 % of it; ms {CANDIDATE=0, CAPTURING=396}
+alewife_intersection   clean  frames 120 (results 117), attempts 5, captures 2, aborts {not seen while planning=2}, aimed 0, re-plans 0, zooms 1.00→1.95→1.00, bridged 2, plans 1.95 (position), 1.00 (size), 2.40 (optical max)
+    captured #2 CAR      at 1.95× (position): IoU with the unzoomed track 0.11, same object no, crop covers 100 % of it; ms {CANDIDATE=0, ZOOMING=167, CAPTURING=367}
+    captured #3 CAR      at 1.00× (size): IoU with the unzoomed track 0.60, same object yes, crop covers 94 % of it; ms {CANDIDATE=0, CAPTURING=367}
+alewife_intersection   noise8 frames 120 (results 117), attempts 3, captures 1, aborts {not seen again after zooming=1, left the frame=1}, aimed 1, re-plans 0, zooms 1.00→2.40→1.00, bridged 2, plans 2.40 (optical max), 1.00 (size), 1.00 (position)
+    captured #20 CAR      at 1.00× (size): IoU with the unzoomed track 0.94, same object yes, crop covers 88 % of it; ms {CANDIDATE=0, CAPTURING=367}
+alewife_intersection   drop10 frames 106 (results 103), attempts 5, captures 2, aborts {lost at the still=2}, aimed 2, re-plans 2, zooms 1.00→1.35→1.00, bridged 2, plans 1.00 (position), 1.00 (position), 2.40 (optical max), 2.00 (position), 1.35 (position), 1.00 (size), 2.40 (optical max)
+    captured #4 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=365}
+    captured #3 CAR      at 1.00× (size): IoU with the unzoomed track 0.91, same object yes, crop covers 88 % of it; ms {CANDIDATE=0, CAPTURING=401}
+red_light_cyclist      clean  frames 120 (results 119), attempts 5, captures 3, aborts {not seen while planning=1, lost at the still=1}, aimed 3, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (size), 1.00 (position), 1.00 (position), 1.00 (position)
+    captured #9 CAR      at 1.00× (size): IoU with the unzoomed track 1.00, same object yes, crop covers 98 % of it; ms {CANDIDATE=0, CAPTURING=367}
+    captured #12 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+    captured #10 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+red_light_cyclist      noise8 frames 120 (results 115), attempts 3, captures 1, aborts {not seen again after zooming=1, size changed after zooming=1}, aimed 1, re-plans 0, zooms 1.00→2.40→1.00→1.85→1.00, bridged 4, plans 2.40 (optical max), 1.00 (position), 1.85 (position)
+    captured #10 CAR      at 1.00× (position): IoU with the unzoomed track 0.81, same object yes, crop covers 100 % of it; ms {CANDIDATE=0, CAPTURING=367}
+red_light_cyclist      drop10 frames 106 (results 105), attempts 4, captures 4, aborts {}, aimed 3, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position), 1.00 (size), 1.00 (position)
+    captured #1 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=66, CAPTURING=431}
+    captured #5 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=501, CAPTURING=401}
+    captured #2 CAR      at 1.00× (size): IoU with the unzoomed track 1.00, same object yes, crop covers 92 % of it; ms {CANDIDATE=0, CAPTURING=369}
+    captured #8 CAR      at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it; ms {CANDIDATE=229, CAPTURING=366}
+appleton_mass_ave      clean  frames 120 (results 119), attempts 2, captures 0, aborts {lost at the still=1, not seen while planning=1}, aimed 1, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position)
+appleton_mass_ave      noise8 frames 120 (results 119), attempts 0, captures 0, aborts {}, aimed 0, re-plans 0, zooms 1.00, bridged 0, plans 
+appleton_mass_ave      drop10 frames 106 (results 105), attempts 1, captures 0, aborts {not seen while planning=1}, aimed 0, re-plans 0, zooms 1.00, bridged 0, plans 
+all: 16 captures in 12 runs; same object 14; IoU median 1.00; crop covers ≥ 95 % in 11; zooms that reached the frames 6, captures after a zoom 1 (same object and IoU ≥ 0.5: 0)
+```
+Before → after (the same clips and simulated camera):
+
+| | Before | After | After, without the zoom-step restart |
+|---|---|---|---|
+| Captures | 18 | 16 | 16 |
+| On the object that started the attempt | 17 | 14 | 15 |
+| Zooms that reached the frames | 7 | 6 | 7 |
+| Captures after a zoom (good: same object, IoU ≥ 0.5) | 2 (0) | 1 (0) | 1 (0) |
+| Wrong place saved after a zoom | 2 (alewife 1.95× IoU 0.11; red light 1.85× IoU 0.02, 22 % crop) | 1 (alewife 1.95×, IoU 0.11) | 1 (the same) |
+
+What this means:
+- **One wrong photo fewer.** The size guard turns red light noise8 from a wrong photo into an abort.
+- **No good zoomed capture on the replay yet.** The remaining wrong one, alewife clean at 1.95×, re-finds a car of
+  the same size 40 px from the source track. That source track's own velocity reverses (−165 → +61 px/s), so the
+  unzoomed reference is unsure there as well.
+- **The change at the survey zoom is one run:** crosswalk drop10. After a 1.15× step and back, the zoomed run's
+  tracks differ from the unzoomed ones, and one capture at 1.00× is on another track (IoU 0.37).
+- **Restart or not.** Without the zoom-step restart (column 3), the replay scores about the same. The restart is kept
+  because comparing frames across a scale step compares two levels of detail, which is not motion (D-049). The
+  fallback is `restartOnZoomStep = false`, if C1/C4 show tracks lost after every zoom.
+- **The replay is harsher than the phone.** Its zoom upscales a 320×240 frame. The tele lens gives real detail, and
+  the phone has a gyro.
+- **Still open, and the next idea.** The zoomed path stays open until C1, C3 and C4 run on the phone. Not built:
+  detector boxes as tracker observations after a zoom.
+
+### 2. Other findings (code read)
+| # | Finding | Fix |
+|---|---|---|
+| R1 | `takePicture` was called from the analysis thread (zoom and AF already went to the main thread) | Posted to the main thread |
+| R2 | A capture result without the zoom or lens key counted as a camera change (the scene map was dropped) | Only non-null values are compared; the last known one is kept |
+| R3 | The still's wall time assumed the boot-time clock without a check | Outside 0–60 s old: the save time |
+| R4 | The sidecar was written without IS_PENDING; a failed write left an empty entry | IS_PENDING, deleted on failure (as the photos) |
+| R5 | A crop of the whole still decodes 4096×3072 ARGB (48 MB) plus its upright copy | Noted only: one capture at a time, on its own thread |
+| R6 | TrackingStage's comment said it falls back to the gyro; the engine already does (method GYRO) | Comment corrected (the `?:` stays as a guard) |
+| R7 | DistanceStage: `sameFocalSince`'s KDoc was put between `sizeMeasurement`'s KDoc and its function | Moved above |
+| R8 | DetectionPipeline: a scene pass started before a camera change installed its old-view map after the change had cleared it | Results from frames before the last change are dropped (`staleScenes`) |
+| R9 | 22 Kotlin warnings on a full recompile. **Correction:** the Phase 5 review's "0 warnings" covered only the test compile (main was up to date) | `ignoreFailure {}` for best-effort cleanup (12 `runCatching` results unused); smart-cast safe calls (5); one shared test `Json`; `!!`; an always-true check → 0 |
+| R10 | Lint: `android.media.ExifInterface` ×2 in the self-test (deliberate), a KTX hint | `@SuppressLint` with the reason; `bitmap[x, y]` |
+
+Also seen:
+- The re-acquisition's scale gate is implied by IoU ≥ 0.3 (the sizes are then within 1.83×). It is kept as a guard,
+  and `ReacquireTest` says so.
+- **Considered, not changed:** OTHER-class tracks are captured, because `requireLabel` only excludes UNKNOWN. The
+  classes setting of Phase 9 decides that.
+
+### 3. Tests added
+- `AutoCaptureTest.targetThatShrinksAfterTheZoomSavesNothing`: the target's blob shrinks by 12 % a frame after the
+  zoom (to 20 %), and nothing is saved; the same run without the shrink captures.
+- `ReacquireTest` (3): a candidate near the prediction re-finds the track; one elsewhere starts nothing; a fragment
+  is refused.
+
+The Phase 4 and 5 replays (`TrackReplayTest`, `DistanceReplayTest`) and `DetectionReplayTest` print the same
+numbers as before the review. No bridge happens there, so the new paths stay off.
 
 ## Device checks (Mark) — deferred (D-045)
 C1–C7 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 6":
@@ -212,8 +322,8 @@ C1–C7 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 6":
   still's latency and clock are all device checks.
 - The capture latency (150 ms) is assumed. The still's timestamp is assumed to be on the frames' clock (2 s guard).
 - The lenses' offset from each other is ignored in the bridge (parallax, small beyond a few metres).
-- A large same-lens zoom step without a gyro can lose the tracks (the flow may fail; the gyro prior carries it on the
-  phone).
+- After every zoom step or lens switch Phase 2 gives no confirmed blobs for about 8–13 frames. The tracks are
+  carried by the bridge and Phase 2's candidates. On the replay no capture after a zoom was good yet (review pass).
 - The gallery is in memory, per session: Phase 7 adds the persistent one and the re-identification.
 - No GPS in EXIF (Phase 9 setting). The HAL's own EXIF (exposure, ISO) is not kept.
 - The sidecar is in `Download/MotionScout/captures/`, not next to the photo (MediaStore rule).

@@ -1304,3 +1304,51 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - The capture latency of 150 ms is assumed (C2).
   - Binding ImageCapture may change the streams the HAL gives (C3, C5).
   - The gallery is in memory and per session (Phase 7).
+- **Review pass (2026-12-20, v0.6.1).** The public-clip replay (`CaptureReplayTest`) showed that the zoomed path did not
+  work: 7 zooms reached the frames, 5 lost the object and 2 saved the wrong place. A per-frame trace
+  (`MOTIONSCOUT_CAPTURE_TRACE=clip/variant`) showed why, and these changes followed:
+  - **Zoom step = restart + bridge.** A same-lens zoom step was not a restart. The flow failed on the first zoomed
+    pair (method GYRO, 0 inliers), Phase 2 went on comparing history taken in the old view, and the track took a
+    stale blob through its Phase 2 id hint, which restarted its filter at a wrong box. Now a zoom step is handled like
+    a lens switch: the engine restarts and hands the tracker the bridge, S = z₁/z₀ about the centre (or the
+    tan(hFOV/2) ratio when both fields of view are known) × the gyro rotation. `MotionConfig.restartOnZoomStep`
+    (default on), with a tolerance of 0.1 %.
+    - On the replay it scores the same as no restart (14 vs 15 of 16 captures on the right object; one run decides
+      the difference). It is kept because comparing frames across a scale step compares two levels of detail (the
+      upscaled old frame against the sharper new one), which is not motion.
+    - The cost is about 8–13 frames without Phase 2 blobs after each step. If C1/C4 show tracks lost after every zoom,
+      `restartOnZoomStep = false` is the fallback (the zoom scale is already in the gyro prior, D-048).
+  - **Re-acquisition from candidates.** After a bridge, Phase 2 confirms nothing for 4–13 frames (its change pairs
+    need 8 frames of history). For 30 frames after a bridge the tracker also takes Phase 2's unconfirmed candidates,
+    only to re-find tracks it carried:
+    - a candidate must overlap the track's predicted box with IoU ≥ 0.3, which also keeps the two sizes within 1.83×
+      of each other;
+    - candidates never start tracks.
+
+    New fields: `TrackerConfig.reacquireMinIou` and `TrackSummary.reacquired`.
+  - **Re-plan while zooming.** A plan made on a young box went stale: the box grew after planning, and 2.4× put the
+    object outside the view. Until the zoom shows in the frames, the plan is solved again on every frame. A fresh plan
+    at least 10 % lower replaces it, at most twice. A fresh plan without zoom cancels the zoom and aims instead.
+    Counted in `CaptureSummary.replans`.
+  - **Size guard.** A track re-found after the zoom shrank onto fragments of the object, then moved to another
+    object (red light noise8: 14×30 → 3×5 px, saved with 22 % of the object in the crop). The target's √(w·h) must
+    stay within 2.5× of its size when planned, scaled by the zoom since. It is checked on entering CAPTURING and at
+    the still; otherwise the attempt aborts with "size changed after zooming".
+  - **Class at the still:** the job keeps the last label and distance seen during the attempt. The zoomed track could
+    lose its label by the still's frame (the "?" captures).
+  - **Result:** the replay saves one wrong photo fewer, and nothing reaches a good capture after a zoom yet:
+    - before the changes: 18 captures, 17 on the right object; 2 captures after a zoom, both wrong;
+    - after: 16 captures, 14 on the right object; 1 capture after a zoom, wrong (alewife clean, 1.95×, IoU 0.11).
+
+    The replay's zoom upscales a 320×240 frame, which is harsher than the phone's tele lens with its real detail.
+    The unzoomed reference is itself an estimate, and on alewife its velocity reverses. So the zoomed path is open
+    until C1, C3 and C4 run on the phone. The next idea, not built: detector boxes as tracker observations after a
+    zoom.
+  - **Other fixes:**
+    - `takePicture` is posted to the main thread, like zoom and AF;
+    - a capture result without the zoom or lens key no longer counts as a camera change;
+    - a scene pass on a frame from before a camera change no longer installs its old-view map (`staleScenes`);
+    - a still timestamp off the boot clock (in the future, or older than 60 s) falls back to the save time;
+    - the sidecar is written with IS_PENDING and deleted on failure, like the photos;
+    - comments and KDoc corrected;
+    - Kotlin warnings and lint fixed; see PHASE_6.md, "Review pass".

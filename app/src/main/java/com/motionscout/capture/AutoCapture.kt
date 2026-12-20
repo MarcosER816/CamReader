@@ -11,6 +11,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 enum class CaptureState { SURVEY, CANDIDATE, ZOOMING, CAPTURING, COOLDOWN }
 
@@ -33,6 +34,13 @@ data class AutoCaptureConfig(
     val settleExitS: Double = 2.0,
     /** ZOOMING: the zoom must show in the frames' metadata within this time ... */
     val zoomTimeoutNs: Long = 2_000_000_000L,
+    /**
+     * ... and until it shows, the plan is checked again on every frame (review pass: on the replay a box that grew after
+     * planning put the object outside the asked zoom). A fresh plan this much lower than the asked zoom replaces it,
+     * at most [maxReplans] times; a fresh plan without zoom cancels it (capture at the current zoom).
+     */
+    val replanDrop: Double = 0.1,
+    val maxReplans: Int = 2,
     /** ... on the lens the zoom sweep saw at that ratio; past this the zoom is taken on whatever lens the HAL chose. */
     val lensWaitNs: Long = 1_000_000_000L,
     /** ... and the track must be seen again in the zoomed frames within this time. */
@@ -40,6 +48,12 @@ data class AutoCaptureConfig(
     /** CAPTURING: AF on the object first (when the lens can focus), for at most this long. */
     val focusBeforeCapture: Boolean = true,
     val focusTimeoutNs: Long = 800_000_000L,
+    /**
+     * After a zoom step or lens switch, the target's size (in survey-zoom units) may differ from its size when the plan
+     * was made by at most this factor, at entering CAPTURING and at the still. Review pass (D-049): on the replay a track
+     * that was re-acquired after the zoom shrank onto fragments of the object and then another object (14×30 → 3×5 px).
+     */
+    val maxSizeChangeAfterZoom: Double = 2.5,
     /** The still must come within this time of asking. */
     val captureTimeoutNs: Long = 3_000_000_000L,
     /** From asking for the still to its exposure (ms), for the zoom solver (CAPTURE_MODE_MINIMIZE_LATENCY; device check C2). */
@@ -104,9 +118,12 @@ class CaptureJob(
     val plan: ZoomPlan?,
     val stateMs: Map<String, Double>,
     val aimed: Boolean,
+    /** The track's last label and distance during the attempt (review pass: the still's frame may lack them). */
+    val lastLabel: TrackLabel? = null,
+    val lastDistance: TrackDistance? = null,
 ) {
-    val label: TrackLabel? get() = frame.labels[trackId]
-    val distance: TrackDistance? get() = frame.distances[trackId]
+    val label: TrackLabel? get() = frame.labels[trackId] ?: lastLabel
+    val distance: TrackDistance? get() = frame.distances[trackId] ?: lastDistance
 }
 
 /** For the HUD and overlay. [aimX], [aimY]: the aim arrow (analysis frame, sensor orientation), while shown. */
@@ -143,6 +160,8 @@ data class CaptureSummary(
     val stateMedianMs: Map<String, Double>,
     /** Still timestamp − timestamp of the frame that asked for it (ms; includes the analysis pipeline's delay). */
     val stillDelayMedianMs: Double?,
+    /** Zoom requests lowered while waiting for the zoom (the object no longer fitted the first plan). */
+    val replans: Int = 0,
 )
 
 /**
@@ -187,6 +206,12 @@ class AutoCapture(
     private var zoomAsked: Double? = null
     private var arrivedNs: Long? = null
     private var lensFallback = false
+    private var replans = 0
+    /** The target's √(w·h) at [planZoom], refreshed while the frames are at the plan's zoom. */
+    private var planSize: Double? = null
+    private var planZoom: Double? = null
+    private var lastLabel: TrackLabel? = null
+    private var lastDistance: TrackDistance? = null
     private var focusing = false
     private var focusAskedNs = 0L
     private var stillAsked = false
@@ -217,9 +242,11 @@ class AutoCapture(
         lastNow = now
         history.addLast(f)
         while (history.size > cfg.historyFrames) history.removeFirst()
+        target?.let { id -> f.labels[id]?.let { lastLabel = it }; f.distances[id]?.let { lastDistance = it } }
         when (state) {
             CaptureState.SURVEY -> if (enabled) pick(f)?.let { t ->
-                token++; target = t.id; plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false
+                token++; target = t.id; plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false; replans = 0; planSize = null; planZoom = null
+                lastLabel = f.labels[t.id]; lastDistance = f.distances[t.id]
                 focusing = false; stillAsked = false; aimed = false; stateMs.clear(); note = "new #${t.id}"
                 attemptsBy.merge(t.id, 1, Int::plus); stats.attempts++
                 go(CaptureState.CANDIDATE, now)
@@ -242,7 +269,7 @@ class AutoCapture(
         val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, opticalMax, cfg.zoom)
         // Short of the optical max with time to spare: wait a frame, the prediction may narrow (it costs nothing yet).
         if (p.zoom < opticalMax - 1e-9 && waited < cfg.candidateTimeoutNs && exitTime(t, f.tracks.width, f.tracks.height) > cfg.settleExitS) return
-        plan = p; stats.plan(p)
+        plan = p; stats.plan(p); noteSize(t, p.fromZoom)
         if (p.zooms) {
             zoomAsked = p.zoom
             camera.setZoom(p.zoom)
@@ -264,7 +291,12 @@ class AutoCapture(
         val lensOk = want == null || f.lensId == null || f.lensId == want
         val waited = now - enteredNs
         if (!zoomOk || (!lensOk && waited <= cfg.lensWaitNs)) {
-            if (waited > cfg.zoomTimeoutNs) abort(if (!zoomOk) "zoom did not arrive" else "lens did not switch")
+            if (waited > cfg.zoomTimeoutNs) return abort(if (!zoomOk) "zoom did not arrive" else "lens did not switch")
+            if (!zoomOk) {
+                val p0 = plan
+                if (t.seen && p0 != null && z != null && abs(z - p0.fromZoom) / p0.fromZoom <= cfg.zoomTolerance) noteSize(t, z)
+                replan(f, t, asked, waited)
+            }
             return
         }
         if (!lensOk) lensFallback = true
@@ -273,7 +305,40 @@ class AutoCapture(
             if (now - arrived > cfg.reacquireTimeoutNs) abort("not seen again after zooming")
             return
         }
+        if (!sizeOk(t, z)) return abort("size changed after zooming")
         enterCapturing(f, t, now)
+    }
+
+    /**
+     * Still at the zoom the plan started from: does the asked zoom still hold the object when it arrives? The boxes are
+     * predicted from this frame to the zoom's remaining latency and the still.
+     */
+    private fun replan(f: CaptureFrame, t: TrackOut, asked: Double, waitedNs: Long) {
+        val p0 = plan ?: return
+        val z = f.zoom ?: return
+        if (!t.seen || replans >= cfg.maxReplans || abs(z - p0.fromZoom) / p0.fromZoom > cfg.zoomTolerance) return
+        val left = max(0.0, zoomLatencyMs - waitedNs / 1e6)
+        val boxes = listOf(left, left + cfg.captureLatencyMs).mapNotNull { f.tracks.predict(t.id, it) }
+        if (boxes.isEmpty()) return
+        val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, z, surveyZoom, opticalMax, cfg.zoom)
+        if (p.zoom >= asked * (1 - cfg.replanDrop)) return
+        replans++; stats.replans++
+        val next = if (p.zooms) p.zoom else z
+        plan = p; stats.plan(p); zoomAsked = next
+        camera.setZoom(next)
+        note = String.format(java.util.Locale.US, "re-plan %.2f× → %.2f× (%s)", asked, next, p.limit)
+        if (!p.zooms && p.aimX != null && p.aimY != null) { aim = p.aimX to p.aimY; aimUntilNs = lastNow + cfg.aimShowNs; aimed = true; stats.aimed++ }
+    }
+
+    private fun noteSize(t: TrackOut, zoom: Double) { planSize = sqrt(max(t.w * t.h, 1e-9)); planZoom = zoom }
+
+    /** [t]'s size against the plan's, scaled by the zoom since (true when there is nothing to compare). */
+    private fun sizeOk(t: TrackOut, zoom: Double?): Boolean {
+        val s0 = planSize ?: return true
+        val z0 = planZoom ?: return true
+        if (zoom == null || abs(zoom - z0) / z0 <= cfg.zoomTolerance) return true
+        val r = sqrt(max(t.w * t.h, 1e-9)) / (s0 * zoom / z0)
+        return r <= cfg.maxSizeChangeAfterZoom && r >= 1 / cfg.maxSizeChangeAfterZoom
     }
 
     private fun enterCapturing(f: CaptureFrame, t: TrackOut, now: Long) {
@@ -325,6 +390,7 @@ class AutoCapture(
         val fr = if (clockOk) history.lastOrNull { it.timestampNs <= s.timestampNs } ?: history.first() else history.last()
         val t = fr.tracks.tracks.firstOrNull { it.id == id }
         if (t == null || t.state == TrackState.TENTATIVE || t.lostFrames > cfg.maxLostAtCapture) return abort("lost at the still")
+        if (!sizeOk(t, fr.zoom)) return abort("size changed after zooming")
         val dtMs = if (clockOk) max(0.0, (s.timestampNs - fr.timestampNs) / 1e6) else 0.0
         val pb = fr.tracks.predict(id, dtMs) ?: return abort("no prediction at the still")
         val zoom = fr.zoom ?: zoomAsked ?: surveyZoom
@@ -339,7 +405,7 @@ class AutoCapture(
         stats.stillDelay((s.timestampNs - stillAskedNs) / 1e6)
         if (lensFallback) stats.lensFallbacks++
         go(CaptureState.CAPTURING, lastNow) // close the CAPTURING time for the sidecar
-        val job = CaptureJob(s, id, fr, t, box, dtMs, hypot(pb.sigmaX, pb.sigmaY) * pxScale, !clockOk, plan, LinkedHashMap(stateMs), aimed)
+        val job = CaptureJob(s, id, fr, t, box, dtMs, hypot(pb.sigmaX, pb.sigmaY) * pxScale, !clockOk, plan, LinkedHashMap(stateMs), aimed, lastLabel, lastDistance)
         captured += id; stats.captures++
         note = "captured #$id"
         toCooldown()
@@ -398,7 +464,7 @@ class AutoCapture(
     }
 
     private class Stats {
-        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0
+        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0
         val aborts = LinkedHashMap<String, Int>()
         val focus = LinkedHashMap<String, Int>()
         val plans = ArrayDeque<ZoomPlan>()
@@ -410,7 +476,7 @@ class AutoCapture(
         fun stillDelay(ms: Double) { delays += ms; if (delays.size > 200) delays.removeAt(0) }
         fun finished(ms: Map<String, Double>) { for ((k, v) in ms) perState.getOrPut(k) { ArrayList() }.let { l -> l += v; if (l.size > 200) l.removeAt(0) } }
         fun summary() = CaptureSummary(attempts, captures, LinkedHashMap(aborts), aimed, lensFallbacks, late, LinkedHashMap(focus), focusTimeouts,
-            plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median))
+            plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median), replans)
         private fun median(v: List<Double>) = v.sorted().let { s -> if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2 }
     }
 }

@@ -23,7 +23,7 @@ import java.nio.ByteOrder
 class GoldenDecodeTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "models/manifest.json").exists() }
     private val dir = File(root, "app/src/test/resources/golden")
-    private val labels = Json { ignoreUnknownKeys = true }
+    private val labels = com.motionscout.TestJson
         .decodeFromString(com.motionscout.probe.ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
 
     private fun floats(f: File): FloatArray {

@@ -210,6 +210,13 @@ data class MotionConfig(
      * frames before and after are at most this far apart (below the tracker's own 0.5 s gap limit).
      */
     val maxBridgeGapNs: Long = 450_000_000L,
+    /**
+     * Phase 6 review (D-049): a zoom step on the same lens restarts the engine too, bridged by the zoom's scale. Without
+     * it, the change baselines and blob ids from before the step survive into the zoomed view and hand the tracker
+     * fragments (the public-clip replay: 2 of 2 captures after a same-lens zoom on the wrong place). Relative step.
+     */
+    val restartOnZoomStep: Boolean = true,
+    val zoomStepTolerance: Float = 1e-3f,
     val arrowStepPx: Int = 16,
 ) {
     /** The ε cap (px) at a change resolution [width] px wide. */

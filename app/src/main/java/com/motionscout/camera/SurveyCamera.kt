@@ -137,8 +137,14 @@ class SurveyCamera(
         if (o != null && sp != null) bind(o, sp)
     }
 
-    /** Any thread. Takes a still; [done] once, on the still thread: JPEG bytes, buffer size, rotation, sensor timestamp. */
-    fun takePicture(done: (com.motionscout.capture.StillResult) -> Unit) {
+    /**
+     * Any thread. Takes a still; [done] once, on the still thread (or main, for a failure before the request): JPEG
+     * bytes, buffer size, rotation, sensor timestamp. Review pass (D-049): the request is posted to the main thread, like
+     * [setZoom] and [focusOn] (use-case calls; auto-capture asks from the analysis thread).
+     */
+    fun takePicture(done: (com.motionscout.capture.StillResult) -> Unit) { mainExecutor.execute { takePictureOnMain(done) } }
+
+    private fun takePictureOnMain(done: (com.motionscout.capture.StillResult) -> Unit) {
         val ic = imageCapture ?: return done(com.motionscout.capture.StillResult.Failed("still use case not bound"))
         try {
             ic.takePicture(stillExecutor, object : ImageCapture.OnImageCapturedCallback() {

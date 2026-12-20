@@ -1,5 +1,6 @@
 package com.motionscout.motion.gpu
 
+import com.motionscout.core.ignoreFailure
 import java.nio.ByteBuffer
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
@@ -68,5 +69,5 @@ class GlThread(name: String, create: () -> Gl) : AutoCloseable {
 
     fun <T> run(block: Gl.() -> T): T = try { exec.submit(Callable { gl.block() }).get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
 
-    override fun close() { runCatching { run { release() } }; exec.shutdownNow() }
+    override fun close() { ignoreFailure { run { release() } }; exec.shutdownNow() }
 }

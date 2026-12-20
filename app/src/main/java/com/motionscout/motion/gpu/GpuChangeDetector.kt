@@ -1,5 +1,6 @@
 package com.motionscout.motion.gpu
 
+import com.motionscout.core.ignoreFailure
 import com.motionscout.motion.ChangeDetector
 import com.motionscout.motion.ChangeStage
 import com.motionscout.motion.MotionConfig
@@ -149,7 +150,7 @@ class GpuChangeDetector(
     }
 
     override fun close() {
-        runCatching {
+        ignoreFailure {
             gpu.run {
                 listOf(raw, ring, gr, g8, stat, par, out).filter { it != 0 }.forEach { deleteBuffer(it) }
                 listOf(prep, blur, grad, dil, sample, params, fin, sampleT, finT).forEach { deleteProgram(it.id) }

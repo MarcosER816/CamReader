@@ -14,7 +14,7 @@ import java.io.File
 /** Phase 3 proof: the taxonomy table covers every class the shipped models can output, and the region rules. */
 class TaxonomyTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "models/manifest.json").exists() }
-    private val labels = Json { ignoreUnknownKeys = true }
+    private val labels = com.motionscout.TestJson
         .decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
 
     @Test fun everyModelLabelIsMapped() {

@@ -49,7 +49,11 @@ class CaptureSaver(
     private fun save(job: CaptureJob): CaptureRecord {
         val t0 = System.nanoTime()
         // The still's sensor timestamp is on the boot-time clock (timestampRealtime in the profile): turn it into wall time.
-        val wallMs = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - job.still.timestampNs) / 1_000_000
+        // Review pass (D-049): a timestamp that is not (in the future, or over a minute old for a still saved at once)
+        // means another clock source; the save time is used then.
+        val age = SystemClock.elapsedRealtimeNanos() - job.still.timestampNs
+        val nowMs = System.currentTimeMillis()
+        val wallMs = if (age in 0..MAX_STILL_AGE_NS) nowMs - age / 1_000_000 else nowMs
         val time = ZonedDateTime.ofInstant(Instant.ofEpochMilli(wallMs), ZoneId.systemDefault())
         val lens = lensFor(job)
         val out = try {
@@ -114,13 +118,22 @@ class CaptureSaver(
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
             put(MediaStore.MediaColumns.RELATIVE_PATH, CaptureNames.SIDECAR_DIR)
+            put(MediaStore.MediaColumns.IS_PENDING, 1) // review pass: like the photos, no half-written file is visible
         }
         val uri = requireNotNull(r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) { "MediaStore insert failed: $name" }
-        requireNotNull(r.openOutputStream(uri)) { "no output stream for $name" }.use { it.write(bytes) }
+        try {
+            requireNotNull(r.openOutputStream(uri)) { "no output stream for $name" }.use { it.write(bytes) }
+            r.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            r.delete(uri, null, null); throw e
+        }
         return uri
     }
 
     private fun ms(t0: Long) = (System.nanoTime() - t0) / 1e6
 
-    companion object { const val JPEG_QUALITY = 95 }
+    companion object {
+        const val JPEG_QUALITY = 95
+        const val MAX_STILL_AGE_NS = 60_000_000_000L
+    }
 }

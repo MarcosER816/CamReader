@@ -26,14 +26,16 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
     private var lastMap: Map<Int, Int> = emptyMap()
     /** Lens switches the tracks were carried across (Phase 6 task 3). */
     var bridged = 0; private set
+    /** Results since the last bridge (Int.MAX_VALUE: none yet). */
+    private var sinceBridge = Int.MAX_VALUE
 
     fun onMotion(r: MotionResult): TrackedMotion {
         // Phase 6 task 3 (D-049): a lens switch hands over a bridge from our last frame; anything else starts again.
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
         if (r.segment != segment) {
-            if (bridge == null) { tracker.reset(); lastTs = Long.MIN_VALUE } else bridged++
+            if (bridge == null) { tracker.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE } else { bridged++; sinceBridge = 0 }
             segment = r.segment; lastMap = emptyMap()
-        }
+        } else if (sinceBridge < Int.MAX_VALUE) sinceBridge++
         // Phase 2's own motion is px per frame pair: px/s over that pair's interval.
         val pair = if (r.prevTimestampNs != Long.MIN_VALUE && r.timestampNs > r.prevTimestampNs) r.timestampNs - r.prevTimestampNs
             else if (lastTs != Long.MIN_VALUE && r.timestampNs > lastTs) r.timestampNs - lastTs else 0L
@@ -41,8 +43,9 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
         lastTs = r.timestampNs
         val obs = r.blobs.filter { it.missed == 0 }.map { Observation(it.x, it.y, it.w, it.h, it.id, it.age, it.flowDx / dt, it.flowDy / dt) }
         val k = r.hFovDeg?.let { Intrinsics.fromHfov(r.width, r.height, it) }
-        // Camera motion: the ego estimate; when it failed for this pair (blur, a zoom step), the gyro's rotation (with the
-        // zoom step, MotionEngine.withZoom) rather than none (Phase 6, D-049).
+        // Camera motion: the ego estimate. When the flow fails for a pair (blur), the engine itself falls back to the gyro's
+        // rotation (method GYRO, with a zoom step: MotionEngine.withZoom). `?: r.rotationH` only covers a result without
+        // an ego matrix, which has no gyro rotation either (review pass, D-049: kept as a guard, not a second fallback).
         val ego = r.ego.h.takeIf { it.size == 9 }?.toDoubleArray()
         var h = ego ?: r.rotationH
         var hSize = r.rotationH ?: h
@@ -50,7 +53,10 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
             h = h?.let { MotionEngine.mul3(it, bridge) } ?: bridge
             hSize = hSize?.let { MotionEngine.mul3(it, bridge) } ?: bridge
         }
-        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize)
+        // Phase 6 review (D-049): after a bridge Phase 2 starts again and confirms nothing for a few frames (up to 13 on
+        // the replays); meanwhile its unconfirmed candidates may re-find the carried tracks (never start new ones).
+        val reacquire = if (sinceBridge <= REACQUIRE_FRAMES) r.candidates.map { Observation(it.x, it.y, it.w, it.h, -1, 0, it.flowDx / dt, it.flowDy / dt) } else emptyList()
+        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()
         val out = ArrayList<Blob>(r.blobs.size)
@@ -62,6 +68,11 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
     }
 
     fun summary(): TrackSummary = tracker.stats.summary()
+
+    companion object {
+        /** Results after a bridge during which Phase 2's candidates may re-find tracks (1 s at 30 fps; the capture's reacquire timeout). */
+        const val REACQUIRE_FRAMES = 30
+    }
 }
 
 /** The probe's on-device run of the Phase 4 scenarios (same code as the JVM proof). */

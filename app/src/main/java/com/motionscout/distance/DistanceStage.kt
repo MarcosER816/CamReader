@@ -157,17 +157,17 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
                 if (!restart && sigmas > cfg.gateSigmas) {
                     val what = when { m.source == DistanceSource.FOCUS -> "focus"; fromDetector -> "detector box"; else -> "motion box" }
                     rejected += what; stats.rejected(what)
-                    if (trusted) s?.let { it.gatedRun++ }
+                    if (trusted) s.gatedRun++
                     if (m.source == DistanceSource.FOCUS) focusNote = String.format(java.util.Locale.US,
-                        "focus %.1f m rejected: %.1f σ from the track's %.1f m (AF on something else?)", m.depthM, sigmas, s?.filter?.depthM ?: Double.NaN)
-                    if (m.source == DistanceSource.SIZE) s?.framesSinceSize = 0 // the next motion box in MOTION_EVERY frames
+                        "focus %.1f m rejected: %.1f σ from the track's %.1f m (AF on something else?)", m.depthM, sigmas, s.filter.depthM)
+                    if (m.source == DistanceSource.SIZE) s.framesSinceSize = 0 // the next motion box in MOTION_EVERY frames
                     continue
                 }
                 if (restart) {
                     if (s != null && !newPrior) stats.restarted()
                     s = St(DistanceFilter.start(m, cfg)).also { n -> n.lastDetBox = s?.lastDetBox }; states[t.id] = s
-                } else s?.filter?.add(m)
-                val cur = s ?: continue
+                } else s.filter.add(m)
+                val cur = s
                 if (m.source == DistanceSource.SIZE) { cur.framesSinceSize = 0; cur.cls = cls; if (fromDetector || cur.detectorSizes == 0) cur.gatedRun = 0; if (fromDetector) cur.detectorSizes++ }
             }
             usedDet?.let { d -> s?.lastDetBox = d }
@@ -189,11 +189,6 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
     }
 
     /**
-     * The detector's box if a new one matched this track recently (it covers the whole object), its height carried to
-     * now by the distance filter's rate; else the motion box, at most every [MOTION_EVERY] frames (its errors are
-     * correlated from frame to frame and would otherwise count many times).
-     */
-    /**
      * Phase 6 (D-049): the focal length has not changed over the last [frames] frames. Tracks now live through zoom steps
      * and lens switches, so a detector box measured before one (in the other view's pixels) must not be read with this
      * frame's focal length. [DETECT_LATENCY_FRAMES] covers the frames a detection job takes before it is fused.
@@ -206,6 +201,11 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
         return true
     }
 
+    /**
+     * The detector's box if a new one matched this track recently (it covers the whole object), its height carried to
+     * now by the distance filter's rate; else the motion box, at most every [MOTION_EVERY] frames (its errors are
+     * correlated from frame to frame and would otherwise count many times).
+     */
     private fun sizeMeasurement(t: TrackOut, label: TrackLabel?, cls: AppClass, prior: SizePrior, focal: FocalPx, rot: Int, tf: TrackFrame,
                                 st: St?, vertical: DoubleArray?, detUsed: Set<List<Double>>): Pair<DistanceMeasurement, List<Double>?>? {
         val db = label?.detBox

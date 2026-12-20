@@ -16,6 +16,8 @@ class TrackStats(private val keep: Int = 1800) {
     var deletedExpired = 0L; internal set
     var resets = 0L; internal set
     var hintMatches = 0L; internal set
+    /** Tracks re-found right after a lens switch or zoom step from Phase 2's unconfirmed candidates (Phase 6 review). */
+    var reacquired = 0L; internal set
     var gateMatches = 0L; internal set
     var ocrMatches = 0L; internal set
     /** Phase 2 kept a blob's id but its box jumped beyond the gate: the track's filters started again (same id). */
@@ -54,7 +56,7 @@ class TrackStats(private val keep: Int = 1800) {
         TrackSummary(
             frames = frames, minutes = minutes, births = births, confirmed = confirmed, tentativeDropped = tentativeDropped,
             lostEvents = lostEvents, refound = refound, reUpdates = reUpdates, deletedLeft = deletedLeft,
-            deletedExpired = deletedExpired, resets = resets, hintMatches = hintMatches, gateMatches = gateMatches,
+            deletedExpired = deletedExpired, resets = resets, hintMatches = hintMatches, reacquired = reacquired, gateMatches = gateMatches,
             ocrMatches = ocrMatches, restarts = restarts, suspectedSwitches = suspectedSwitches,
             suspectedSwitchesPerMinute = if (minutes > 0) suspectedSwitches / minutes else null,
             refoundPerMinute = if (minutes > 0) refound / minutes else null,
@@ -83,6 +85,8 @@ data class TrackSummary(
     val deletedExpired: Long,
     val resets: Long,
     val hintMatches: Long,
+    /** Phase 6 review (D-049): re-found from Phase 2's candidates right after a lens switch or zoom step. */
+    val reacquired: Long = 0,
     val gateMatches: Long,
     val ocrMatches: Long,
     val restarts: Long,

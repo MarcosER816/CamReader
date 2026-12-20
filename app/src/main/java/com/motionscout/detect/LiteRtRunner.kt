@@ -1,5 +1,6 @@
 package com.motionscout.detect
 
+import com.motionscout.core.ignoreFailure
 import android.content.Context
 import android.os.SystemClock
 import com.google.ai.edge.litert.Accelerator
@@ -17,7 +18,7 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
     private class Loaded(val cm: CompiledModel, val ins: List<TensorBuffer>, val outs: List<TensorBuffer>, val backend: String) {
         /** Index of the output the app reads (the detection rows / the scene map), found on the first run. */
         var outIndex = -1
-        fun close() { ins.forEach { runCatching { it.close() } }; outs.forEach { runCatching { it.close() } }; runCatching { cm.close() } }
+        fun close() { ins.forEach { ignoreFailure { it.close() } }; outs.forEach { ignoreFailure { it.close() } }; ignoreFailure { cm.close() } }
     }
 
     private var envOrNull: Environment? = null
@@ -96,7 +97,7 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
             cm = CompiledModel.create(context.assets, "models/$asset", opts, env)
             Loaded(cm, cm.createInputBuffers(), cm.createOutputBuffers(), if (acc == Accelerator.GPU) GPU else "CPU")
         } catch (e: Throwable) {
-            runCatching { cm?.close() }
+            ignoreFailure { cm?.close() }
             if (acc == Accelerator.GPU) gpuErrors[model] = "${e.javaClass.simpleName}: ${e.message}"
             null
         }
@@ -104,7 +105,7 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
 
     override fun close() {
         loaded.values.forEach { it?.close() }; loaded.clear()
-        envOrNull?.let { runCatching { it.close() } }; envOrNull = null
+        envOrNull?.let { ignoreFailure { it.close() } }; envOrNull = null
     }
 
     private companion object { const val GPU = "GPU" }

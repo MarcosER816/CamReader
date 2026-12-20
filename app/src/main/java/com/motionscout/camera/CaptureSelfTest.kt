@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import android.media.ExifInterface
+import androidx.core.graphics.get
 import com.motionscout.capture.ExifFields
 import com.motionscout.capture.ExifWriter
 import kotlinx.serialization.Serializable
@@ -16,8 +17,10 @@ import java.time.ZonedDateTime
 /**
  * Phase 6 on-device check (D-049, Probe → capture): the app's EXIF, spliced into a JPEG the phone's own encoder made,
  * read back by the platform's android.media.ExifInterface; and BitmapRegionDecoder cutting a known region. Writes only
- * to the app's cache (nothing in Pictures/).
+ * to the app's cache (nothing in Pictures/). The platform reader is deliberate (review pass, D-049): it is what the
+ * phone's own apps read; the unit tests already check the bytes with an independent reader (metadata-extractor).
  */
+@android.annotation.SuppressLint("ExifInterface")
 object CaptureSelfTest {
     @Serializable
     data class Result(val read: Map<String, String?>, val mismatches: List<String>, val regionSize: String, val regionPixelOk: Boolean, val allPass: Boolean)
@@ -56,7 +59,7 @@ object CaptureSelfTest {
         val dec = BitmapRegionDecoder.newInstance(out, 0, out.size)
         val region = try { dec.decodeRegion(Rect(100, 50, 200, 250), null) } finally { dec.recycle() }
         val size = "${region?.width}x${region?.height}"
-        val mid = region?.getPixel(50, 100)
+        val mid = region?.get(50, 100)
         val pixelOk = mid != null && kotlin.math.abs(((mid shr 16) and 0xFF) - 150 * 255 / w) <= 6 && kotlin.math.abs(((mid shr 8) and 0xFF) - 150 * 255 / h) <= 6
         region?.recycle()
         return Result(read, bad, size, pixelOk, bad.isEmpty() && size == "100x200" && pixelOk)

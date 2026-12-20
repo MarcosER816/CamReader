@@ -53,7 +53,7 @@ import kotlin.math.tan
 class CaptureReplayTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "testdata/public/sources.json").exists() }
     private val ids = listOf("crosswalk_close_call", "alewife_intersection", "red_light_cyclist", "appleton_mass_ave")
-    private val names = Json { ignoreUnknownKeys = true }.decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
+    private val names = com.motionscout.TestJson.decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
     private val modelNames = mapOf(DetectModel.COCO to names.getValue(DetectModel.COCO.asset), DetectModel.OPEN_VOCAB to names.getValue(DetectModel.OPEN_VOCAB.asset))
     private val outDir = File(root, "app/build/reports/capture").apply { mkdirs() }
     private val survey = 1.0; private val tele = 2.4
@@ -135,6 +135,7 @@ class CaptureReplayTest {
         }
 
         // 2. With auto-capture and the simulated zoom.
+        val trace = System.getenv("MOTIONSCOUT_CAPTURE_TRACE")?.split(',')?.contains("$id/$variant") == true
         val rot = frames.first().rotationDegrees
         val cam = SimCamera(survey, rot)
         val engine = MotionEngine(MotionConfig(), { f -> f.meta?.zoomRatio?.let { hFov(it.toDouble()) } }, still)
@@ -188,12 +189,26 @@ class CaptureReplayTest {
                 auto.onFrame(CaptureFrame(t.tracks, z, lensFor(z), null, rot, labels))
                 val now = auto.status.targetId
                 if (now != null && now != before) labelFrom[now]?.let { labelAtPick[now] = it }
-            }
+                if (trace && (auto.status.state != CaptureState.SURVEY || before != null)) {
+                    val id = auto.status.targetId ?: before
+                    val tr = t.tracks.tracks.firstOrNull { it.id == id }
+                    val from = StreamGeom(t.tracks.width, t.tracks.height, rot, z); val to = StreamGeom(t.tracks.width, t.tracks.height, rot, survey)
+                    val m = tr?.let { StillMapping.map(box(it), from, to, aspect) }
+                    val bb = m?.let { mm -> b?.first?.shown?.maxByOrNull { iou(box(it), mm) } }
+                    val src = labelAtPick[id]?.let { sid -> b?.first?.tracks?.firstOrNull { it.id == sid } }
+                    println(String.format(Locale.US, "  t %5.0f ms z %.2f lens %s ego %s/%d blobs %d  %s #%s %s  %s  unzoomed best #%s IoU %.2f (label from #%s: %s)",
+                        (f.timestampNs - frames.first().timestampNs) / 1e6, z, lensFor(z), r.ego.method, r.ego.inliers, r.blobs.size, auto.status.state, id,
+                        tr?.let { "${it.state} seen ${it.seen} lost ${it.lostFrames} hits ${it.hits} v %.0f,%.0f".format(Locale.US, it.vx, it.vy) } ?: "-",
+                        m?.let { "box %.0f,%.0f %.0fx%.0f".format(Locale.US, it.left, it.top, it.width, it.height) } ?: "",
+                        bb?.id, if (bb != null) iou(box(bb), m) else 0.0, labelAtPick[id],
+                        src?.let { "%s %.0f,%.0f %.0fx%.0f v %.0f,%.0f".format(Locale.US, if (it.seen) "seen" else "unseen", it.x, it.y, it.w, it.h, it.vx, it.vy) } ?: "-"))
+                }
+            } else if (trace && auto.status.state != CaptureState.SURVEY) println(String.format(Locale.US, "  t %5.0f ms z %.2f lens %s: engine restart (no result)", (f.timestampNs - frames.first().timestampNs) / 1e6, z, lensFor(z)))
             cam.endFrame(f.timestampNs)
         }
         val s = auto.summary()
-        println(String.format(Locale.US, "%-22s %-6s frames %3d (results %3d), attempts %d, captures %d, aborts %s, aimed %d, zooms %s, bridged %d, plans %s",
-            id, variant, frames.size, results, s.attempts, s.captures, s.aborts, s.aimed, zooms.joinToString("→") { "%.2f".format(Locale.US, it) }, tracking.bridged,
+        println(String.format(Locale.US, "%-22s %-6s frames %3d (results %3d), attempts %d, captures %d, aborts %s, aimed %d, re-plans %d, zooms %s, bridged %d, plans %s",
+            id, variant, frames.size, results, s.attempts, s.captures, s.aborts, s.aimed, s.replans, zooms.joinToString("→") { "%.2f".format(Locale.US, it) }, tracking.bridged,
             s.recentPlans.joinToString { "%.2f (%s)".format(Locale.US, it.zoom, it.limit) }))
         for (c in captures) println(String.format(Locale.US, "    captured #%d %-8s at %.2f× (%s): IoU with the unzoomed track %.2f, same object %s, crop covers %.0f %% of it; ms %s",
             c.trackId, c.cls, c.zoom, c.limit ?: "-", c.iou, if (c.sameObject) "yes" else "no", c.cropCover * 100, c.stateMs.mapValues { "%.0f".format(Locale.US, it.value) }))
@@ -211,8 +226,12 @@ class CaptureReplayTest {
         for (id in ids) for ((v, fn) in variants) outs += replay(id, v, fn, csv)
         File(outDir, "captures.csv").writeText(csv.toString())
         val all = outs.flatMap { it.captures }
-        println(String.format(Locale.US, "all: %d captures in %d runs; same object %d; IoU median %.2f; crop covers ≥ 95 %% in %d",
-            all.size, outs.size, all.count { it.sameObject }, all.map { it.iou }.sorted().let { if (it.isEmpty()) Double.NaN else it[it.size / 2] }, all.count { it.cropCover >= 0.95 }))
+        fun good(c: Capture) = c.sameObject && c.iou >= 0.5
+        val zoomed = all.filter { it.zoom > survey + 1e-6 }
+        println(String.format(Locale.US, "all: %d captures in %d runs; same object %d; IoU median %.2f; crop covers ≥ 95 %% in %d; " +
+            "zooms that reached the frames %d, captures after a zoom %d (same object and IoU ≥ 0.5: %d)",
+            all.size, outs.size, all.count { it.sameObject }, all.map { it.iou }.sorted().let { if (it.isEmpty()) Double.NaN else it[it.size / 2] }, all.count { it.cropCover >= 0.95 },
+            outs.sumOf { o -> o.zooms.count { it > survey + 1e-6 } }, zoomed.size, zoomed.count(::good)))
         for (o in outs) {
             assertTrue("every frame after the first gives a result or is a restart", o.zoomedResults > 0)
             assertEquals("captures in the summary", o.captures.size, o.summary.captures)

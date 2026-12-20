@@ -45,7 +45,13 @@ class DetectionPipeline(
      * Phase 6 (D-049): the zoom or the lens changed. The scene map (sky / water / ground) is in the old view's pixels:
      * drop it until the next scene pass rather than read regions off the wrong place.
      */
-    fun onCameraChange() { scene = null; stats.cameraChanges++ }
+    fun onCameraChange(atNs: Long) { changedAtNs = atNs; scene = null; stats.cameraChanges++ }
+
+    /**
+     * Review pass (D-049): the frame time of the last camera change. A scene pass that started on a frame before it
+     * finishes after [onCameraChange] cleared the map: its map is of the old view and is not installed.
+     */
+    @Volatile private var changedAtNs = Long.MIN_VALUE
 
     /** Frame bus subscriber: keeps the last few frames, so a job can run on the frame its motion result describes. */
     fun onFrame(f: Frame) = synchronized(frames) {
@@ -88,7 +94,8 @@ class DetectionPipeline(
             val out = runner.run(DetectModel.SCENE, inScene, f, v)
             if (out != null) {
                 val g = v.size / 8
-                scene = SceneMap(out, g, out.size / SceneMap.CHANNELS.size / g, v, f.timestampNs)
+                if (f.timestampNs >= changedAtNs) scene = SceneMap(out, g, out.size / SceneMap.CHANNELS.size / g, v, f.timestampNs)
+                else stats.staleScenes++
                 stats.model(DetectModel.SCENE, runner.backend(DetectModel.SCENE), runner.lastMs(DetectModel.SCENE))
             }
         }
@@ -146,6 +153,8 @@ class DetectStats(private val keep: Int = 600) {
     var errors = 0L
     /** Zoom or lens changes that dropped the scene map (Phase 6). */
     @Volatile var cameraChanges = 0L
+    /** Scene passes whose frame was before the last camera change: map not installed (review pass, D-049). */
+    @Volatile var staleScenes = 0L
     private var matched = 0L
     private var unmatched = 0L
     private var ignored = 0L
@@ -183,6 +192,7 @@ class DetectStats(private val keep: Int = 600) {
         matchedBlobs = matched, unmatchedBlobs = unmatched, ignoredDetections = ignored, usedDetections = used,
         trackFramesByClass = LinkedHashMap(shownClasses), trackFramesByRegion = LinkedHashMap(regions),
         framesWithoutImage = noFrame, framesWhileBusy = busyFrames, errors = errors, lastError = lastError, cameraChanges = cameraChanges,
+        staleScenes = staleScenes,
     )
 }
 
@@ -212,4 +222,6 @@ data class DetectSummary(
     val lastError: String?,
     /** Zoom or lens changes that dropped the scene map (Phase 6, D-049). */
     val cameraChanges: Long = 0,
+    /** Scene passes that finished after a camera change on a frame from before it: their map was dropped. */
+    val staleScenes: Long = 0,
 )

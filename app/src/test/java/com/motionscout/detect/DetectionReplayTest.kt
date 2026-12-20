@@ -31,7 +31,7 @@ import java.io.File
 class DetectionReplayTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "testdata/public/sources.json").exists() }
     private val ids = listOf("crosswalk_close_call", "alewife_intersection", "red_light_cyclist", "appleton_mass_ave")
-    private val names = Json { ignoreUnknownKeys = true }
+    private val names = com.motionscout.TestJson
         .decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
 
     @Before fun load() = TestOpenCv.load()

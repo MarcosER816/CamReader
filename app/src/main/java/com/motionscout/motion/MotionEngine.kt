@@ -1,5 +1,6 @@
 package com.motionscout.motion
 
+import com.motionscout.core.ignoreFailure
 import com.motionscout.pipeline.Frame
 import com.motionscout.pipeline.SummaryStat
 import org.opencv.core.Core
@@ -86,7 +87,7 @@ class MotionEngine(
     val stats = StageStats()
 
     /** Stops the engine's worker threads (daemon threads; also safe to just drop the engine). */
-    fun close() { basePool?.shutdownNow(); changeExec?.shutdownNow(); changeImpl?.let { runCatching { it.close() } } }
+    fun close() { basePool?.shutdownNow(); changeExec?.shutdownNow(); changeImpl?.let { ignoreFailure { it.close() } } }
 
     /** A GPU failure on a frame: switch to the CPU for good (the frame's change result is lost). Shutdown is not a failure. */
     private fun gpuFailed(e: Throwable): List<RawBlob> {
@@ -94,7 +95,7 @@ class MotionEngine(
         val failed = changeImpl
         if (failed != null && failed !is ChangeDetector) {
             changeError = "GPU change stage failed, using the CPU: ${e.javaClass.simpleName}: ${e.message}"
-            changeImpl = ChangeDetector(cfg, basePool); runCatching { failed.close() }
+            changeImpl = ChangeDetector(cfg, basePool); ignoreFailure { failed.close() }
             return emptyList()
         }
         throw e
@@ -122,14 +123,17 @@ class MotionEngine(
         val lens = f.meta?.physicalCameraId
         val hFov = hFovFor(f)
         val lensChange = lens != null && prevLens != null && lens != prevLens
+        val zoom = f.meta?.zoomRatio
+        val z0 = prevZoom
+        val zoomStep = cfg.restartOnZoomStep && zoom != null && z0 != null && z0 > 0f && abs(zoom / z0 - 1f) > cfg.zoomStepTolerance
         val restart = prev.empty() || prev.size() != curr.size() || f.timestampNs - prevTs > cfg.maxFrameGapNs ||
-            f.timestampNs <= prevTs || lensChange
+            f.timestampNs <= prevTs || lensChange || zoomStep
         if (restart) {
-            // Phase 6 task 3 (D-049): across a lens switch the scene is the same, only the view changed: hand the
-            // tracker the bridge so it keeps its tracks. Any other restart (gap, size change) drops it.
-            val chains = lensChange && !prev.empty() && prev.size() == curr.size() && f.timestampNs > prevTs &&
+            // Phase 6 task 3 (D-049): across a lens switch or a zoom step the scene is the same, only the view changed:
+            // hand the tracker the bridge so it keeps its tracks. Any other restart (gap, size change) drops it.
+            val chains = (lensChange || zoomStep) && !prev.empty() && prev.size() == curr.size() && f.timestampNs > prevTs &&
                 f.timestampNs - prevTs <= cfg.maxBridgeGapNs
-            val b = if (chains) bridge(f, hFov) else null
+            val b = if (chains) bridge(f, hFov, if (!lensChange && zoom != null && z0 != null) (zoom / z0).toDouble() else null) else null
             val earlier = pendingBridge
             if (b != null && earlier != null) pendingBridge = mul3(b, earlier) // two switches before a result: chain them
             else { pendingBridge = b; pendingBridgeFrom = segment }
@@ -334,21 +338,24 @@ class MotionEngine(
 
     private fun swap(f: Frame, lens: String?, hFov: Double?) {
         val t = prev; prev = curr; curr = t
-        prevTs = f.timestampNs; prevMid = f.midExposureNs; prevLens = lens; prevZoom = f.meta?.zoomRatio; prevHFov = hFov
+        // a frame whose capture result lacks a key keeps the last known value (a missing zoom is no zoom step)
+        prevTs = f.timestampNs; prevMid = f.midExposureNs; prevLens = lens ?: prevLens; prevZoom = f.meta?.zoomRatio ?: prevZoom; prevHFov = hFov
     }
 
     /**
      * Phase 6 task 3 (D-049): previous frame (old lens) → [f] (new lens). Both views are centred pinhole views of the
      * same scene: K₁·R·K₀⁻¹ = S·(K₀·R·K₀⁻¹), S the focal-length ratio f₁/f₀ = tan(hFOV₀/2) / tan(hFOV₁/2) about the centre
      * (same frame width), R the gyro's rotation over the gap (identity without a gyro). The lenses' small offset from
-     * each other (parallax of a ~1 cm baseline) is left out. Null without both fields of view.
+     * each other (parallax of a ~1 cm baseline) is left out. A zoom step on the same lens is the same with S = z₁/z₀
+     * ([zoomScale]) when the fields of view are not known. Null without both fields of view (or the zoom scale).
      */
-    private fun bridge(f: Frame, hFov1: Double?): DoubleArray? {
-        val fov0 = prevHFov ?: return null; val fov1 = hFov1 ?: return null
-        val s = kotlin.math.tan(Math.toRadians(fov0) / 2) / kotlin.math.tan(Math.toRadians(fov1) / 2)
+    private fun bridge(f: Frame, hFov1: Double?, zoomScale: Double?): DoubleArray? {
+        val fov0 = prevHFov; val fov1 = hFov1
+        val s = if (fov0 != null && fov1 != null) kotlin.math.tan(Math.toRadians(fov0) / 2) / kotlin.math.tan(Math.toRadians(fov1) / 2)
+            else zoomScale ?: return null
         val a = gyro?.let { g ->
             val theta = g(prevMid + cfg.gyroTimeOffsetNs, f.midExposureNs + cfg.gyroTimeOffsetNs) ?: return@let null
-            val m = gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov0))
+            val m = gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov0 ?: return@let null))
             DoubleArray(9).also { m.get(0, 0, it); m.release() }
         } ?: doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
         return scaleAboutCentre(a, s, curr.cols(), curr.rows())

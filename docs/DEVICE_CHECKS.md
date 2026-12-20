@@ -15,7 +15,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
 | 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
-| 6 | 0.6.0-phase6 (D-049) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
+| 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -262,7 +262,7 @@ is fixed-focus, so focus readings exist only while zoomed.
 
 Plus: the person's height; Z2 focus usable yes / no (at which distances); Z3 AF on the person yes / no.
 
-## Phase 6 — auto-zoom and capture (build 0.6.0-phase6, D-049; also runs the Phase 2–5 checks)
+## Phase 6 — auto-zoom and capture (build 0.6.1-phase6, the review-pass build, D-049; also runs the Phase 2–5 checks)
 What is new on the screen:
 - **`Auto off` / `Auto ON`** turns auto-capture on (off by default). It takes over the zoom: turning it on cancels the
   `Zoom 2.4×` test, and the camera restarts once, because the still stream is added.
@@ -290,8 +290,13 @@ What is new on the screen:
 4. **C3 — The crop on the object:** open the 3 crops in the gallery. For each: is the whole person (head to feet) in
    the crop? Is the person centred, or shifted to one side (which side)? Compare with the `_full.jpg` of the same name.
 5. **C4 — Through the lens switch:** while zooming, does the box keep its number (the same `#id` before and after the
-   zoom)? The export's `tracksBridged` counts the times the tracks were carried across a lens switch, and
-   `capture.lensFallbacks` the times the zoom landed on another lens than expected.
+   zoom)?
+   - The export's `tracksBridged` counts the times the tracks were carried across a lens switch or a zoom step (the
+     review pass handles both the same way).
+   - `capture.lensFallbacks` counts the times the zoom landed on another lens than expected.
+   - `capture.aborts` lists why attempts stopped. On the public-clip replay most zoomed attempts stopped with
+     `not seen again after zooming`, `lost mid-zoom` or `size changed after zooming`. Write down what the phone
+     shows.
 6. **C5 — The camera after `Auto`:** with `Auto ON`, does the preview still run smoothly, and does the HUD's frame rate
    stay about the same as with `Auto off`? Write down both FPS readings. Does the HUD show `still 4096x3072` (or which
    size)?
@@ -315,6 +320,6 @@ What is new on the screen:
 
 Plus:
 - C2 `stillDelayMedianMs`;
-- C4 same id through the zoom yes / no, `tracksBridged`, `lensFallbacks`;
+- C4 same id through the zoom yes / no, `tracksBridged`, `lensFallbacks`, `capture.aborts`;
 - C5 FPS with `Auto off` / `Auto ON`, and the still size;
 - C7 upright yes / no, details shown yes / no, sidecar present yes / no.

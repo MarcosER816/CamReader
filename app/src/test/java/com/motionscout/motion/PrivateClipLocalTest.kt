@@ -99,7 +99,7 @@ class PrivateClipLocalTest {
             log.append("$idx ${r.ego.method} inl=${r.ego.inliers}/${r.ego.tracked} thr=${"%.2f".format(r.thresholdPx)} blobs=${r.blobs.size} cand=${r.candidates.size} reg=${r.changeRegions} walk=${r.walking} gyroEpi=${r.epipoleGyro} epi=${r.epipole?.let { e -> "%.4f,%.4f,%.6f".format(e[0], e[1], e[2]) }} par=${r.parallaxPx?.let { "%.2f".format(it) }}")
             r.blobs.forEach { b -> log.append(" [#${b.id}${b.source.name.first()} ${"%.1f".format(b.x)},${"%.1f".format(b.y)} ${"%.1f".format(b.w)}x${"%.1f".format(b.h)} a=${"%.0f".format(b.area)} flow=(${"%.1f".format(b.flowDx)},${"%.1f".format(b.flowDy)}) rate=${b.areaRate?.let { "%.3f".format(it) }} m=${b.missed}]") }
             log.append("\n") } }
-        BundleReader(File(path!!)).use { com.motionscout.pipeline.ReplaySource(it, bus).run() }
+        BundleReader(File(path)).use { com.motionscout.pipeline.ReplaySource(it, bus).run() }
         val s = engine.stats.summary()
         println("frames=${s.frames} ego=${s.egoMethods} blobsPerFrame=${s.blobsPerFrame} epipoleFrames=${s.epipoleFrames} parallaxHidden=${s.parallaxHiddenPerFrame}")
         s.stageMs.forEach { (k, v) -> println("stage $k: median ${"%.2f".format(v.median)} ms p95 ${"%.2f".format(v.p95)} ms") }

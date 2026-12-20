@@ -65,7 +65,7 @@ class AutoCaptureTest {
      * Phase 2 id per zoom step, reported once Phase 2 has seen it 3 frames (it restarts its tracks on a lens switch).
      */
     private fun run(objs: List<Obj>, frames: Int, cfg: AutoCaptureConfig = AutoCaptureConfig(), label: Boolean = true, vanishOnZoom: Boolean = false,
-                    setup: (FakeCamera) -> Unit = {}): Run {
+                    shrinkAfterZoom: Double = 0.0, setup: (FakeCamera) -> Unit = {}): Run {
         val cam = FakeCamera(survey).also(setup)
         val jobs = ArrayList<CaptureJob>()
         val states = arrayListOf(CaptureState.SURVEY)
@@ -77,6 +77,7 @@ class AutoCaptureTest {
         var epoch = 0
         val seenIn = IntArray(objs.size)
         val zoomAt = HashMap<Long, Double>()
+        var framesZoomed = 0
         fun boxAt(o: Obj, t: Double, z: Double): RectD {
             val c = o.at(t); val s = z / survey
             val cx = w / 2.0 + (c[0] - w / 2.0) * s; val cy = h / 2.0 + (c[1] - h / 2.0) * s
@@ -93,12 +94,16 @@ class AutoCaptureTest {
                 hm = doubleArrayOf(s, 0.0, cx * (1 - s), 0.0, s, cy * (1 - s), 0.0, 0.0, 1.0)
                 epoch++; seenIn.fill(0); lastZoom = z
             }
+            if (z != survey) framesZoomed++ else framesZoomed = 0
             val obs = ArrayList<Observation>()
             objs.forEachIndexed { k, o ->
                 if (t < o.from || t > o.until || (vanishOnZoom && cam.zoomCalls.isNotEmpty())) return@forEachIndexed
                 // the motion blob: the true box with 0.7 px (survey px) of noise on every edge
                 val n = 0.7 * z / survey
-                val tb = boxAt(o, t, z)
+                val tb0 = boxAt(o, t, z)
+                // [shrinkAfterZoom]: the blob covers less of the object every frame after the zoom (fragments), to 20 %
+                val f = if (z == survey) 1.0 else max(0.2, 1 - shrinkAfterZoom * framesZoomed)
+                val tb = RectD(tb0.cx - tb0.width * f / 2, tb0.cy - tb0.height * f / 2, tb0.cx + tb0.width * f / 2, tb0.cy + tb0.height * f / 2)
                 val b = RectD(tb.left + n * rnd.nextGaussian(), tb.top + n * rnd.nextGaussian(), tb.right + n * rnd.nextGaussian(), tb.bottom + n * rnd.nextGaussian())
                 if (b.cx !in 0.0..w.toDouble() || b.cy !in 0.0..h.toDouble()) return@forEachIndexed
                 seenIn[k]++
@@ -149,6 +154,21 @@ class AutoCaptureTest {
         assertTrue(s.aborts.keys.toString(), s.aborts.keys.any { it == "not seen again after zooming" || it == "lost mid-zoom" })
         assertEquals("back to survey", survey, r.cam.zoom, 1e-9)
         assertEquals(CaptureState.SURVEY, r.auto.status.state)
+    }
+
+    /**
+     * Review pass (D-049): after the zoom the track follows a blob that shrinks to fragments of the object (on the
+     * replay: 14×30 → 3×5 px, then another object). Its size against the plan's (× the zoom) leaves 2.5×: nothing saved.
+     */
+    @Test fun targetThatShrinksAfterTheZoomSavesNothing() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, shrinkAfterZoom = 0.12)
+        val s = r.auto.summary()
+        println("states ${r.states}  summary $s")
+        assertTrue("no capture: ${r.jobs.size}", r.jobs.isEmpty())
+        // every attempt (the object can come back as a new track after a zoom) ends at the guard
+        assertTrue(s.aborts.toString(), (s.aborts["size changed after zooming"] ?: 0) >= 1 && s.aborts.keys == setOf("size changed after zooming"))
+        // the same run without the shrink captures (happyPath): the guard is what stopped it
+        assertEquals(1, run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150).jobs.size)
     }
 
     /** B heads for the right edge (gone within the exit horizon), A stays near the centre: B first, then A; both captured. */

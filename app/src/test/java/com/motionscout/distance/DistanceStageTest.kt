@@ -123,7 +123,7 @@ class DistanceStageTest {
         val withFocus = frame(w, n, t, 2, 10.0, 0.0, "4", 2.4f, hTrue, rnd, (1 / 10.4).toFloat(), 4)!!
         t += dtNs; n++
         res["focusNoteOk"] = if (w.stage.latest!!.focusNote == "ok") 1.0 else 0.0
-        res["focusFilterRel"] = withFocus.sigmaM / withFocus.depthM; res["beforeFocusRel"] = tele!!.sigmaM / tele.depthM
+        res["focusFilterRel"] = withFocus.sigmaM / withFocus.depthM; res["beforeFocusRel"] = tele.sigmaM / tele.depthM
         res["focusOnlyThisFrame"] = if (withFocus.focus != null && withFocus.fused != null) 1.0 else 0.0
         rec("tele 2.4× at 10 m, + focus", withFocus, 10.0)
         // The same request is read once only

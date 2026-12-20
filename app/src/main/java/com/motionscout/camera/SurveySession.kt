@@ -1,5 +1,6 @@
 package com.motionscout.camera
 
+import com.motionscout.core.ignoreFailure
 import android.content.ContentValues
 import android.content.Context
 import android.hardware.SensorManager
@@ -72,7 +73,7 @@ class SurveySession(private val context: Context) {
     @Volatile var detectEnabled = true
     /** Detectors on the GPU (CPU as fallback) or on the CPU only: the device check compares their latency (D-044). */
     @Volatile var detectGpu = true
-        set(v) { field = v; detectExec.execute { runCatching { runner.setUseGpu(v); runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } } }
+        set(v) { field = v; detectExec.execute { ignoreFailure { runner.setUseGpu(v); runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } } }
 
     /** Phase 4 (D-046): stable track ids, 3D motion vector and prediction, fed by the motion thread. */
     val tracking = com.motionscout.track.TrackingStage()
@@ -218,9 +219,12 @@ class SurveySession(private val context: Context) {
             val df = distance.onFrame(t.tracks, meta, r.rotationDegrees, labels, vertical)
             maybeFocus(t.tracks, meta)
             // Phase 6 (D-049): a zoom step or lens switch moves everything in the image: the scene map is stale.
+            // Review pass: a result that lacks the key (null) is no change; the last known value is kept.
             if (meta != null) {
-                if ((lastZoom != null && meta.zoomRatio != lastZoom) || (lastLens != null && meta.physicalCameraId != lastLens)) detection?.onCameraChange()
-                lastZoom = meta.zoomRatio; lastLens = meta.physicalCameraId
+                val z = meta.zoomRatio; val l = meta.physicalCameraId
+                if ((z != null && lastZoom != null && z != lastZoom) || (l != null && lastLens != null && l != lastLens)) detection?.onCameraChange(r.timestampNs)
+                if (z != null) lastZoom = z
+                if (l != null) lastLens = l
             }
             autoCapture.onFrame(com.motionscout.capture.CaptureFrame(t.tracks, meta?.zoomRatio?.toDouble(), meta?.physicalCameraId,
                 meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks))
@@ -240,7 +244,7 @@ class SurveySession(private val context: Context) {
         detection?.let { d ->
             bus.subscribe("detect", d::onFrame)
             // First GPU compiles take ~2 s per model (D-006): do them on the detection thread now, not on the first object.
-            detectExec.execute { runCatching { runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } }
+            detectExec.execute { ignoreFailure { runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } }
         }
         motion?.let { m -> bus.subscribe("motion", m::submit) }
     }

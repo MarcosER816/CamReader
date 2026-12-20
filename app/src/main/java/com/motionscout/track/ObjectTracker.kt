@@ -49,6 +49,8 @@ data class TrackerConfig(
     val maxGapS: Double = 0.5,
     /** Look-ahead times (ms) of the predicted path drawn by the overlay. */
     val pathMs: List<Int> = listOf(200, 400, 600, 800, 1000),
+    /** Phase 6 review (D-049): a re-acquisition box (see [ObjectTracker.update]) must overlap the prediction this much. */
+    val reacquireMinIou: Double = 0.3,
 )
 
 /**
@@ -213,7 +215,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
      * their distance; sizes are compensated with it, so the time to contact stays relative to the camera (default: [h]).
      */
     fun update(obs: List<Observation>, h: DoubleArray?, timestampNs: Long, width: Int, height: Int, k: Intrinsics? = null,
-               hSize: DoubleArray? = h): TrackFrame {
+               hSize: DoubleArray? = h, reacquire: List<Observation> = emptyList()): TrackFrame {
         val t0 = System.nanoTime()
         frame++
         var dt = if (lastT == Long.MIN_VALUE) 0.0 else (timestampNs - lastT) / 1e9
@@ -247,10 +249,28 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         assign(tracks.filter { it.matched < 0 }, obs, free, recovery = false)
         // (2) OCR: leftover tracks' last observations.
         if (cfg.ocr) assign(tracks.filter { it.matched < 0 && it.hits > 0 }, obs, free, recovery = true)
+        // (3) Phase 6 review (D-049): [reacquire] boxes (right after a lens switch or zoom step: Phase 2's candidates,
+        // not yet confirmed by it) may re-find a confirmed track carried across the switch. Strict: overlap with the
+        // prediction and a plausible size; they never start a track.
+        val reMatch = HashMap<Track, Observation>()
+        if (reacquire.isNotEmpty()) {
+            val freeR = BooleanArray(reacquire.size) { true }
+            for (tr in tracks.filter { it.matched < 0 && it.state != TrackState.TENTATIVE }.sortedByDescending { it.hits }) {
+                val pb = predBox(tr)
+                var best = -1; var bestIou = cfg.reacquireMinIou
+                for (j in reacquire.indices) if (freeR[j]) {
+                    val u = iou(pb, reacquire[j])
+                    if (u >= bestIou && scaleOk(tr, reacquire[j])) { best = j; bestIou = u }
+                }
+                if (best >= 0) { freeR[best] = false; reMatch[tr] = reacquire[best]; stats.reacquired++ }
+            }
+        }
 
         val gone = ArrayList<Track>()
         for (tr in tracks) {
             if (tr.matched >= 0) { apply(tr, obs[tr.matched]); continue }
+            val ro = reMatch[tr]
+            if (ro != null) { apply(tr, ro); continue }
             when (tr.state) {
                 TrackState.TENTATIVE -> { gone += tr; stats.tentativeDropped++ }
                 else -> {
@@ -297,8 +317,8 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
             val w = exp(s.logSize + s.logAspect / 2) / kb; val hh = exp(s.logSize - s.logAspect / 2) / kb
             val mo = Kinematics.of(m[0], m[1], m[2], m[3], s.rate, s.rateSigma, k, tr.radial, cfg.radial)
             tr.radial = mo.radial
-            val seen = tr.matched >= 0
-            val blob = if (seen) obs[tr.matched].hint else -1
+            val seen = tr.matched >= 0 || tr in reMatch
+            val blob = if (tr.matched >= 0) obs[tr.matched].hint else -1
             if (blob >= 0) blobMap[blob] = tr.id
             outs += TrackOut(tr.id, tr.state, seen, m[0] - w / 2, m[1] - hh / 2, w, hh, m[2], m[3], m[4], tr.centre.turnProb,
                 tr.hits, (frame - tr.born).toInt() + 1, tr.lostFrames, blob, mo)
