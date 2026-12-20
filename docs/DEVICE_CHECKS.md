@@ -2,6 +2,21 @@
 
 Phase 0: complete (see [proof/PHASE_0.md](proof/PHASE_0.md)).
 
+## Deferred device checks (backlog, D-045)
+On 2026-12-20 Mark asked to stop the device tests for now and keep building the next phases. The checks below are
+**pending**; nothing in them has been run on the phone. Each phase stays AWAITING DEVICE VERIFICATION until they are.
+When the testing restarts, install the **latest** build named in [STATUS.md](STATUS.md) (it contains every earlier
+phase) and run the open checks in this order; each line points to the full steps further down.
+
+| Phase | Build the checks were written for | Open checks | Steps |
+|---|---|---|---|
+| 1 | — | none (DONE) | — |
+| 2 | 0.2.9-phase2 (D-043) | W1 steps shown, B1 walking false boxes, clip while walking (gray ¼), B2 box stays on a walker | "Phase 2 round 10" below |
+| 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
+
+Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
+replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
+
 ## Phase 1 — survey preview, HUD, clip recorder
 
 **Install**
