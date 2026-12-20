@@ -49,29 +49,32 @@ class DetectionPipeline(
 
     private fun frameAt(ts: Long): Frame? = synchronized(frames) { frames.lastOrNull { it.timestampNs == ts } }
 
-    /** Motion thread: update fusion and labels, then start a job if the detection thread is free. Returns at once. */
-    fun onMotion(r: MotionResult) {
+    /**
+     * Motion thread: update fusion and labels, then start a job if the detection thread is free. Returns at once.
+     * [blobs]: the motion blobs to label; Phase 4 (D-046) passes them with track ids, so a label follows the track.
+     */
+    fun onMotion(r: MotionResult, blobs: List<Blob> = r.blobs) {
         val f = frameAt(r.timestampNs)
         val job = synchronized(lock) {
-            fusion.onFrame(r.blobs)
+            fusion.onFrame(blobs)
             val scale = if (f != null) f.width.toDouble() / r.width else null
-            scene?.let { m -> if (scale != null) for (b in r.blobs) fusion.setRegion(b.id, m.regionOf(frameBox(b, scale))) }
-            labels = r.blobs.mapNotNull { b -> fusion.label(b.id)?.let { b.id to it } }.toMap()
+            scene?.let { m -> if (scale != null) for (b in blobs) fusion.setRegion(b.id, m.regionOf(frameBox(b, scale))) }
+            labels = blobs.mapNotNull { b -> fusion.label(b.id)?.let { b.id to it } }.toMap()
             stats.onFrame(labels.values)
             if (f == null) { stats.noFrame++; return }
             if (!busy.compareAndSet(false, true)) { stats.busyFrames++; return }
-            scheduler.next(fusion.frame, r.blobs, f.width, f.height, f.rotationDegrees, f.width.toDouble() / r.width) { fusion.label(it) }
+            scheduler.next(fusion.frame, blobs, f.width, f.height, f.rotationDegrees, f.width.toDouble() / r.width) { fusion.label(it) }
                 ?: run { busy.set(false); return }
         }
         val task = Runnable {
-            try { execute(job, f!!, r) } catch (e: Throwable) {
+            try { execute(job, f!!, r, blobs) } catch (e: Throwable) {
                 lastError = "${e.javaClass.simpleName}: ${e.message}"; stats.errors++
             } finally { busy.set(false) }
         }
         executor?.execute(task) ?: task.run()
     }
 
-    private fun execute(job: DetectJob, f: Frame, r: MotionResult) {
+    private fun execute(job: DetectJob, f: Frame, r: MotionResult, blobs: List<Blob>) {
         val toWork = r.width.toDouble() / f.width
         val t0 = System.nanoTime()
         job.sceneView?.let { v ->
@@ -98,7 +101,7 @@ class DetectionPipeline(
         if (v == null) { stats.pass(job.kind, ms, null); return }
         val covered = doubleArrayOf(v.cropX * toWork, v.cropY * toWork, (v.cropX + v.cropW) * toWork, (v.cropY + v.cropH) * toWork)
         synchronized(lock) {
-            val outcome = fusion.onDetections(r.blobs, dets, covered)
+            val outcome = fusion.onDetections(blobs, dets, covered)
             lastDetections = dets
             stats.pass(job.kind, ms, outcome)
         }

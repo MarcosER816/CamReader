@@ -300,4 +300,10 @@ class MotionResult(
     var walking: Boolean? = null
     /** This frame's fresh epipole used the gyro's rotation (D-043). */
     var epipoleGyro: Boolean = false
+    /** Phase 4 (D-046): horizontal FOV (deg) of the lens of this frame; null when unknown (replays without metadata). */
+    var hFovDeg: Double? = null
+    /** Phase 4: the camera's rotation alone between the two frames (gyro, row-major 3×3, work px); null without a gyro. */
+    var rotationH: DoubleArray? = null
+    /** Phase 4: counts the engine's restarts (gap, lens or size change); a new value means the frames don't chain. */
+    var segment: Int = 0
 }

@@ -17,8 +17,8 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.3.0-phase3"
+        versionCode = 13
+        versionName = "0.4.0-phase4"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }

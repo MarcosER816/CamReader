@@ -49,6 +49,12 @@ jobs:
         with:
           name: unit-test-results
           path: app/build/test-results/testDebugUnitTest/
+      # Phase 4 (D-046): tracks per frame of the replayed clips (Mark's, from derived fixtures, and the public ones)
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track-csv
+          path: app/build/reports/tracks/
 
   models:
     name: Validate shipped LiteRT models (Python)

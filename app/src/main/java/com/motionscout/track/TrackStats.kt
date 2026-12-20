@@ -1,0 +1,100 @@
+package com.motionscout.track
+
+import com.motionscout.pipeline.SummaryStat
+import kotlinx.serialization.Serializable
+
+/** Counters of the Phase 4 tracker for the diagnostics export (D-046). Updated on the motion thread. */
+class TrackStats(private val keep: Int = 1800) {
+    var frames = 0L; private set
+    var births = 0L; internal set
+    var confirmed = 0L; internal set
+    var tentativeDropped = 0L; internal set
+    var lostEvents = 0L; internal set
+    var refound = 0L; internal set
+    var reUpdates = 0L; internal set
+    var deletedLeft = 0L; internal set
+    var deletedExpired = 0L; internal set
+    var resets = 0L; internal set
+    var hintMatches = 0L; internal set
+    var gateMatches = 0L; internal set
+    var ocrMatches = 0L; internal set
+    /** Phase 2 kept a blob's id but its box jumped beyond the gate: the track's filters started again (same id). */
+    var restarts = 0L; internal set
+    /** New tracks confirmed next to a lost or just-deleted one: likely the same object given a new id. */
+    var suspectedSwitches = 0L; internal set
+    private val gaps = ArrayDeque<Double>()
+    private val lifetimes = ArrayDeque<Double>()
+    private val ms = ArrayDeque<Double>()
+    private val shownPerFrame = ArrayDeque<Double>()
+    private val lostPerFrame = ArrayDeque<Double>()
+    private val radial = LongArray(Radial.entries.size)
+    private var turnSum = 0.0
+    private var turnN = 0L
+    private var firstNs = Long.MIN_VALUE
+    private var lastNs = Long.MIN_VALUE
+
+    private fun ArrayDeque<Double>.push(v: Double) { addLast(v); while (size > keep) removeFirst() }
+
+    internal fun refoundGap(frames: Int) = synchronized(this) { gaps.push(frames.toDouble()) }
+    internal fun lifetime(frames: Int) = synchronized(this) { lifetimes.push(frames.toDouble()) }
+
+    internal fun onFrame(f: TrackFrame) = synchronized(this) {
+        frames++
+        if (firstNs == Long.MIN_VALUE) firstNs = f.timestampNs
+        lastNs = f.timestampNs
+        ms.push(f.ms)
+        val shown = f.shown
+        shownPerFrame.push(shown.count { it.state == TrackState.CONFIRMED }.toDouble())
+        lostPerFrame.push(shown.count { it.state == TrackState.LOST }.toDouble())
+        for (t in shown) if (t.seen) { radial[t.motion.radial.ordinal]++; turnSum += t.turnProb; turnN++ }
+    }
+
+    fun summary(): TrackSummary = synchronized(this) {
+        val minutes = if (lastNs > firstNs) (lastNs - firstNs) / 60e9 else 0.0
+        TrackSummary(
+            frames = frames, minutes = minutes, births = births, confirmed = confirmed, tentativeDropped = tentativeDropped,
+            lostEvents = lostEvents, refound = refound, reUpdates = reUpdates, deletedLeft = deletedLeft,
+            deletedExpired = deletedExpired, resets = resets, hintMatches = hintMatches, gateMatches = gateMatches,
+            ocrMatches = ocrMatches, restarts = restarts, suspectedSwitches = suspectedSwitches,
+            suspectedSwitchesPerMinute = if (minutes > 0) suspectedSwitches / minutes else null,
+            refoundPerMinute = if (minutes > 0) refound / minutes else null,
+            refoundGapFrames = SummaryStat.of(gaps.toList()), lifetimeFrames = SummaryStat.of(lifetimes.toList()),
+            trackerMs = SummaryStat.of(ms.toList()), confirmedPerFrame = SummaryStat.of(shownPerFrame.toList()),
+            lostPerFrame = SummaryStat.of(lostPerFrame.toList()),
+            radialFrames = Radial.entries.associate { it.name to radial[it.ordinal] },
+            meanTurnProb = if (turnN > 0) turnSum / turnN else null,
+        )
+    }
+}
+
+@Serializable
+data class TrackSummary(
+    val frames: Long,
+    val minutes: Double,
+    val births: Long,
+    val confirmed: Long,
+    val tentativeDropped: Long,
+    val lostEvents: Long,
+    /** Lost tracks found again (same id). */
+    val refound: Long,
+    /** Of those, re-updated along the virtual path (OC-SORT ORU). */
+    val reUpdates: Long,
+    val deletedLeft: Long,
+    val deletedExpired: Long,
+    val resets: Long,
+    val hintMatches: Long,
+    val gateMatches: Long,
+    val ocrMatches: Long,
+    val restarts: Long,
+    val suspectedSwitches: Long,
+    val suspectedSwitchesPerMinute: Double?,
+    val refoundPerMinute: Double?,
+    val refoundGapFrames: SummaryStat,
+    val lifetimeFrames: SummaryStat,
+    val trackerMs: SummaryStat,
+    val confirmedPerFrame: SummaryStat,
+    val lostPerFrame: SummaryStat,
+    /** Frames × seen tracks per flag. */
+    val radialFrames: Map<String, Long>,
+    val meanTurnProb: Double?,
+)

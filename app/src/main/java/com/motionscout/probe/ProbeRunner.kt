@@ -22,7 +22,7 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
     var report: ProbeReport = newReport()
         private set
 
-    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE }
+    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER }
 
     suspend fun runAll(preview: SurfaceTexture?) {
         report = newReport()
@@ -51,6 +51,8 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
                     else GpuSelfTest.run({ AndroidGl() })
                 })
                 Section.LITERT -> report = report.copy(liteRt = withContext(Dispatchers.Default) { LiteRtProbe(context, onProgress = log).run() })
+                // Phase 4 (D-046): the synthetic tracking scenarios, on the phone (same code and pass rule as the JVM proof).
+                Section.TRACKER -> report = report.copy(tracker = withContext(Dispatchers.Default) { com.motionscout.track.TrackSelfTest.run() })
             }
             log("ok: $section")
         } catch (e: Throwable) {

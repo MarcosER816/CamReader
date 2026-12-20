@@ -153,6 +153,31 @@ Applied now to the motion boxes (no detector yet). Checked from the abstracts an
   deleted when it was not assigned P times in its last Q updates. D-042 uses the deletion rule (seen in ≥ 50 % of the
   last 20 frames). Gaps before confirmation were tried and are off (they let tremor noise gather sightings).
 
+## Phase 4 tracking (checked 2026-12-20, D-046)
+- **OC-SORT reference code** (read, not copied; re-implemented in Kotlin):
+  https://raw.githubusercontent.com/noahcao/OC_SORT/master/trackers/ocsort_tracker/ocsort.py and
+  https://raw.githubusercontent.com/noahcao/OC_SORT/master/trackers/ocsort_tracker/kalmanfilter.py .
+  `OCSort.__init__(det_thresh, max_age=30, min_hits=3, iou_threshold=0.3, delta_t=3, asso_func="iou", inertia=0.2,
+  use_byte=False)`; `KalmanBoxTracker` has `dim_x=7, dim_z=4`, state [x, y, s, r, vx, vy, vs] (s = area, r = aspect).
+  ORU is `unfreeze`: after a gap it interpolates linearly between the last two real observations and runs
+  update/predict along the gap. OCR matches the detections still unmatched against `last_boxes` of the unmatched tracks,
+  by IoU at the same 0.3 threshold. Licence: https://raw.githubusercontent.com/noahcao/OC_SORT/master/LICENSE , MIT,
+  "Copyright (c) 2021 Yifu Zhang" (README: https://raw.githubusercontent.com/noahcao/OC_SORT/master/README.md).
+- **OC-SORT paper:** Cao et al., arXiv https://arxiv.org/abs/2203.14360 (CVPR 2023): state
+  [u, v, s, r, u̇, v̇, ṡ]; association cost C_IoU + λ·C_v (the velocity-direction term, OCM).
+- **IMM:** H. A. P. Blom, Y. Bar-Shalom, "The interacting multiple model algorithm for systems with Markovian switching
+  coefficients", IEEE Trans. Automatic Control 33(8):780–783, Aug. 1988, DOI https://doi.org/10.1109/9.1299 . The
+  citation was checked in search results and reference lists, not in the paper itself.
+- **Manoeuvre models:** X. R. Li, V. P. Jilkov, "Survey of maneuvering target tracking. Part I: Dynamic models", IEEE
+  Trans. Aerospace and Electronic Systems 39(4):1333–1364, 2003, DOI https://doi.org/10.1109/TAES.2003.1261132 (checked
+  the same way). It covers the coordinated-turn model.
+- **Coordinated turn:** G. W. Pulford, "A Survey of Manoeuvring Target Tracking Methods", arXiv
+  https://arxiv.org/abs/1503.07828 (2015), eq. 11: the velocity turns at a constant rate ω (ẍ₁ = −ω ẋ₂, ẍ₂ = ω ẋ₁). The
+  discrete step the app uses (sin ωT/ω, (1 − cos ωT)/ω terms) is the exact solution of that equation. It was derived
+  here, not quoted, and checked against RK4 to 10⁻⁶ in `MotionFiltersTest`.
+- **Time to contact from scale:** for an object of fixed size, image size s ∝ 1/Z, so Ż/Z = −ṡ/s and τ = s/ṡ (as the
+  Phase 4 prompt states). This is a standard result; the app measures ṡ/s directly as the rate of ln s.
+
 ## Lens distortion on the ultrawide (measured 2026-12-19, D-042)
 - Camera 3 reports LENS_DISTORTION (−0.006859, 0.01345, −0.007017, 0, 0) (Phase 0 probe). A homography fitted in
   undistorted coordinates (Android's radial model, either sign) changed the edge residual of Mark's three clips by

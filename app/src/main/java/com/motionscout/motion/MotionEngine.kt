@@ -67,6 +67,8 @@ class MotionEngine(
     private var prevTs = Long.MIN_VALUE
     private var prevMid = 0L
     private var prevLens: String? = null
+    /** Restarts so far (MotionResult.segment). */
+    private var segment = 0
     /** Last epipole and how many frames it has been carried without a new estimate (D-040). */
     private var epipole: Epipole? = null
     private var epipoleAge = 0
@@ -114,10 +116,11 @@ class MotionEngine(
         val lens = f.meta?.physicalCameraId
         val restart = prev.empty() || prev.size() != curr.size() || f.timestampNs - prevTs > cfg.maxFrameGapNs ||
             f.timestampNs <= prevTs || (lens != null && prevLens != null && lens != prevLens)
-        if (restart) { segmenter.reset(); associator.reset(); resetChange(); resetEpipole(); swap(f, lens); return null }
+        if (restart) { segmenter.reset(); associator.reset(); resetChange(); resetEpipole(); swap(f, lens); segment++; return null }
 
+        val hFov = hFovFor(f)
         val gyroH = gyro?.let { g ->
-            val fov = hFovFor(f) ?: return@let null
+            val fov = hFov ?: return@let null
             val theta = g(prevMid + cfg.gyroTimeOffsetNs, f.midExposureNs + cfg.gyroTimeOffsetNs) ?: return@let null
             gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov))
         }
@@ -222,6 +225,9 @@ class MotionEngine(
         result.changeRegions = changeRegions
         result.walking = walk?.walking
         result.epipoleGyro = result.parallaxPx != null && epipoles.usedGyro
+        result.hFovDeg = hFov
+        result.rotationH = gyroArr
+        result.segment = segment
         stats.add(result)
         swap(f, lens)
         latest = result

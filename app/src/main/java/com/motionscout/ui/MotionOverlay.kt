@@ -19,6 +19,10 @@ import com.motionscout.detect.Region
 import com.motionscout.detect.TrackLabel
 import com.motionscout.motion.MotionResult
 import com.motionscout.motion.OverlayGeometry
+import com.motionscout.track.Radial
+import com.motionscout.track.TrackFrame
+import com.motionscout.track.TrackState
+import androidx.compose.ui.graphics.PathEffect
 import kotlin.math.hypot
 
 private val MaskTint = 0x66FF3030
@@ -28,6 +32,8 @@ private val Heading = Color(0xFF64FFDA)
 private val LabelPaint = android.graphics.Paint().apply { color = android.graphics.Color.WHITE; textSize = 34f; isAntiAlias = true; typeface = android.graphics.Typeface.DEFAULT_BOLD }
 private val LabelBack = android.graphics.Paint().apply { color = 0xAA000000.toInt() }
 private val UnknownPaint = android.graphics.Paint(LabelPaint).apply { color = 0xFFFFB300.toInt() }
+private val PathDot = Color(0xFFFFFFFF)
+private val LostDash = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))
 
 /**
  * Phase 2 debug overlay: motion-mask tint (flow and small-object change), residual-flow arrows (×4), confirmed (red;
@@ -36,7 +42,7 @@ private val UnknownPaint = android.graphics.Paint(LabelPaint).apply { color = 0x
  * (sky / water; ground is not marked).
  */
 @Composable
-fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap()) {
+fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap(), tracks: TrackFrame? = null) {
     val maskImage: ImageBitmap? = remember(result) {
         result?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
             val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, 1f, 1f)
@@ -72,6 +78,42 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                 drawLine(Heading, Offset(vx - 40f, vy), Offset(vx + 40f, vy), strokeWidth = 3f)
                 drawLine(Heading, Offset(vx, vy - 40f), Offset(vx, vy + 40f), strokeWidth = 3f)
             }
+        }
+        fun label(x: Double, y: Double, w: Double, h: Double, text: String, paint: android.graphics.Paint) {
+            val r0 = g.boxToView(x, y, w, h, minSide = 36f)
+            val tw = paint.measureText(text)
+            val ty = if (r0[1] > 44f) r0[1] - 8f else r0[3] + 36f
+            drawContext.canvas.nativeCanvas.apply {
+                drawRect(r0[0] - 4f, ty - 32f, r0[0] + tw + 4f, ty + 8f, LabelBack)
+                drawText(text, r0[0], ty, paint)
+            }
+        }
+        // Phase 4 (D-046): tracks instead of blobs: "#id class ▲ τ", own velocity (where it is in 0.5 s), path dots for the
+        // next second (every 0.2 s); a lost track (unseen, waiting to be re-found) is dashed at its predicted place.
+        if (tracks != null && tracks.timestampNs == r.timestampNs) {
+            for (t in tracks.shown) {
+                val lost = t.state == TrackState.LOST
+                val b = g.boxToView(t.x, t.y, t.w, t.h, minSide = 36f)
+                drawRect(if (lost) Confirmed.copy(alpha = 0.6f) else Confirmed, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]),
+                    style = Stroke(if (lost) 3f else 5f, pathEffect = if (lost) LostDash else null))
+                val (cx, cy) = g.toView(t.cx.toFloat(), t.cy.toFloat())
+                val (dx, dy) = g.vectorToView((t.vx * 0.5).toFloat(), (t.vy * 0.5).toFloat())
+                if (!lost) drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
+                if (!lost) for (p in tracks.path(t.id)) {
+                    val (px, py) = g.toView(p.cx.toFloat(), p.cy.toFloat())
+                    drawCircle(PathDot, radius = 6f, center = Offset(px, py))
+                }
+                val l = labels[t.id]
+                val cls = l?.let { it.cls.label + when (it.region) { Region.SKY -> " · sky"; Region.WATER -> " · water"; else -> "" } }
+                val radial = when (t.motion.radial) {
+                    Radial.APPROACHING -> " ▲" + (t.motion.ttcS?.let { String.format(java.util.Locale.US, " %.1fs", it) } ?: "")
+                    Radial.RECEDING -> " ▼"
+                    Radial.LATERAL -> ""
+                }
+                val text = "#${t.id}" + (cls?.let { " $it" } ?: "") + radial + if (lost) " (lost)" else ""
+                label(t.x, t.y, t.w, t.h, text, if (l?.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint)
+            }
+            return@Canvas
         }
         r.blobs.forEach { b ->
             // Same box whether seen this frame or kept at its predicted place (D-041); a kept one is only a little fainter.

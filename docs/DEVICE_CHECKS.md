@@ -13,6 +13,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 1 | — | none (DONE) | — |
 | 2 | 0.2.9-phase2 (D-043) | W1 steps shown, B1 walking false boxes, clip while walking (gray ¼), B2 box stays on a walker | "Phase 2 round 10" below |
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
+| 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone | "Phase 4" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -187,3 +188,30 @@ The motion part is the same as 0.2.9, so the Phase 2 round 10 checks (W1, B1, B2
 
 **Paste back:** both JSON files; the D0 line; D1 yes/mostly/no; D2 none/some/many; D3 yes/no/nothing; the two D4 lines;
 W1, B1, B2 and the clip as in round 10.
+
+## Phase 4 — tracking, 3D motion vector, prediction (build 0.4.0-phase4, D-046; also runs the Phase 2 and 3 checks)
+The motion and detection parts are the same as 0.3.0, so the Phase 2 round 10 and Phase 3 checks (D0–D4) can be done
+with this build. What is new on the screen: each moving thing has a box labelled `#id class`. `▲ 3.2s` means approaching,
+with the time to contact τ. `▼` means receding. A red line from its centre shows where it will be in 0.5 s, and white dots show its
+predicted path for the next second. A dashed box marked `(lost)` is a track that was not seen in this frame, drawn where
+it should be, waiting up to 2 s to be found again. Two new HUD lines:
+`tracks N (lost M)  refound R  new-near-lost S  x.xx ms`, and for the approaching track with the shortest τ:
+`#id ▲ approaching  τ … s  ω …°/s`.
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_4.md`.
+2. **T1 — Approaching / receding:** put the phone still (on a wall, a car roof, or held steady) at about 1.5 m height,
+   pointing along a path. Ask someone to walk **toward** the phone from about 15 m to 3 m.
+   - Does their box show `▲` for most of the walk? yes / partly / no.
+   - Does τ (on the box and on the HUD line) go **down** as they come closer? yes / no. Write down two τ values you saw.
+   - Then they walk **away**: does the box show `▼`? yes / partly / no.
+   - Someone walking **across** the view (left to right) should show neither ▲ nor ▼ most of the time: yes / no.
+3. **T2 — Same id after hiding:** the same person walks across the view and passes behind a tree, a pole or a parked car
+   (hidden for about 1 s), then comes out. Note the `#id` before and after. Same id? yes / no (give both numbers).
+   Repeat 3 times. While they are hidden, a dashed `(lost)` box should move on behind the obstacle.
+4. **Export stats** after T1 and T2. The JSON has a `tracking` block: births, refound, suspected switches per minute,
+   radial counts and tracker time.
+5. **T3 — Self-test on the phone (optional, 1 tap):** Probe → `tracker` → Save JSON. The `tracker` block must say
+   `"allPass": true`; `ms` is how long the 18 scenarios × 5 seeds took on the phone.
+6. Phase 2 round 10 and Phase 3 (D0–D4) as listed above.
+
+**Paste back:** the stats JSON (and the probe JSON if you did T3); T1: ▲ yes/partly/no, τ going down yes/no with two
+values, ▼ yes/partly/no, across neither yes/no; T2: same id yes/no for each of the 3 tries, with the numbers.

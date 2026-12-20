@@ -74,6 +74,9 @@ class SurveySession(private val context: Context) {
     @Volatile var detectGpu = true
         set(v) { field = v; detectExec.execute { runCatching { runner.setUseGpu(v); runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } } }
 
+    /** Phase 4 (D-046): stable track ids, 3D motion vector and prediction, fed by the motion thread. */
+    val tracking = com.motionscout.track.TrackingStage()
+
     /** Phase 2: ego-motion-compensated motion segmentation, on its own thread (null if OpenCV failed to load). */
     val motion: MotionWorker? = if (openCvLoaded) MotionWorker(
         MotionEngine(
@@ -88,7 +91,8 @@ class SurveySession(private val context: Context) {
             // D-037: change stage on the GPU (OpenGL ES 3.1 compute); falls back to the CPU if it can't start.
             gpuChange = { c -> if (c.gpuChange) GpuChangeDetector(c, GlThread("motion-gpu") { AndroidGl() }) else error("GPU change stage off in MotionConfig") },
         ),
-        onResult = { r -> if (detectEnabled) detection?.onMotion(r) },
+        // Phase 4 (D-046): tracks over the motion blobs on the motion thread; detection labels follow the track ids.
+        onResult = { r -> val t = tracking.onMotion(r); if (detectEnabled) detection?.onMotion(r, t.blobs) },
     ) else null
     val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null
     val detectLoadError: String? = when {
@@ -171,6 +175,7 @@ class SurveySession(private val context: Context) {
             },
             motionLoadError = motionLoadError,
             detection = detection?.summary(),
+            tracking = if (motion != null) tracking.summary() else null,
             detectEnabled = detectEnabled,
             detectGpu = detectGpu,
         )
@@ -232,6 +237,8 @@ data class Phase1Report(
     val detectEnabled: Boolean = false,
     /** The HUD switch: GPU (with CPU fallback) or CPU only. */
     val detectGpu: Boolean = true,
+    /** Phase 4 tracking (D-046); null without OpenCV. */
+    val tracking: com.motionscout.track.TrackSummary? = null,
 )
 
 @Serializable

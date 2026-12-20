@@ -101,6 +101,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     var overlay by remember { mutableStateOf(true) }
     var motionResult by remember { mutableStateOf<com.motionscout.motion.MotionResult?>(null) }
     var trackLabels by remember { mutableStateOf<Map<Int, com.motionscout.detect.TrackLabel>>(emptyMap()) }
+    var tracks by remember { mutableStateOf<com.motionscout.track.TrackFrame?>(null) }
     var detectOn by remember { mutableStateOf(session.detectEnabled) }
     var detectGpu by remember { mutableStateOf(session.detectGpu) }
     fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
@@ -122,8 +123,14 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
 
     LaunchedEffect(overlay) {
         // Overlay refresh ~15 Hz from the motion thread's newest result (the overlay is a debug view).
-        while (overlay) { motionResult = session.motion?.latest; trackLabels = if (session.detectEnabled) session.detection?.labels.orEmpty() else emptyMap(); delay(66) }
-        motionResult = null; trackLabels = emptyMap()
+        while (overlay) {
+            // Phase 4: the tracks and the motion result they were made from (same frame).
+            val tm = session.tracking.latest
+            motionResult = tm?.motion ?: session.motion?.latest; tracks = tm?.tracks
+            trackLabels = if (session.detectEnabled) session.detection?.labels.orEmpty() else emptyMap()
+            delay(66)
+        }
+        motionResult = null; trackLabels = emptyMap(); tracks = null
     }
 
     LaunchedEffect(Unit) {
@@ -144,7 +151,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             }
         },
     )
-    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels)
+    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks)
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
@@ -222,6 +229,17 @@ private fun hudLines(s: SurveySession): List<String> {
             "parallax filter: ON${if (r.epipoleGyro) " (gyro)" else ""}, heading $at, hidden ${r.parallaxHidden.count { it.missed == 0 }}" + (r.parallaxPx?.let { String.format(Locale.US, ", parallax %.1f px", it) } ?: "")
         },
         s.motion?.lastError?.let { "motion error: $it" },
+        // Phase 4 (D-046): tracks and the nearest approaching one.
+        s.tracking.latest?.tracks?.let { tf ->
+            val shown = tf.shown
+            val st = s.tracking.tracker.stats
+            "tracks ${shown.count { it.state == com.motionscout.track.TrackState.CONFIRMED }} (lost ${shown.count { it.state == com.motionscout.track.TrackState.LOST }})" +
+                "  refound ${st.refound}  new-near-lost ${st.suspectedSwitches}  ${String.format(Locale.US, "%.2f", tf.ms)} ms"
+        },
+        s.tracking.latest?.tracks?.shown?.filter { it.seen && it.motion.radial == com.motionscout.track.Radial.APPROACHING }
+            ?.minByOrNull { it.motion.ttcS ?: Double.MAX_VALUE }?.let { t ->
+                "#${t.id} ▲ approaching  τ ${t.motion.ttcS?.let { f1(it) } ?: "–"} s" + (t.motion.angularSpeedDegS?.let { "  ω ${f1(it)}°/s" } ?: "")
+            },
         // Phase 3 (D-044): which accelerator each model really ran on, and its median time.
         s.detection?.let { d ->
             if (!s.detectEnabled) return@let "detect: off"

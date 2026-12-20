@@ -926,3 +926,89 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   alone (rule 2 needs his results); folding the deferred checks into one new list and deleting the old rounds (the round
   history explains why the code is the way it is).
 - **Status:** in force until Mark restarts the device tests.
+
+## D-046 Phase 4 tracking: OC-SORT over the motion blobs, IMM for turns, 3D motion vector and predictor (Mark's Phase 4 prompt, 2026-12-20)
+- **OC-SORT, not ByteTrack.** The things tracked are Phase 2's motion blobs (Phase 3 labels them but does not make
+  them). A blob has no confidence score, so ByteTrack's two passes (high-score, then low-score detections) have nothing
+  to split on; its motion analogue (weak blobs) was tried in D-042 and made duplicate boxes. OC-SORT's three parts aim at
+  what this task asks for: ORU (re-update from the last real observation after a gap) for short occlusions, OCM (the
+  direction of the last observations in the matching cost) for crossing objects, OCR (a second match against the last
+  observation) for objects whose prediction drifted. Re-implemented in Kotlin from the paper (arXiv 2203.14360) and the
+  reference code's defaults (MIT; RESEARCH.md): `min_hits` 3, `delta_t` 3, `inertia` 0.2, `iou_threshold` 0.3. No code
+  copied. Each part can be switched off (`TrackerConfig.oru/ocm/ocr`) and `ObjectTrackerTest` shows what each does.
+- **State.** OC-SORT's [cx, cy, s, r, vx, vy, vs] as two filters: the centre [x, y, vx, vy, ω] (px, px/s, rad/s) and the
+  size [ls, vls, lr] with ls = ln √(w·h) (log linear size), vls its rate and lr = ln(w/h). In OC-SORT's own Kalman model
+  the position, scale and aspect blocks never couple (block-diagonal F, H, Q and initial P), so two filters give the same
+  estimate; the split lets the IMM act on the centre only. The log size makes vls the relative rate (ds/dt)/s that task 3
+  needs, the same for a near and a far object. Joseph-form updates. Noise is relative to the object's size (image
+  speed, acceleration and noise all grow as size grows), so one tuning holds for near and far.
+- **Ego warp before association.** Each frame's Phase 2 homography H moves every track before matching: the centre by H,
+  the velocity by H's Jacobian at the centre, the covariance as A·P·Aᵀ; the saved state (for ORU), the last observation
+  and its history (for OCM and OCR) move too. A still object seen by a panning camera then has under 10⁻¹² px/s of own
+  speed (45 px/s without the warp, `ObjectTrackerTest`).
+- **Size in the track's birth view.** H also scales boxes: on a pan, and from the depth along the turned optical axis
+  as an object crosses, a still object's size changes with no approach. So the size filter works in the view the
+  track was born in: the camera rotation since then (the gyro's `rotationH` from D-043, else the full H) is undone
+  before the size update. Without it the pan scenarios showed false approaching and receding flags; with it the pan
+  rows score like the still rows.
+- **Association.** (0) A blob that keeps its Phase 2 id goes back to its track without any gate (the motion stage
+  already linked it). If it jumped (scale ratio > 2, or d² > 4 × gate and IoU < 0.1) the track keeps its id and restarts
+  its filters there. Gated, this stage split Phase 2's own links: on Mark's first clip, 197 track ids against 104 Phase 2 ids.
+  (1) Hungarian on 3 − IoU − max(0, 1 − d²/χ²) − OCM, allowed if IoU ≥ 0.3 or Mahalanobis d² ≤ 11.83 (χ², 2 dof,
+  99.7 %; small boxes have little IoU) and the sizes differ ≤ 2×. (2) OCR: what is left against the tracks' last
+  observations (IoU ≥ 0.3 or centres ≤ 0.5 sizes apart). A new track takes its velocity from Phase 2's flow.
+- **Turns: IMM of constant velocity (CV) and coordinated turn (CT).** Task 2 says to add IMM if CV alone loses turning
+  objects. It does. `TrackScenarioTest.constantVelocityAloneFails` (seeds 1–20) sweeps CV's noise from 0.5 to 4: the
+  90°/s arc's 0.5 s error never goes under X (best median 0.266, at q 3), and at q ≥ 2 the wider gates swap the two
+  crossing objects (6 to 28 id switches). The IMM (Blom & Bar-Shalom 1988) mixes CV and CT on [x, y, vx, vy, ω]. CV
+  forces ω to 0; CT is the exact constant-turn step (Pulford 2015, eq. 11), checked against numerical integration.
+  Model switching follows 1 − exp(−dt / 1 s) and the model probability floor is 10⁻⁴. On the arc at 90°/s the median
+  error falls from 0.305 to 0.142 (still) and from 0.305 to 0.141 (pan), with 0 switches in every scenario. OC-SORT's
+  velocity-direction term and its re-update stay in.
+- **Lifecycle.** TENTATIVE → CONFIRMED after 3 hits (a track born from a Phase 2 blob brings its sightings, so live
+  blobs, which Phase 2 confirmed after 3–10 frames, are confirmed at once) → LOST when unseen, drawn dashed at its
+  predicted place, re-found by stage 0–2 → deleted after **60 frames (2 s; OC-SORT's `max_age` is 30)**: a person
+  behind a parked car at walking pace is hidden for 1–2 s. `OCCLUSION_LONG` (a 2 s gap) passes with the same id. A lost
+  track also goes once it has left the picture: its predicted centre is 0.5 sizes outside AND it was last seen within
+  2 sizes of the edge (so a track lost in the middle is not dropped because its prediction drifted out). A TENTATIVE
+  track goes after one miss.
+- **3D motion vector (camera frame: x right, y down, z forward, sensor orientation).** Angular velocity is the
+  compensated (own) pixel velocity over the focal length in px, from the frame's horizontal field of view; the off-axis
+  bearing rate uses the exact ray, |ṗ − n(n·ṗ)| / |p|. Radial rate Ż/Z = −vls. τ = 1 / vls (> 0 approaching, < 0
+  receding). Flag: APPROACHING or RECEDING when |vls| ≥ max(0.08/s, 2σ) of the filter, kept until it falls under half of
+  that (hysteresis), else LATERAL. Per Z: v/Z = (x̂ + x·Ż/Z, ŷ + y·Ż/Z, Ż/Z) with x̂, ŷ the angular rates; `Motion3d.metric(Z)`
+  gives (Vx, Vy, Vz) in m/s once Phase 5 gives Z.
+- **Predictor API.** `TrackFrame.predict(trackId, dtMs)` returns the box (centre, w, h) and its 4×4 covariance over (cx,
+  cy, w, h), in work pixels of the current frame, with the camera assumed still from now on. The overlay's path dots are
+  `predict` at 0.2, 0.4 … 1.0 s.
+- **X = 25 % of the box diagonal** (0.5 s ahead, median over the scored frames after a 1 s warm-up). Shifting a square box
+  by 0.25 of its diagonal (0.35 of its side) along an axis still leaves IoU ≈ 0.48, above OC-SORT's 0.3, and a capture
+  crop with half-box margins on each side keeps the whole object. Worst shipped median: 0.147 (stop-and-go). Its p90 is 0.43: the start
+  and stop moments, which no motion model foresees.
+- **Tuning.** Seeds 101–110 were used for tuning; seeds 1–20 are only scored. Size noise 0.12 (log units) is measured:
+  the white noise of Phase 2 box sizes on Mark's clips is 0.10–0.16, about 3× the synthetic scenarios'. Raising the
+  centre noise to the measured level hurt the 90°/s arc, so it stays at 0.04 of the size + 0.3 px.
+- **Replays (informational).** No ground truth, so "id changes" are counted the same way for the tracks and for Phase 2's
+  own blob ids. An id change is a new id that appears within 1.5 sizes of an id last seen at most 15 frames ago and gone
+  in this frame. On Mark's three clips the counts per minute go from 72.3 → 54.2, 108.4 → 84.3 and 54.2 → 30.1. On the
+  four public clips the tracks have the same count or fewer, and also with noise or dropped frames. Tracker time per
+  frame (median, desktop JVM): 0.07–0.15 ms on Mark's clips, up to 0.38 ms on the busiest public clip. The CSVs of tracks per frame are in `docs/proof/phase4_tracks/` and in
+  the CI artifact `track-csv`.
+- **Wiring.** The motion thread runs `TrackingStage` after each motion result; detection gets the blobs relabelled with
+  track ids, so Phase 3 labels follow the track. The overlay draws the tracks: `#id class ▲ τ / ▼ (lost)`, a 0.5 s
+  velocity arrow and white dots for the next second. The HUD shows the track counts and the approaching track with the
+  shortest τ. Export stats has a `tracking` block. Probe → `tracker` runs the same scenarios on the phone (seeds 1–5).
+- **Limitations.**
+  - Real-world flag accuracy is unverified: 20–31 % of track-frames on Mark's clips are flagged approaching or receding, with no ground truth. This is device check T1.
+  - The τ error is about 20–25 % (median, synthetic).
+  - Stop-and-go p90 is 0.43.
+  - The prediction assumes the camera is still from now on.
+  - The scale rate comes from motion boxes (trailing edges, D-035), not from detector boxes.
+  - m/s needs Phase 5's distance.
+  - The flag is not scored for 1 s after two objects merge into one blob.
+- **Rejected:**
+  - ByteTrack (above).
+  - CV alone (above).
+  - Per-frame size compensation by H's local scale: exact for a still object but not for one crossing a turned view, so replaced by the birth view.
+  - A gated stage 0 (above).
+  - OC-SORT's `max_age` 30, which lost the id in a 2 s occlusion.

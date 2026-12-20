@@ -32,6 +32,8 @@ data class ProbeReport(
     val liteRt: LiteRtReport? = null,
     /** D-037: GPU change stage vs CPU on synthetic frames, on this phone. */
     val gpuChange: com.motionscout.motion.gpu.GpuSelfTestReport? = null,
+    /** Phase 4 tracking scenarios run on the device (D-046). */
+    val tracker: com.motionscout.track.TrackerSelfTest? = null,
     val errors: List<String> = emptyList(),
 )
 

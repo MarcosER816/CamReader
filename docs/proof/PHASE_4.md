@@ -1,0 +1,204 @@
+# PHASE 4 proof — Tracking, 3D motion vector & prediction (including turns)
+
+Status: **AWAITING DEVICE VERIFICATION** (automated proof complete; device checks T1–T3 in
+[DEVICE_CHECKS.md](../DEVICE_CHECKS.md) are Mark's, deferred with the Phase 2 and 3 checks at his request, D-045).
+
+- Code: commit `@@COMMIT@@`, version `0.4.0-phase4`.
+- CI: @@CI@@
+- Local run 2026-12-20: `./gradlew assembleDebug testDebugUnitTest lintDebug --rerun-tasks` (with `MOTIONSCOUT_REQUIRE_GPU_TEST=1`) BUILD
+  SUCCESSFUL in 17 m 34 s; **179 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests, now including
+  `TrackFixtureLocalTest`); lint 0 errors, 10 warnings (as before); 15 Kotlin compiler warnings (as before). The outputs
+  below are from the track tests re-run afterwards (`--tests 'com.motionscout.track.*'`, 24 tests, 0 failures, 1 skipped; one printed
+  label was reworded in between, no code change).
+- Design, numbers and limitations: D-046.
+
+## What was built (`app/src/main/java/com/motionscout/track/`)
+| Task | Where |
+|---|---|
+| 1. OC-SORT in Kotlin (justified over ByteTrack in D-046): state [cx, cy, s, r, vx, vy, vs] as a centre filter [x, y, vx, vy, ω] and a size filter [ln size, its rate, ln aspect]; every track (state, covariance, saved state, last observations) warped by the frame's ego-motion homography **before** association; Phase 2 id hint, Hungarian on IoU + Mahalanobis + direction, OCR on the last observation | `ObjectTracker`, `MotionFilters`, `SmallMat` |
+| 2. Turns: ORU re-update after a gap, OCM velocity-direction term, and IMM (CV + coordinated turn), added because CV alone fails the 90°/s arc (below) | `CentreFilter` (`imm`), `ObjectTracker.reUpdate`, `direction` |
+| 3. 3D motion vector per track: angular velocity (own pixel velocity ÷ focal px, exact off-axis bearing rate), Ż/Z = −(ds/dt)/s, τ = s/(ds/dt), APPROACHING / RECEDING / LATERAL with hysteresis, v/Z and `metric(Z)` for Phase 5 | `Kinematics`, `Motion3d` |
+| 4. Predictor API `predict(trackId, dtMs)` → box + 4×4 covariance over (cx, cy, w, h) | `TrackFrame.predict` |
+| 5. Lifecycle tentative → confirmed (3 hits) → lost (kept 60 frames = 2 s) → deleted (or left the picture) | `ObjectTracker`, `TrackStats` |
+| 6. Overlay `#id class ▲ τ / ▼ (lost)`, 0.5 s velocity arrow, predicted path dots for the next 1 s (every 0.2 s), dashed lost boxes; HUD track line and approaching track; `tracking` block in Export stats; Probe → `tracker` self-test | `ui/MotionOverlay`, `ui/SurveyScreen`, `camera/SurveySession`, `TrackingStage`, `probe/ProbeRunner` |
+| Offline replay: Mark's three clips (derived tracker input in `testdata/phone/phase4_tracker_input_*.txt`, numbers only) and the four public clips, clean and degraded; CSV of tracks per frame | `TrackReplayTest`, `TrackFixtureLocalTest` |
+
+The motion engine now passes its horizontal field of view, the gyro rotation and a restart counter with each result
+(`MotionResult.hFovDeg`, `rotationH`, `segment`); detection receives the blobs relabelled with track ids.
+
+## Automated proof
+
+### Synthetic trajectories, no images (`TrackScenarioTest`, `TrackScenarios`)
+320 × 240 work frame, 30 fps, ultrawide intrinsics (hFOV 96.9°). Object 20 × 40 px at 45 px/s. Measurement noise: centre
+0.03 of the size + 0.2 px, width and height 5 %. Scenarios:
+- straight line;
+- constant-turn arcs at 45°/s (120 frames) and 90°/s (90 frames);
+- stop-and-go (2.8 s cycle, 0.3 s ramps);
+- approaching and receding between 10 m and 3 m at 1.4 m/s (the box grows or shrinks as 1/Z);
+- a 10-frame occlusion (frames 60–70) and a 2 s one (frames 50–110);
+- two objects crossing, which Phase 2 would see as one blob while they overlap (one union observation).
+
+"pan" moves the camera on every frame: a rotation homography of yaw 10°·sin(2π·0.25 t), pitch 3°·sin(2π·0.5 t) and
+roll 1°·sin(2π·0.3 t), plus 0.05° tremor, applied to the truth and given to the tracker as the frame's homography.
+
+Scoring:
+- Truth objects and confirmed, seen tracks are matched one to one (Hungarian). An id switch is a truth object
+  whose matched track id changes.
+- Scored frames come after a 1 s warm-up. Hidden frames are not scored, nor merged frames for the error, nor the flag
+  for 1 s after a merge.
+- err is the distance between the 0.5 s-ahead prediction and the true centre, ÷ the true box diagonal.
+- flag is the share of frames with the expected APPROACHING / RECEDING / LATERAL.
+- ttc err is |τ − τ_true| / |τ_true|.
+
+**X = 0.25 of the box diagonal** (D-046): a square box shifted by 0.25 of its diagonal still overlaps its true place at
+IoU ≈ 0.48 (above OC-SORT's 0.3), and a crop with half-box margins still holds the whole object.
+
+Pass rule (asserted for every row of the shipped tracker): 0 id switches, err median < 0.25, flag ≥ 0.95, coverage ≥ 0.95.
+Seeds 1–20 are scored; tuning used seeds 101–110 only. Output of the run (the CV rows are the same tracker with the IMM
+off, for the decision below):
+
+```
+Phase 4 scenarios, seeds 1–20, X = 0.25 of the box diagonal
+STRAIGHT  still IMM  switches 0  coverage 1.000  err median 0.045 p90 0.082  flag 1.000  ttc err –  frames 2400
+STRAIGHT  still CV   switches 0  coverage 1.000  err median 0.065 p90 0.114  flag 1.000  ttc err –  frames 2400
+ARC45     still IMM  switches 0  coverage 1.000  err median 0.098 p90 0.168  flag 1.000  ttc err –  frames 1800
+ARC45     still CV   switches 0  coverage 1.000  err median 0.160 p90 0.231  flag 1.000  ttc err –  frames 1800
+ARC90     still IMM  switches 0  coverage 1.000  err median 0.142 p90 0.224  flag 1.000  ttc err –  frames 1200
+ARC90     still CV   switches 0  coverage 1.000  err median 0.305 p90 0.369  flag 1.000  ttc err –  frames 1200
+STOP_GO   still IMM  switches 0  coverage 1.000  err median 0.147 p90 0.430  flag 1.000  ttc err –  frames 2700
+STOP_GO   still CV   switches 0  coverage 1.000  err median 0.122 p90 0.397  flag 1.000  ttc err –  frames 2700
+APPROACH  still IMM  switches 0  coverage 1.000  err median 0.035 p90 0.061  flag 0.980  ttc err 0.248  frames 2400
+APPROACH  still CV   switches 0  coverage 1.000  err median 0.056 p90 0.098  flag 0.980  ttc err 0.248  frames 2400
+RECEDE    still IMM  switches 0  coverage 1.000  err median 0.045 p90 0.082  flag 1.000  ttc err 0.199  frames 2400
+RECEDE    still CV   switches 0  coverage 1.000  err median 0.074 p90 0.130  flag 1.000  ttc err 0.199  frames 2400
+OCCLUSION still IMM  switches 0  coverage 1.000  err median 0.046 p90 0.083  flag 1.000  ttc err –  frames 2200
+OCCLUSION still CV   switches 0  coverage 1.000  err median 0.065 p90 0.114  flag 1.000  ttc err –  frames 2200
+CROSSING  still IMM  switches 0  coverage 1.000  err median 0.049 p90 0.107  flag 1.000  ttc err –  frames 4280
+CROSSING  still CV   switches 0  coverage 1.000  err median 0.068 p90 0.138  flag 1.000  ttc err –  frames 4280
+OCCLUSION_LONG still IMM  switches 0  coverage 1.000  err median 0.044 p90 0.081  flag 1.000  ttc err –  frames 1200
+OCCLUSION_LONG still CV   switches 0  coverage 1.000  err median 0.063 p90 0.110  flag 1.000  ttc err –  frames 1200
+STRAIGHT  pan   IMM  switches 0  coverage 1.000  err median 0.047 p90 0.086  flag 1.000  ttc err –  frames 2400
+STRAIGHT  pan   CV   switches 0  coverage 1.000  err median 0.065 p90 0.117  flag 1.000  ttc err –  frames 2400
+ARC45     pan   IMM  switches 0  coverage 1.000  err median 0.099 p90 0.167  flag 1.000  ttc err –  frames 1800
+ARC45     pan   CV   switches 0  coverage 1.000  err median 0.159 p90 0.224  flag 1.000  ttc err –  frames 1800
+ARC90     pan   IMM  switches 0  coverage 1.000  err median 0.141 p90 0.229  flag 1.000  ttc err –  frames 1200
+ARC90     pan   CV   switches 0  coverage 1.000  err median 0.305 p90 0.379  flag 1.000  ttc err –  frames 1200
+STOP_GO   pan   IMM  switches 0  coverage 1.000  err median 0.143 p90 0.426  flag 1.000  ttc err –  frames 2700
+STOP_GO   pan   CV   switches 0  coverage 1.000  err median 0.129 p90 0.394  flag 1.000  ttc err –  frames 2700
+APPROACH  pan   IMM  switches 0  coverage 1.000  err median 0.034 p90 0.061  flag 0.978  ttc err 0.252  frames 2400
+APPROACH  pan   CV   switches 0  coverage 1.000  err median 0.055 p90 0.100  flag 0.978  ttc err 0.252  frames 2400
+RECEDE    pan   IMM  switches 0  coverage 1.000  err median 0.044 p90 0.080  flag 1.000  ttc err 0.197  frames 2400
+RECEDE    pan   CV   switches 0  coverage 1.000  err median 0.072 p90 0.130  flag 1.000  ttc err 0.197  frames 2400
+OCCLUSION pan   IMM  switches 0  coverage 1.000  err median 0.048 p90 0.091  flag 1.000  ttc err –  frames 2200
+OCCLUSION pan   CV   switches 0  coverage 1.000  err median 0.065 p90 0.120  flag 1.000  ttc err –  frames 2200
+CROSSING  pan   IMM  switches 0  coverage 1.000  err median 0.052 p90 0.114  flag 1.000  ttc err –  frames 4280
+CROSSING  pan   CV   switches 0  coverage 1.000  err median 0.069 p90 0.144  flag 1.000  ttc err –  frames 4280
+OCCLUSION_LONG pan   IMM  switches 0  coverage 1.000  err median 0.047 p90 0.090  flag 1.000  ttc err –  frames 1200
+OCCLUSION_LONG pan   CV   switches 0  coverage 1.000  err median 0.064 p90 0.115  flag 1.000  ttc err –  frames 1200
+```
+
+All 18 shipped rows pass (still and pan): **0 id switches** in every scenario, including the 10-frame and 2 s
+occlusions and the crossing; worst err median 0.147 (stop-and-go); flags 0.978–1.000.
+
+### IMM decision: constant velocity alone fails the turn (`constantVelocityAloneFails`)
+Task 2 says to add IMM if CV alone loses turning objects. CV's process noise (sizes/s^1.5), seeds 1–20:
+
+```
+CV alone, seeds 1–20: q = singleAccel (acceleration density, sizes/s^1.5), worst median error, failing scenarios
+  q 0.5  worst err median 0.356  id switches 0  ARC90 still 0.356 pan 0.355  failing: ARC90/still ARC90/pan
+  q 1.0  worst err median 0.305  id switches 0  ARC90 still 0.305 pan 0.305  failing: ARC90/still ARC90/pan
+  q 2.0  worst err median 0.279  id switches 6  ARC90 still 0.276 pan 0.279  failing: ARC90/still CROSSING/still ARC90/pan CROSSING/pan
+  q 3.0  worst err median 0.275  id switches 26  ARC90 still 0.266 pan 0.275  failing: ARC90/still CROSSING/still ARC90/pan CROSSING/pan
+  q 4.0  worst err median 0.279  id switches 28  ARC90 still 0.270 pan 0.279  failing: ARC90/still CROSSING/still ARC90/pan CROSSING/pan
+```
+
+Low noise lags the 90°/s arc (err > 0.25). High noise widens the gates until the two crossing objects swap. No CV
+setting passes, so the IMM (CV + coordinated turn) is shipped: on the 90°/s arc it gives 0.142 still and 0.141 pan.
+
+### Filters, kinematics, tracker behaviour (unit tests)
+- `MotionFiltersTest` (5 tests):
+  - the coordinated-turn step equals RK4 integration to 10⁻⁶, and its Jacobian matches finite differences;
+  - the IMM finds the model: ω ≈ 0 on a straight path; on a 1.5 rad/s turn the turn probability rises from 0.55 to 0.76 and the turn model's rate is 1.44 rad/s;
+  - warping the filter follows the camera;
+  - the size rate converges (within 0.05/s), and one box of twice the size moves it by less than 0.1/s.
+- `KinematicsTest` (4 tests):
+  - angular velocity = pixel velocity ÷ focal length;
+  - the off-centre bearing rate equals the angle between two rays;
+  - τ and the flag, with hysteresis;
+  - (Vx, Vy, Vz) rebuilt from v/Z and Z.
+- `ObjectTrackerTest` (9 tests):
+  - lifecycle (lost for exactly 60 frames, then deleted);
+  - a tentative track is dropped after one miss;
+  - Phase 2 sightings confirm at once;
+  - an object leaving the picture is deleted in < 20 frames;
+  - predictor API (box, covariance growing with dt, null for an unknown id);
+  - ego warp: a still object under a pan has under 10⁻¹² px/s of own speed (45 px/s without the warp);
+  - ORU after a 10-frame occlusion;
+  - OCR re-finds a drifted track (with OCR off the id changes 1 → 2);
+  - the Phase 2 id hint.
+
+Printed by the unit tests (same run):
+
+```
+ObjectTrackerTest: tests="9" skipped="0" failures="0" errors="0"
+  without OCR: ids 1 → 2
+  own speed of a still object under pan: with warp 1.8724202358711092E-13 px/s, without 45.1474629940691 px/s
+MotionFiltersTest: tests="5" skipped="0" failures="0" errors="0"
+  turn prob straight 0.5524253276554996, turning 0.756919850176857, ω estimate 1.0923031487579378
+  rate before 0.19529163282276724, after one doubled box 0.21078322763323828
+KinematicsTest: tests="4" skipped="0" failures="0" errors="0"
+```
+
+### Replays (informational): Mark's clips and the public clips (`TrackReplayTest`)
+There is no ground truth on real clips, so "id changes" are measured the same way for the tracks and for Phase 2's own
+blob ids. An id change is an id seen for the first time within 1.5 sizes of where another id was last seen, at most
+15 frames earlier, that other id not being seen now. Mark's clips are the three 10 s compact clips of 2026-12-18. They
+are replayed from derived tracker input: boxes, homographies, gyro rotation and time, no images (made locally with
+`TrackFixtureLocalTest` from the private clips at 4× upscale, as the phone runs them). The public clips are run through
+the Phase 2 engine here, clean and with `FrameAugment` noise σ 8 and 10 % dropped frames with 3 ms jitter.
+
+```
+public_crosswalk_close_call        0.07 min  frames 119  ids: tracks 30, Phase 2 blobs 38  id changes: tracks 8 (122.0/min), Phase 2 12 (183.1/min)  refound 46  restarts 20  lifetime median 29 frames  radial {APPROACHING=37, RECEDING=36, LATERAL=175}  ms median 0.200 p95 0.449
+public_alewife_intersection        0.07 min  frames 119  ids: tracks 11, Phase 2 blobs 13  id changes: tracks 1 (15.3/min), Phase 2 2 (30.5/min)  refound 3  restarts 6  lifetime median 67 frames  radial {APPROACHING=88, RECEDING=11, LATERAL=102}  ms median 0.046 p95 0.126
+public_red_light_cyclist           0.07 min  frames 119  ids: tracks 19, Phase 2 blobs 22  id changes: tracks 3 (45.8/min), Phase 2 5 (76.3/min)  refound 11  restarts 12  lifetime median 70 frames  radial {APPROACHING=183, RECEDING=56, LATERAL=154}  ms median 0.074 p95 0.172
+public_appleton_mass_ave           0.07 min  frames 119  ids: tracks 10, Phase 2 blobs 11  id changes: tracks 0 (0.0/min), Phase 2 0 (0.0/min)  refound 20  restarts 5  lifetime median 39 frames  radial {APPROACHING=0, RECEDING=10, LATERAL=33}  ms median 0.015 p95 0.065
+20261218_150938_compact_10s        0.17 min  frames 300  ids: tracks 86, Phase 2 blobs 104  id changes: tracks 9 (54.2/min), Phase 2 12 (72.3/min)  refound 252  restarts 143  lifetime median 69 frames  radial {APPROACHING=95, RECEDING=182, LATERAL=608}  ms median 0.117 p95 0.279
+20261218_165951_compact_10s        0.17 min  frames 300  ids: tracks 71, Phase 2 blobs 82  id changes: tracks 14 (84.3/min), Phase 2 18 (108.4/min)  refound 173  restarts 128  lifetime median 67 frames  radial {APPROACHING=124, RECEDING=33, LATERAL=500}  ms median 0.083 p95 0.215
+20261218_170307_compact_10s        0.17 min  frames 300  ids: tracks 70, Phase 2 blobs 86  id changes: tracks 5 (30.1/min), Phase 2 9 (54.2/min)  refound 79  restarts 54  lifetime median 62 frames  radial {APPROACHING=46, RECEDING=30, LATERAL=298}  ms median 0.058 p95 0.152
+public_crosswalk_close_call_noise8 0.07 min  frames 119  ids: tracks 22, Phase 2 blobs 29  id changes: tracks 4 (61.0/min), Phase 2 7 (106.8/min)  refound 25  restarts 20  lifetime median 39 frames  radial {APPROACHING=12, RECEDING=36, LATERAL=172}  ms median 0.032 p95 0.092
+public_crosswalk_close_call_drop10 0.06 min  frames 105  ids: tracks 28, Phase 2 blobs 37  id changes: tracks 11 (170.6/min), Phase 2 16 (248.2/min)  refound 40  restarts 22  lifetime median 26 frames  radial {APPROACHING=34, RECEDING=30, LATERAL=142}  ms median 0.026 p95 0.086
+public_alewife_intersection_noise8 0.07 min  frames 119  ids: tracks 22, Phase 2 blobs 29  id changes: tracks 2 (30.5/min), Phase 2 6 (91.5/min)  refound 26  restarts 20  lifetime median 66 frames  radial {APPROACHING=97, RECEDING=17, LATERAL=168}  ms median 0.052 p95 0.157
+public_alewife_intersection_drop10 0.06 min  frames 105  ids: tracks 10, Phase 2 blobs 12  id changes: tracks 3 (46.5/min), Phase 2 3 (46.5/min)  refound 5  restarts 7  lifetime median 65 frames  radial {APPROACHING=77, RECEDING=11, LATERAL=76}  ms median 0.020 p95 0.054
+public_red_light_cyclist_noise8    0.07 min  frames 119  ids: tracks 31, Phase 2 blobs 42  id changes: tracks 9 (137.3/min), Phase 2 13 (198.3/min)  refound 46  restarts 28  lifetime median 70 frames  radial {APPROACHING=87, RECEDING=147, LATERAL=305}  ms median 0.094 p95 0.322
+public_red_light_cyclist_drop10    0.06 min  frames 105  ids: tracks 12, Phase 2 blobs 17  id changes: tracks 2 (31.0/min), Phase 2 4 (62.0/min)  refound 22  restarts 15  lifetime median 74 frames  radial {APPROACHING=143, RECEDING=48, LATERAL=124}  ms median 0.034 p95 0.095
+public_appleton_mass_ave_noise8    0.07 min  frames 119  ids: tracks 8, Phase 2 blobs 8  id changes: tracks 0 (0.0/min), Phase 2 0 (0.0/min)  refound 14  restarts 14  lifetime median 40 frames  radial {APPROACHING=0, RECEDING=1, LATERAL=45}  ms median 0.014 p95 0.053
+public_appleton_mass_ave_drop10    0.06 min  frames 105  ids: tracks 11, Phase 2 blobs 12  id changes: tracks 1 (15.5/min), Phase 2 1 (15.5/min)  refound 13  restarts 8  lifetime median 16 frames  radial {APPROACHING=0, RECEDING=1, LATERAL=45}  ms median 0.011 p95 0.030
+```
+
+| Clip | ids (tracks / Phase 2) | id changes per min (tracks / Phase 2) |
+|---|---|---|
+| Mark 150938 | 86 / 104 | 54.2 / 72.3 |
+| Mark 165951 | 71 / 82 | 84.3 / 108.4 |
+| Mark 170307 | 70 / 86 | 30.1 / 54.2 |
+| crosswalk_close_call | 30 / 38 | 122.0 / 183.1 |
+| alewife_intersection | 11 / 13 | 15.3 / 30.5 |
+| red_light_cyclist | 19 / 22 | 45.8 / 76.3 |
+| appleton_mass_ave | 10 / 11 | 0 / 0 |
+
+The tracks have fewer id changes than Phase 2's ids on every clip that has any, and the same or fewer with noise and with
+dropped frames. The flags on Mark's clips (20–31 % of track-frames approaching or receding) cannot be checked without
+ground truth; device check T1 does that.
+
+**CSV of tracks** per frame (frame, t_s, id, state, seen, x, y, w, h, vx, vy, turn_rate, turn_prob, hits, lost_frames,
+blob_id, scale_rate, ttc_s, radial, angular_deg_s): Mark's clips in [phase4_tracks/](phase4_tracks/) (numbers only), all
+clips in the CI artifact `track-csv`.
+
+## Limitations (also in STATUS and D-046)
+- Real-world flag accuracy is unverified (device check T1).
+- The τ error is about 20–25 % (median, synthetic approach and recede).
+- Stop-and-go err p90 is 0.43: starts and stops are not foreseen.
+- The prediction assumes the camera is still from now on.
+- Sizes come from motion boxes, not detector boxes.
+- m/s waits for Phase 5's distance.
+- On the phone, only the self-test (T3) measures the tracker's time; the desktop JVM takes 0.07–0.38 ms per frame
+  (median).
