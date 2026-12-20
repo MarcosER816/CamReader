@@ -1030,3 +1030,105 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   starts, a review pass looks for bugs, optimizations, errors and misconceptions. Its findings and fixes are recorded in
   that phase's proof file ("Review pass"). The review of Phase 4 is the first.
 - **Unchanged:** one branch (D-001), not one per phase: this session can push only `claude/laughing-dirac-w066ex`.
+
+## D-048 Phase 5 distance: camera model from the profile, size priors, focus after AF, fusion in ln Z, a 2-state track filter (MASTER_PROMPT Phase 5, Mark's prompt of 2026-12-20)
+- **Camera model (`distance/CameraModel`).** Every number comes from `DeviceCameraProfile` (Mark's probe); nothing is
+  hardcoded.
+  - A lens's focal length as a share of its active array: `LENS_INTRINSIC_CALIBRATION` f_x / active width when the lens
+    publishes it (main and ultrawide), else f_mm / sensor width × pixel-array width / active width (the tele, whose
+    calibration is all zeros: 9.0 / 5.24288 × 4096 = 7031.25 px).
+  - Zoom: `CONTROL_ZOOM_RATIO` is relative to the 1.0× view, the main lens's. At zoom z the frame's focal length is
+    z × the main lens's, but never less than the active lens's own: a lens can't show more than its full view. So the
+    ultrawide at the 0.6× minimum shows its full 0.612× view, and the tele at 2.4× its full 2.418× view. The lens is the
+    frame's `physicalCameraId`, else the one the probe's sweep saw at that zoom.
+  - Stream: a stream of another aspect ratio is a centred crop of the array, so the side that fits whole sets the scale.
+    The principal point's offset scales with the crop; Android's (c_x, c_y) count pixel centres at +0.5, so −0.5 for
+    pixel-index coordinates.
+  - Focal-length σ: 1 % calibrated (the zoom model's own error near 0.6×, up to 2 %), 3 % nominal (the ultrawide's
+    nominal value is 2.0 % off its calibration).
+  - At 1280 × 960: main 908.78 px, ultrawide 556.12, tele 2197.27; 320 × 240 work frame: 227.20, 139.03, 549.32.
+  - Phase 4's field of view now comes from this model (calibration, lens and zoom), not the lens's nominal full view:
+    the Phase 4 review finding.
+- **Size priors (`assets/config/distance_priors.json`, one source each).** Height only: it changes least with the angle
+  of view (a car's length in the picture depends on how it is turned; a person's width on their pose).
+  - Person 1.683 ± 0.100 m: CDC/NCHS Series 3 No. 46 (adult men 175.3 cm, Table 11; women 161.3 cm, Table 9), equal mix,
+    SD from the 5th–95th percentile spans. Mark's prompt said "~1.7 m ± 0.15" as an example; the cited numbers give 0.10.
+  - Car 1.53 ± 0.10 m: T&E / Clean Cities, June 2026 (new cars in Europe: 1.44 m in 2000, 1.53 m in 2020, 1.57 m in
+    2025); the SD is assumed.
+  - Bus 3.12 ± 0.30 m: Mercedes-Benz Citaro (a standard 12 m city bus); the SD is assumed.
+  - Truck 2.80 ± 0.69 m: uniform from about a car (1.6 m) to the EU legal maximum 4.00 m (Directive 96/53/EC).
+  - Other classes have no prior: no size estimate (focus only).
+- **Size estimate (`SizeDistance`).** Z = f·H/h along the object's height: the sensor's x axis in portrait (rotation
+  90° or 270°), else y. No estimate when the box touches the frame's edge along that axis (it may be cut off).
+  - σ_rel² = prior² + (box + 0.5 px / h)² + focal².
+  - Box: 5 % for a detector box (the whole object), 15 % for a motion box (trailing edges, a still part, D-035). Both are
+    assumed.
+  - Detector boxes are used once per detection, while at most 6 frames old, their height carried to now by the track's
+    scale rate. Otherwise the motion box is used, at most every 10 frames (its errors are correlated from frame to
+    frame).
+- **Focus estimate (`FocusDistance`).** `LENS_FOCUS_DISTANCE` in diopters → Z = 1/D.
+  - Used only when all of these hold:
+    - the lens can focus (the ultrawide is fixed-focus: min focus 0);
+    - its calibration is APPROXIMATE or CALIBRATED (all three back lenses are APPROXIMATE);
+    - AF has locked (`CONTROL_AF_STATE` FOCUSED_LOCKED) after a focus action on the object's box;
+    - D is above the hyperfocal distance (beyond it everything far is sharp).
+  - Each other case gives its reason, shown in the HUD and counted in the export ("say so").
+  - σ_D² = D_h²/3 (AF settles anywhere inside the depth of field) + (0.5 D_h)² for APPROXIMATE (assumed). Then
+    σ_ln Z = σ_D / D, plus |Ż/Z| × 0.3 s for the AF latency (assumed).
+  - Tele: ±12 % at 5 m, ±24 % at 10 m, ±48 % at 20 m, nothing beyond 31.6 m. Main: ±36 % at 5 m. So focus mostly helps
+    close up on the tele; whether the readings are usable at all is a device check.
+- **Fusion (`DistanceFusion`).** Inverse-variance weights in ln Z: the errors are relative (a share of the distance), so
+  the log keeps the weighting fair and the result unbiased in ratio.
+- **Track filter (`DistanceFilter`).** A Kalman filter on [u = ln Z, b = ln(H_true / H_prior)].
+  - A size measurement sees u − b with its box and focal-length noise. b starts at 0 ± the prior's spread and never
+    drifts, so repeated size measurements average their noise but not the prior's error: one person is 1.90 m tall on
+    every frame.
+  - A one-state filter would treat that error as noise. For 300 frames of a 1.90 m man at 10 m (each ±9.2 %) it would
+    claim ±0.5 % (0.092 / √300, computed, not run) around 9.0 m, a false certainty. The two-state filter (test) says
+    9.00 m ± 6.4 %, and the truth is 1.6 σ away.
+  - A focus measurement sees u alone: with both, the filter learns the object's own size (test: size factor 1.136,
+    truth 1.129).
+  - Between measurements u follows the track's scale rate (Phase 4: d ln Z/dt = −d ln s/dt), and its σ grows by the
+    rate's σ and a 0.05/√s random walk.
+  - Shown when σ/Z ≤ 0.6.
+  - A change of class (another prior) restarts the track's filter.
+  - The overlay and the export give the range R = Z √(1 + x² + y²) (what a tape measure gives), and the metric velocity
+    (Vx, Vy, Vz) = Phase 4's v/Z × Z.
+- **"Use the zoom to approximate distance" (task 4).** After zooming in, the object has more pixels and the next
+  measurements weigh more.
+  - Synthetic: one detector measurement at 10 m is ±9.3 % at 24 px on the ultrawide, ±8.7 % at 93 px on the tele (the
+    prior's 5.9 % dominates both).
+  - Only the zoomed lens can focus.
+  - A lens switch restarts the motion engine, so the track and its distance start again on the new lens. Carrying
+    tracks across a zoom or lens change is Phase 6 task 3.
+  - A zoom step on the same lens is now part of the gyro homography given to the tracker (H = S·H_R, `MotionEngine.withZoom`).
+    Otherwise a zoom-in would read as every object approaching, and the distance would follow it.
+- **Zoom test (Phase 5 debug, until Phase 6's auto-zoom).** HUD button "Zoom 2.4×" (the probe's optical maximum) / "Back
+  to survey".
+  - While zoomed, every 2 s an AF action (CameraX `FocusMeteringAction`, FLAG_AF, auto-cancel 3 s) on the seen track
+    nearest the centre.
+  - The stage reads the focus distance once per action, on the first frame after CameraX reports focus success, and
+    only if the AF point is still inside that track's box.
+- **Capture metadata (task 5).** The Diagnostics export has `distanceTracks` (every confirmed track's distance with this
+  frame's measurements and fusion), `distance` (counts, focus outcomes, shown ranges and σ) and `distanceFocal` (focal
+  length per lens and zoom). Phase 6's photo sidecar takes the same `TrackDistance` record; there are no photos before
+  Phase 6.
+- **Target.** ±25 % for 5–20 m (MASTER_PROMPT), unchanged.
+  - Synthetic walk (people 1.55, 1.683 and 1.90 m, 40 → 10 m, then the tele): every estimate within ±14 % and within
+    2.2 σ.
+  - Real accuracy is the device check (tape measure).
+- **Limitations.**
+  - Children, seated people and riders read as farther away (the prior is a standing adult).
+  - Double-deckers read about 20 % nearer.
+  - Trucks have a weak prior (±25 % alone).
+  - Detector boxes are from an older frame (detection latency); they are carried forward by frames since the match, not
+    since the image.
+  - The AF point uses `SurfaceOrientedMeteringPointFactory` with the analysis use case: whether it lands on the object is
+    a device check.
+  - Focus σ values are assumptions.
+  - The public-clip replay has no truth (unknown cameras): it checks the path, not the accuracy.
+- **Rejected.**
+  - Car length or width (they change with the view).
+  - Fusing in metres: with σ = r·Z the nearer estimate gets the smaller σ and more weight, so the result leans near.
+  - Reading the focus distance in PASSIVE_FOCUSED: continuous AF may be on the background, not the object.
+  - A one-state filter (above).

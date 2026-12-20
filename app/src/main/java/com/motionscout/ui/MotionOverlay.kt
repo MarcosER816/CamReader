@@ -42,7 +42,8 @@ private val LostDash = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))
  * (sky / water; ground is not marked).
  */
 @Composable
-fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap(), tracks: TrackFrame? = null) {
+fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap(), tracks: TrackFrame? = null,
+                  distances: Map<Int, com.motionscout.distance.TrackDistance> = emptyMap()) {
     val maskImage: ImageBitmap? = remember(result) {
         result?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
             val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, 1f, 1f)
@@ -110,7 +111,9 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                     Radial.RECEDING -> " ▼"
                     Radial.LATERAL -> ""
                 }
-                val text = "#${t.id}" + (cls?.let { " $it" } ?: "") + radial + if (lost) " (lost)" else ""
+                // Phase 5 (D-048): distance ± σ (straight line from the phone) once its σ is small enough.
+                val dist = distances[t.id]?.takeIf { it.shown }?.let { String.format(java.util.Locale.US, " %.1f±%.1fm", it.rangeM, it.rangeSigmaM) } ?: ""
+                val text = "#${t.id}" + (cls?.let { " $it" } ?: "") + dist + radial + if (lost) " (lost)" else ""
                 label(t.x, t.y, t.w, t.h, text, if (l?.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint)
             }
             return@Canvas

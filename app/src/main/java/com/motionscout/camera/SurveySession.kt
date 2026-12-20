@@ -77,10 +77,56 @@ class SurveySession(private val context: Context) {
     /** Phase 4 (D-046): stable track ids, 3D motion vector and prediction, fed by the motion thread. */
     val tracking = com.motionscout.track.TrackingStage()
 
+    /** Phase 5 (D-048): the pinhole model of the phone's cameras, from the profile (lens, zoom, stream size). */
+    val cameraModel = com.motionscout.distance.CameraModel(profile)
+    /** Phase 5: distance ± σ per confirmed track, on the motion thread after detection. */
+    val distance = com.motionscout.distance.DistanceStage(cameraModel,
+        com.motionscout.distance.SizePriorTable.parse(context.assets.open(com.motionscout.distance.SizePriorTable.ASSET).bufferedReader().use { it.readText() }))
+
+    /**
+     * Phase 5 zoom test (D-048, until Phase 6's auto-zoom): the camera goes to the optical maximum (the telephoto's
+     * switch-in ratio from the probe) and, every [FOCUS_EVERY_NS], puts the AF region on the confirmed track nearest the
+     * centre; the focus distance it locks on is that track's second distance estimate.
+     */
+    @Volatile var zoomTest = false; private set
+    @Volatile var focusNote: String? = null; private set
+    private var lastFocusNs = Long.MIN_VALUE / 2
+    @Volatile private var focusBusy = false
+
+    fun toggleZoomTest() {
+        zoomTest = !zoomTest
+        distance.afRequest = null; focusNote = null
+        if (zoomTest) camera.setZoom(profile.opticalMaxZoomRatio) else { camera.cancelFocus(); camera.setZoom(camera.surveyZoom) }
+    }
+
+    /** Motion thread: while zoomed, now and then an AF action on the track nearest the centre. */
+    private fun maybeFocus(tf: com.motionscout.track.TrackFrame, meta: com.motionscout.pipeline.FrameMeta?) {
+        if (!zoomTest || focusBusy) return
+        val now = android.os.SystemClock.elapsedRealtimeNanos()
+        if (now - lastFocusNs < FOCUS_EVERY_NS) return
+        val z = meta?.zoomRatio ?: return
+        if (kotlin.math.abs(z - camera.zoomGuard.target) > 0.05f) return // the zoom has not arrived yet
+        val lens = cameraModel.lensFor(meta.physicalCameraId, z.toDouble())
+        if (lens == null || !lens.hasAutofocus) { focusNote = "lens ${lens?.id ?: "?"} is fixed-focus: no focus distance"; return }
+        val t = tf.shown.filter { it.seen }.minByOrNull { kotlin.math.hypot(it.cx - tf.width / 2.0, it.cy - tf.height / 2.0) } ?: return
+        val x = (t.cx / tf.width).toFloat().coerceIn(0f, 1f); val y = (t.cy / tf.height).toFloat().coerceIn(0f, 1f)
+        lastFocusNs = now; focusBusy = true
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            camera.focusOn(x, y) { ok, at ->
+                focusBusy = false
+                if (ok) distance.afRequest = com.motionscout.distance.AfRequest(t.id, x.toDouble(), y.toDouble(), at)
+                focusNote = if (ok) "AF locked on #${t.id}" else "AF did not converge on #${t.id}"
+            }
+        }
+    }
+
     /** Phase 2: ego-motion-compensated motion segmentation, on its own thread (null if OpenCV failed to load). */
     val motion: MotionWorker? = if (openCvLoaded) MotionWorker(
         MotionEngine(
-            hFovFor = { f -> f.meta?.physicalCameraId?.let { id -> profile.lenses.firstOrNull { it.id == id }?.hFovDeg } },
+            // D-048: the field of view of the frame's lens at its zoom (calibration first), not the lens's nominal full view.
+            hFovFor = { f ->
+                f.meta?.physicalCameraId?.let { id -> cameraModel.focalPx(id, f.meta.zoomRatio?.toDouble(), f.width, f.height)?.hFovDeg }
+            },
             gyro = { t0, t1 ->
                 // Integrate the live gyro over the frame interval (small margin so interpolation has samples on both sides).
                 val samples = gyro.buffer.range(t0 - GYRO_MARGIN_NS, t1 + GYRO_MARGIN_NS)
@@ -92,7 +138,14 @@ class SurveySession(private val context: Context) {
             gpuChange = { c -> if (c.gpuChange) GpuChangeDetector(c, GlThread("motion-gpu") { AndroidGl() }) else error("GPU change stage off in MotionConfig") },
         ),
         // Phase 4 (D-046): tracks over the motion blobs on the motion thread; detection labels follow the track ids.
-        onResult = { r -> val t = tracking.onMotion(r); if (detectEnabled) detection?.onMotion(r, t.blobs) },
+        onResult = { r ->
+            val t = tracking.onMotion(r)
+            if (detectEnabled) detection?.onMotion(r, t.blobs)
+            // Phase 5 (D-048): distances from this frame's labels and camera metadata.
+            val meta = camera.metaCache.get(r.timestampNs)
+            distance.onFrame(t.tracks, meta, r.rotationDegrees, if (detectEnabled) detection?.labels.orEmpty() else emptyMap())
+            maybeFocus(t.tracks, meta)
+        },
     ) else null
     val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null
     val detectLoadError: String? = when {
@@ -176,6 +229,10 @@ class SurveySession(private val context: Context) {
             motionLoadError = motionLoadError,
             detection = detection?.summary(),
             tracking = if (motion != null) tracking.summary() else null,
+            distance = if (motion != null) distance.summary() else null,
+            distanceFocal = camera.analysisSize?.let { a -> cameraModel.table(a.width, a.height, profile.switchUpRatios.values.sorted().map { it.toDouble() } + profile.opticalMaxZoomRatio.toDouble()) },
+            sizePriorsVersion = distance.priors.version,
+            distanceTracks = distance.latest?.tracks?.values?.sortedBy { it.id },
             detectEnabled = detectEnabled,
             detectGpu = detectGpu,
         )
@@ -198,7 +255,11 @@ class SurveySession(private val context: Context) {
         return uri
     }
 
-    private companion object { const val GYRO_MARGIN_NS = 20_000_000L }
+    private companion object {
+        const val GYRO_MARGIN_NS = 20_000_000L
+        /** Zoom test: a new AF action at most this often (CameraX keeps a lock 3 s). */
+        const val FOCUS_EVERY_NS = 2_000_000_000L
+    }
 
     private fun stamp() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
 }
@@ -239,6 +300,16 @@ data class Phase1Report(
     val detectGpu: Boolean = true,
     /** Phase 4 tracking (D-046); null without OpenCV. */
     val tracking: com.motionscout.track.TrackSummary? = null,
+    /** Phase 5 distance (D-048): measurements, focus outcomes, shown distances; null without OpenCV. */
+    val distance: com.motionscout.distance.DistanceSummary? = null,
+    /** Focal length of the analysis stream per lens at the zoom ratios the sweep switched lenses (and the optical max). */
+    val distanceFocal: List<com.motionscout.distance.FocalPx>? = null,
+    val sizePriorsVersion: Int? = null,
+    /**
+     * Phase 5 task 5 ("distance ± uncertainty … in capture metadata"): every confirmed track's distance at export time,
+     * with this frame's size and focus measurements and their fusion. Phase 6's photo sidecar takes the same record.
+     */
+    val distanceTracks: List<com.motionscout.distance.TrackDistance>? = null,
 )
 
 @Serializable

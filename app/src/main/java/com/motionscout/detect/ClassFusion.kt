@@ -42,6 +42,12 @@ data class TrackLabel(
     val rawLabel: String?,
     /** Frames since the last matching detection (null: never matched). */
     val framesSinceMatch: Int?,
+    /**
+     * The last matching detection's box (x0, y0, x1, y1, work px) and its own class, for the size-prior distance (D-048):
+     * detector boxes cover the whole object, motion boxes may not.
+     */
+    val detBox: List<Double>? = null,
+    val detCls: AppClass? = null,
 )
 
 /** What one detection pass did, for the stats. */
@@ -62,6 +68,8 @@ class ClassFusion(val cfg: FusionConfig = FusionConfig()) {
         var region = Region.UNSURE
         var rawLabel: String? = null
         var shown: AppClass? = null
+        var detBox: List<Double>? = null
+        var detCls: AppClass? = null
     }
 
     private val states = HashMap<Int, State>()
@@ -102,6 +110,7 @@ class ClassFusion(val cfg: FusionConfig = FusionConfig()) {
                 val d = usable[best]; used[best] = true
                 s.evidence[d.cls.ordinal] += d.score * (if (d.cls == AppClass.OTHER) cfg.otherWeight else 1.0)
                 s.lastMatchFrame = frame; s.passesSinceMatch = 0; s.rawLabel = d.rawLabel
+                s.detBox = listOf(d.x0, d.y0, d.x1, d.y1); s.detCls = d.cls
                 matched++
             } else {
                 s.passesSinceMatch++
@@ -146,17 +155,17 @@ class ClassFusion(val cfg: FusionConfig = FusionConfig()) {
             val cur = s.shown
             val pick = if (cur != null && cur != AppClass.UNKNOWN && proj[cur.ordinal] * cfg.switchRatio >= proj[best.ordinal]) cur else best
             s.shown = pick
-            return TrackLabel(pick, proj[pick.ordinal], s.region, s.rawLabel, since)
+            return TrackLabel(pick, proj[pick.ordinal], s.region, s.rawLabel, since, s.detBox, s.detCls)
         }
         val waited = since ?: (frame - s.firstFrame + 1) // frames it has been seen without a match
         if (waited >= cfg.unknownAfterFrames && s.passesSinceMatch >= cfg.unknownMinPasses && !recent) {
             s.shown = AppClass.UNKNOWN
-            return TrackLabel(AppClass.UNKNOWN, 0.0, s.region, s.rawLabel, since)
+            return TrackLabel(AppClass.UNKNOWN, 0.0, s.region, s.rawLabel, since, s.detBox, s.detCls)
         }
         // A shown class (or unknown) stays until the rules above decide otherwise, as its region reports it.
         return s.shown?.let { shown ->
             val c = if (shown == AppClass.UNKNOWN) shown else Taxonomy.project(shown, s.region).cls
-            TrackLabel(c, proj[c.ordinal], s.region, s.rawLabel, since)
+            TrackLabel(c, proj[c.ordinal], s.region, s.rawLabel, since, s.detBox, s.detCls)
         }
     }
 

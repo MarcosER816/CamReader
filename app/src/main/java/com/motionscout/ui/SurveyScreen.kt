@@ -102,6 +102,8 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     var motionResult by remember { mutableStateOf<com.motionscout.motion.MotionResult?>(null) }
     var trackLabels by remember { mutableStateOf<Map<Int, com.motionscout.detect.TrackLabel>>(emptyMap()) }
     var tracks by remember { mutableStateOf<com.motionscout.track.TrackFrame?>(null) }
+    var distances by remember { mutableStateOf<Map<Int, com.motionscout.distance.TrackDistance>>(emptyMap()) }
+    var zoomTest by remember { mutableStateOf(session.zoomTest) }
     var detectOn by remember { mutableStateOf(session.detectEnabled) }
     var detectGpu by remember { mutableStateOf(session.detectGpu) }
     fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
@@ -127,10 +129,12 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             // Phase 4: the tracks and the motion result they were made from (same frame).
             val tm = session.tracking.latest
             motionResult = tm?.motion ?: session.motion?.latest; tracks = tm?.tracks
+            // Phase 5: distances by track id (one frame behind the tracks at most; they change slowly).
+            distances = session.distance.latest?.tracks.orEmpty()
             trackLabels = if (session.detectEnabled) session.detection?.labels.orEmpty() else emptyMap()
             delay(66)
         }
-        motionResult = null; trackLabels = emptyMap(); tracks = null
+        motionResult = null; trackLabels = emptyMap(); tracks = null; distances = emptyMap()
     }
 
     LaunchedEffect(Unit) {
@@ -151,7 +155,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             }
         },
     )
-    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks)
+    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks, distances)
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
@@ -186,6 +190,10 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                 OutlinedButton(enabled = session.detection != null && detectOn, onClick = {
                     detectGpu = !detectGpu; session.detectGpu = detectGpu
                 }) { Text(if (detectGpu) "Det GPU" else "Det CPU") }
+                // Phase 5 zoom test (D-048): optical maximum + AF on the track nearest the centre; Phase 6 automates it.
+                OutlinedButton(enabled = !recording, onClick = { session.toggleZoomTest(); zoomTest = session.zoomTest }) {
+                    Text(if (zoomTest) "Back to survey" else "Zoom ${session.profile.opticalMaxZoomRatio}×")
+                }
                 OutlinedButton(enabled = !recording, onClick = onOpenProbe) { Text("Probe") }
             }
         }
@@ -204,8 +212,16 @@ private fun hudLines(s: SurveySession): List<String> {
         "MotionScout ${BuildConfig.VERSION_NAME} ${BuildConfig.GIT_SHA}",
         "fps camera ${f1(st.cameraFps())}  analysis ${f1(st.analysisFps())}",
         "latency ${f1(st.latencyMedianMs())} ms  handle ${f1(st.handleMedianMs())} ms",
-        meta?.physicalCameraId?.takeIf { it != s.expectedSurveyLens }?.let { "⚠ lens $it active, survey lens is ${s.expectedSurveyLens}: re-applying ${s.camera.surveyZoom}x" },
-        "zoom ${meta?.zoomRatio?.let { String.format(Locale.US, "%.2f", it) } ?: "–"} (req ${s.camera.surveyZoom})  phys ${meta?.physicalCameraId ?: "–"}  f ${meta?.focalLengthMm ?: "–"} mm",
+        meta?.physicalCameraId?.takeIf { it != s.expectedSurveyLens && !s.zoomTest }?.let { "⚠ lens $it active, survey lens is ${s.expectedSurveyLens}: re-applying ${s.camera.surveyZoom}x" },
+        "zoom ${meta?.zoomRatio?.let { String.format(Locale.US, "%.2f", it) } ?: "–"} (req ${s.camera.zoomGuard.target})  phys ${meta?.physicalCameraId ?: "–"}  f ${meta?.focalLengthMm ?: "–"} mm",
+        // Phase 5 (D-048): the focal length in use, the nearest shown distance, and the focus reading.
+        s.distance.latest?.let { d ->
+            val fp = d.focal?.let { String.format(Locale.US, "lens %s f %.0f px (%s)", it.lensId, it.fx, if (it.source == "calibration") "calibrated" else "nominal") } ?: "no focal length"
+            val near = d.tracks.values.filter { it.shown }.minByOrNull { it.rangeM }
+            "distance: $fp" + (near?.let { String.format(Locale.US, "  #%d %.1f ± %.1f m (%s%s)", it.id, it.rangeM, it.rangeSigmaM,
+                if (it.sizeUpdates > 0) "size" else "", if (it.focusUpdates > 0) (if (it.sizeUpdates > 0) "+focus" else "focus") else "") } ?: "")
+        },
+        if (s.zoomTest) "focus: ${s.distance.latest?.focusNote ?: s.focusNote ?: "waiting for a track near the centre"}" else null,
         "analysis ${size?.let { "${it.width}x${it.height}" } ?: "–"}  meta hit ${summary.metaHitRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "–"}  gyro ${s.gyro.buffer.count()}",
         "thermal ${s.thermal.statusName()}  headroom ${if (headroom.isNaN()) "n/a" else String.format(Locale.US, "%.2f", headroom)}",
         "zoom re-applied ${s.camera.zoomGuard.reapplies}x",

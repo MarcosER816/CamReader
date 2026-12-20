@@ -178,6 +178,67 @@ Applied now to the motion boxes (no detector yet). Checked from the abstracts an
 - **Time to contact from scale:** for an object of fixed size, image size s ∝ 1/Z, so Ż/Z = −ṡ/s and τ = s/ṡ (as the
   Phase 4 prompt states). This is a standard result; the app measures ṡ/s directly as the rate of ln s.
 
+## Phase 5 distance (checked 2026-12-20, D-048)
+Quotes marked "verbatim" were returned word for word by the fetch; "summary" ones came from the fetch tool's summary of a
+part of the page it shortened, so their wording is not checked against the page.
+- **Intrinsics:** https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics
+  (LENS_INTRINSIC_CALIBRATION). Summary: in "the `android.sensor.info.preCorrectionActiveArraySize` system, where `(0,0)`
+  is the top-left of the preCorrectionActiveArraySize rectangle", and "the center of pixel `(x,y)` is located at coordinate
+  `(x + 0.5, y + 0.5)`". So the app subtracts 0.5 for pixel-index coordinates. On this phone the pre-correction array is
+  the whole pixel array (probe), and the tele publishes all zeros (so the nominal f / sensor width is used).
+- **Zoom ratio:** https://developer.android.com/reference/android/hardware/camera2/CaptureRequest (CONTROL_ZOOM_RATIO),
+  verbatim: "Case #1: 4:3 crop region with 2.0x zoom ratio" … "Zoomed field of view: 1/4 of original field of view"
+  (area: half the width), and "If the application doesn't explicitly set `android.control.zoomRatio`, its value defaults
+  to 1.0." The page does not use the words "1.0× field of view"; the ratio is relative to the unzoomed view.
+- **Focus distance calibration:** https://developer.android.com/reference/android/hardware/camera2/CameraMetadata ,
+  verbatim: UNCALIBRATED "The lens focus distance is not accurate, and the units used for `android.lens.focusDistance` do
+  not correspond to any physical units."; APPROXIMATE "The lens focus distance is measured in diopters."; CALIBRATED "The
+  lens focus distance is measured in diopters, and is calibrated." The app uses focus only for the last two (all three
+  back lenses report APPROXIMATE).
+- **Focus distance:** https://developer.android.com/reference/android/hardware/camera2/CaptureRequest
+  (LENS_FOCUS_DISTANCE), verbatim: "Desired distance to plane of sharpest focus, measured from frontmost surface of the
+  lens.", "A value of `0.0f` means infinity focus."; units: see the calibration above. Minimum focus distance
+  (CameraCharacteristics, summary): "If the lens is fixed-focus, this will be 0." (the ultrawide). Hyperfocal distance
+  (summary): "Hyperfocal distance for this lens.", in the same units; no further definition.
+- **AF state:** https://developer.android.com/reference/android/hardware/camera2/CameraMetadata , verbatim:
+  FOCUSED_LOCKED "AF believes it is focused correctly and has locked focus."; PASSIVE_FOCUSED "AF currently believes it is
+  in focus, but may restart scanning at any time."; NOT_FOCUSED_LOCKED "AF has failed to focus successfully and has
+  locked focus." The values (2, 4, 5) are pinned against the SDK's own constants in `DistanceTest.afStateConstantsMatchTheSdk`.
+- **CameraX focus:** https://developer.android.com/reference/androidx/camera/core/FocusMeteringAction and
+  https://developer.android.com/reference/androidx/camera/core/FocusMeteringAction.Builder , verbatim: "By default, the
+  auto-cancel duration is 5 seconds." (the app sets 3 s); FLAG_AF: "In the locking mode (see `setLockingMode`), it
+  indicates that an autofocus scan is triggered and focus is locked, if the action has AF points and the camera supports
+  it."; "Use `isFocusSuccessful` to check whether focus is locked."
+  https://developer.android.com/reference/androidx/camera/core/CameraControl (startFocusAndMetering), verbatim: "Only one
+  `FocusMeteringAction` is allowed to run at a time. If multiple `FocusMeteringAction` are executed in a row, only the
+  latest one will work and other actions will be cancelled."; "When autofocus completes and AF/AE/AWB regions are
+  updated, the returned `ListenableFuture` completes with `FocusMeteringResult`."; "If autofocus does not converge
+  within a time limit, the future completes with `isFocusSuccessful` set to `false`"; the future fails with
+  `OperationCanceledException` "if a newer action is started, `cancelFocusAndMetering` is called, the auto-cancel duration
+  elapses, or the camera is closed before completion".
+  https://developer.android.com/reference/androidx/camera/core/SurfaceOrientedMeteringPointFactory , verbatim: "Apps can
+  pass the `ImageAnalysis` instance for useCaseForSurface argument and CameraX will then adjust the final sensor
+  coordinates by aspect ratio of ImageAnalysis."; "The width/height is the width/height in surface orientation which
+  defines an area (0, 0) - (width, height)." Whether "surface orientation" is the analysis buffer before rotation is not
+  stated: device check.
+- **Size priors** (the sources are also in `assets/config/distance_priors.json`; the PDFs were read with pdftotext):
+  - Person: CDC/NCHS, Fryar CD et al., "Anthropometric Reference Data for Children and Adults: United States,
+    2015–2018", Vital Health Stat 3(46), 2021, https://www.cdc.gov/nchs/data/series/sr_03/sr03-046-508.pdf : height of
+    adults 20 and over, men mean 175.3 cm (5th–95th percentile 162.8–187.4, Table 11, p. 22), women 161.3 cm
+    (149.8–172.5, Table 9, p. 20).
+  - Car: Transport & Environment / Clean Cities, "Ever-bigger? Car size at a crossroads" (June 2026), p. 26,
+    https://italy.cleancitiescampaign.org/wp-content/uploads/2026/06/2026-06_Ever_Bigger_slide_deck-1.pdf : average
+    height of new cars sold in Europe 1.44 m (2000), 1.50 m (2010), 1.53 m (2020), 1.57 m (2025); length 4.38 m (2025).
+  - Bus: Daimler Buses, Mercedes-Benz Citaro technical data,
+    https://www.mercedes-benz-bus.com/en_DE/models/citaro/technology/technical-data.html : "12.14 m long, 2.55 m wide
+    and 3.12 m high".
+  - Truck: Council Directive 96/53/EC (consolidated 2019-08-14), Annex I 1.3,
+    https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:01996L0053-20190814 : "Maximum height (any vehicle)
+    4,00 m".
+- **Depth of field in diopters:** focused at distance s with hyperfocal distance H, the near and far limits are about
+  1/s ± 1/H in diopters (thin-lens approximation, for s much larger than the focal length). The app takes AF's error as
+  uniform over that span (σ = D_h/√3). This is a textbook result, derived here, not quoted.
+
 ## Lens distortion on the ultrawide (measured 2026-12-19, D-042)
 - Camera 3 reports LENS_DISTORTION (−0.006859, 0.01345, −0.007017, 0, 0) (Phase 0 probe). A homography fitted in
   undistorted coordinates (Android's radial model, either sign) changed the edge residual of Mark's three clips by

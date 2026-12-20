@@ -55,6 +55,12 @@ jobs:
         with:
           name: track-csv
           path: app/build/reports/tracks/
+      # Phase 5 (D-048): distances per frame of the replayed public clips
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: distance-csv
+          path: app/build/reports/distance/
 
   models:
     name: Validate shipped LiteRT models (Python)

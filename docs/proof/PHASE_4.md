@@ -3,8 +3,11 @@
 Status: **AWAITING DEVICE VERIFICATION** (automated proof complete; device checks T1–T3 in
 [DEVICE_CHECKS.md](../DEVICE_CHECKS.md) are Mark's, deferred with the Phase 2 and 3 checks at his request, D-045).
 
-- Code: commit `@@COMMIT@@`, version `0.4.0-phase4`.
-- CI: @@CI@@
+- Code: commit `df98f14`, version `0.4.0-phase4`; review pass `634da4e` (D-047).
+- CI: run [50569884449](https://github.com/MarcosER816/CamReader/actions/runs/50569884449) (`df98f14`) **green, both jobs**, and run
+  [50570622699](https://github.com/MarcosER816/CamReader/actions/runs/50570622699) (`634da4e`, review pass) **green, both jobs**:
+  "BUILD SUCCESSFUL in 8m 50s", **180 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests).
+  Artifacts: `motionscout-debug-apk`, `unit-test-results`, `track-csv` (the replays' CSVs), `model-validation-report`.
 - Local run 2026-12-20: `./gradlew assembleDebug testDebugUnitTest lintDebug --rerun-tasks` (with `MOTIONSCOUT_REQUIRE_GPU_TEST=1`) BUILD
   SUCCESSFUL in 17 m 34 s; **179 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests, now including
   `TrackFixtureLocalTest`); lint 0 errors, 10 warnings (as before); 15 Kotlin compiler warnings (as before). The outputs

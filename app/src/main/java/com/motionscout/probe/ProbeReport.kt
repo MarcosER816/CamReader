@@ -34,6 +34,8 @@ data class ProbeReport(
     val gpuChange: com.motionscout.motion.gpu.GpuSelfTestReport? = null,
     /** Phase 4 tracking scenarios run on the device (D-046). */
     val tracker: com.motionscout.track.TrackerSelfTest? = null,
+    /** Phase 5 (D-048): focal lengths per lens and zoom from the shipped profile, and the synthetic distance check. */
+    val distance: com.motionscout.distance.DistanceSelfTest.Result? = null,
     val errors: List<String> = emptyList(),
 )
 

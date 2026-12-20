@@ -7,6 +7,7 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import kotlin.math.abs
 
 /**
  * Phase 2 pipeline for one stream of frames (live FrameBus or replay): luma → work resolution → ego-motion →
@@ -67,6 +68,7 @@ class MotionEngine(
     private var prevTs = Long.MIN_VALUE
     private var prevMid = 0L
     private var prevLens: String? = null
+    private var prevZoom: Float? = null
     /** Restarts so far (MotionResult.segment). */
     private var segment = 0
     /** Last epipole and how many frames it has been carried without a new estimate (D-040). */
@@ -122,7 +124,7 @@ class MotionEngine(
         val gyroH = gyro?.let { g ->
             val fov = hFov ?: return@let null
             val theta = g(prevMid + cfg.gyroTimeOffsetNs, f.midExposureNs + cfg.gyroTimeOffsetNs) ?: return@let null
-            gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov))
+            gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov)).also { withZoom(it, f.meta?.zoomRatio) }
         }
         val walk = accel?.let { a -> timer.time("walk") { walkDetector.update(a(f.timestampNs - cfg.walkWindowNs, f.timestampNs), f.timestampNs) } }
         val e = ego.estimate(prev, curr, gyroH, timer)
@@ -300,9 +302,25 @@ class MotionEngine(
         return out
     }
 
+    /**
+     * D-048: a zoom step on the same lens scales the image about its centre without changing any distance, like the
+     * camera's rotation. The gyro's homography (the prior for the camera motion, and what the tracker compensates sizes
+     * with) gets it too: H = S·H_R, S = scale by zoom / previous zoom about the centre. Otherwise a zoom-in reads as
+     * every object approaching and the Phase 5 distance follows it.
+     */
+    private fun withZoom(h: Mat, zoom: Float?) {
+        val z0 = prevZoom ?: return; val z1 = zoom ?: return
+        if (z0 <= 0f || abs(z1 / z0 - 1f) < 1e-3f) return
+        val s = (z1 / z0).toDouble()
+        val a = DoubleArray(9); h.get(0, 0, a)
+        val cx = (curr.cols() - 1) / 2.0; val cy = (curr.rows() - 1) / 2.0
+        for (j in 0 until 3) { a[j] = s * a[j] + cx * (1 - s) * a[6 + j]; a[3 + j] = s * a[3 + j] + cy * (1 - s) * a[6 + j] }
+        h.put(0, 0, *a)
+    }
+
     private fun swap(f: Frame, lens: String?) {
         val t = prev; prev = curr; curr = t
-        prevTs = f.timestampNs; prevMid = f.midExposureNs; prevLens = lens
+        prevTs = f.timestampNs; prevMid = f.midExposureNs; prevLens = lens; prevZoom = f.meta?.zoomRatio
     }
 
     /** Residual vectors on a grid inside the motion mask (x, y, dx, dy). */

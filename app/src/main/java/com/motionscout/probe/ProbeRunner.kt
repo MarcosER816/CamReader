@@ -22,7 +22,7 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
     var report: ProbeReport = newReport()
         private set
 
-    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER }
+    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER, DISTANCE }
 
     suspend fun runAll(preview: SurfaceTexture?) {
         report = newReport()
@@ -53,6 +53,10 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
                 Section.LITERT -> report = report.copy(liteRt = withContext(Dispatchers.Default) { LiteRtProbe(context, onProgress = log).run() })
                 // Phase 4 (D-046): the synthetic tracking scenarios, on the phone (same code and pass rule as the JVM proof).
                 Section.TRACKER -> report = report.copy(tracker = withContext(Dispatchers.Default) { com.motionscout.track.TrackSelfTest.run() })
+                // Phase 5 (D-048): the camera model of the shipped profile and the 2 % distance check, on the phone.
+                Section.DISTANCE -> report = report.copy(distance = withContext(Dispatchers.Default) {
+                    com.motionscout.distance.DistanceSelfTest.run(com.motionscout.camera.DeviceProfileProvider.get(context))
+                })
             }
             log("ok: $section")
         } catch (e: Throwable) {

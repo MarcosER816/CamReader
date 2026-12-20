@@ -36,41 +36,6 @@ class DetectionReplayTest {
 
     @Before fun load() = TestOpenCv.load()
 
-    /** Answers from the recorded results of the frame (index by timestamp) as rows in the job's model input. */
-    private class Replay(private val rec: JsonObject, private val index: Map<Long, Int>, private val names: Map<DetectModel, List<String>>) : ModelRunner {
-        private val recW = rec.getValue("width").jsonPrimitive.int
-        private val frames = rec.getValue("detections").jsonArray
-        private val scenes = rec.getValue("scene").jsonObject
-        private val sceneEvery = rec.getValue("scene_every").jsonPrimitive.int
-        override fun backend(model: DetectModel) = "replay"
-        override fun lastMs(model: DetectModel) = 0.0
-        override fun close() {}
-        override fun run(model: DetectModel, input: FloatArray): FloatArray? = error("replay needs the frame")
-        override fun run(model: DetectModel, input: FloatArray, frame: Frame, view: DetectView): FloatArray? {
-            val i = index[frame.timestampNs] ?: return null
-            if (model == DetectModel.SCENE) {
-                val key = (i / sceneEvery * sceneEvery).toString()
-                return scenes.getValue(key).jsonArray.map { it.jsonPrimitive.int / 100f }.toFloatArray()
-            }
-            val stride = if (model == DetectModel.OPEN_VOCAB) 38 else 6
-            val out = FloatArray(MAX_DET * stride)
-            val k = frame.width.toDouble() / recW
-            var row = 0
-            for (d in frames[i].jsonArray.map { it.jsonArray }) {
-                if (d[0].jsonPrimitive.content != model.name) continue
-                val b = DoubleArray(4) { d[3 + it].jsonPrimitive.double * k }
-                val cx = (b[0] + b[2]) / 2; val cy = (b[1] + b[3]) / 2
-                if (cx < view.cropX || cx > view.cropX + view.cropW || cy < view.cropY || cy > view.cropY + view.cropH) continue
-                val m = view.boxToModel(b)
-                val o = row++ * stride
-                for (j in 0 until 4) out[o + j] = m[j].toFloat()
-                out[o + 4] = d[2].jsonPrimitive.float
-                out[o + 5] = names.getValue(model).indexOf(d[1].jsonPrimitive.content).toFloat()
-            }
-            return out
-        }
-    }
-
     @Test fun publicClipsReplay() {
         val modelNames = mapOf(DetectModel.COCO to names.getValue(DetectModel.COCO.asset), DetectModel.OPEN_VOCAB to names.getValue(DetectModel.OPEN_VOCAB.asset))
         val report = StringBuilder()
@@ -82,7 +47,7 @@ class DetectionReplayTest {
             val rec = Json.parseToJsonElement(File(root, "testdata/public/detections/$id.json").readText()).jsonObject
             assertEquals(frames.size, rec.getValue("frames").jsonPrimitive.int)
             val index = frames.withIndex().associate { it.value.timestampNs to it.index }
-            val pipeline = DetectionPipeline(Replay(rec, index, modelNames), modelNames)
+            val pipeline = DetectionPipeline(RecordedModelRunner(rec, index, modelNames), modelNames)
             val engine = MotionEngine(MotionConfig())
             val finalClass = HashMap<Int, AppClass>()
             val raw = HashMap<String, Int>()

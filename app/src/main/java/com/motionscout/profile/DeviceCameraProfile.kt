@@ -96,6 +96,11 @@ data class DeviceCameraProfile(
                     zoomEquivalent = eq,
                     intrinsics = p.intrinsicCalibration,
                     minFocusDistanceM = p.minFocusDistanceDiopters?.takeIf { it > 0f }?.let { 1f / it },
+                    activeArrayWidth = p.activeArraySize?.let { it[2] - it[0] },
+                    activeArrayHeight = p.activeArraySize?.let { it[3] - it[1] },
+                    minFocusDiopters = p.minFocusDistanceDiopters,
+                    hyperfocalDiopters = p.hyperfocalDistanceDiopters,
+                    focusDistanceCalibration = p.focusDistanceCalibration,
                 )
             }.sortedBy { it.zoomEquivalent ?: 1f }
 
@@ -186,4 +191,16 @@ data class LensProfile(
     val zoomEquivalent: Float?,
     val intrinsics: List<Float>?,
     val minFocusDistanceM: Float?,
-)
+    /** Active array (px): the coordinate system of [intrinsics] when it equals the pre-correction array (D-048). */
+    val activeArrayWidth: Int? = null,
+    val activeArrayHeight: Int? = null,
+    /** LENS_INFO_MINIMUM_FOCUS_DISTANCE (diopters for APPROXIMATE / CALIBRATED); 0 = fixed focus. */
+    val minFocusDiopters: Float? = null,
+    /** LENS_INFO_HYPERFOCAL_DISTANCE, same units. */
+    val hyperfocalDiopters: Float? = null,
+    /** LENS_INFO_FOCUS_DISTANCE_CALIBRATION: UNCALIBRATED, APPROXIMATE or CALIBRATED. */
+    val focusDistanceCalibration: String? = null,
+) {
+    /** A lens that can focus (not fixed focus). */
+    val hasAutofocus: Boolean get() = (minFocusDiopters ?: 0f) > 0f
+}

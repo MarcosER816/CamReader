@@ -58,7 +58,45 @@ class SurveyCamera(
     /** Capture results arrive here, off the main and analysis threads. */
     private val callbackExecutor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "capture-results") }
 
-    private fun applySurveyZoom() { camera?.cameraControl?.setZoomRatio(surveyZoom) }
+    /** Asks for the zoom the guard holds (the survey zoom unless [setZoom] chose another). */
+    private fun applySurveyZoom() { camera?.cameraControl?.setZoomRatio(zoomGuard.target) }
+    private var analysisUseCase: ImageAnalysis? = null
+
+    /** Main thread. Zooms to [ratio] and keeps it there (ZoomGuard), until called again (e.g. with [surveyZoom]). */
+    fun setZoom(ratio: Float) {
+        zoomGuard.target = ratio.coerceIn(profile.zoomRatioMin, profile.zoomRatioMax)
+        applySurveyZoom()
+    }
+
+    /**
+     * Main thread. Phase 5 (D-048): puts the AF region on ([xNorm], [yNorm]) of the analysis frame (0–1, sensor
+     * orientation, like the frames) and triggers an AF scan that locks focus. [onDone] gets whether AF converged and
+     * the elapsedRealtime of the answer; CameraX keeps the lock for 3 s, then returns to continuous AF.
+     */
+    fun focusOn(xNorm: Float, yNorm: Float, onDone: (Boolean, Long) -> Unit) {
+        // Every path calls onDone once: the caller waits for it before it asks again.
+        val cam = camera ?: return onDone(false, SystemClock.elapsedRealtimeNanos())
+        val use = analysisUseCase ?: return onDone(false, SystemClock.elapsedRealtimeNanos())
+        try {
+            // SurfaceOrientedMeteringPointFactory with the analysis use case: points in that surface's orientation,
+            // normalised by the 1 × 1 area; "CameraX will then adjust the final sensor coordinates by aspect ratio of
+            // ImageAnalysis" (CameraX docs). The docs do not say whether that is the buffer before rotation: the AF
+            // point landing on the object is a device check (D-048). A cancelled or failed action completes with false.
+            val point = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f, use).createPoint(xNorm, yNorm, 0.1f)
+            val action = androidx.camera.core.FocusMeteringAction.Builder(point, androidx.camera.core.FocusMeteringAction.FLAG_AF)
+                .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build()
+            val f = cam.cameraControl.startFocusAndMetering(action)
+            f.addListener({
+                val ok = runCatching { f.get().isFocusSuccessful }.getOrDefault(false)
+                onDone(ok, SystemClock.elapsedRealtimeNanos())
+            }, mainExecutor)
+        } catch (e: Exception) {
+            lastError = "focus: ${e.javaClass.simpleName}: ${e.message}"
+            onDone(false, SystemClock.elapsedRealtimeNanos())
+        }
+    }
+
+    fun cancelFocus() { camera?.cameraControl?.cancelFocusAndMetering() }
 
     private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, r: TotalCaptureResult) {
@@ -69,7 +107,7 @@ class SurveyCamera(
                     physicalCameraId = r[CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID],
                     focalLengthMm = r[CaptureResult.LENS_FOCAL_LENGTH], focusDistanceDiopters = r[CaptureResult.LENS_FOCUS_DISTANCE],
                     exposureTimeNs = r[CaptureResult.SENSOR_EXPOSURE_TIME], sensitivityIso = r[CaptureResult.SENSOR_SENSITIVITY],
-                    frameDurationNs = r[CaptureResult.SENSOR_FRAME_DURATION],
+                    frameDurationNs = r[CaptureResult.SENSOR_FRAME_DURATION], afState = r[CaptureResult.CONTROL_AF_STATE],
                 ),
             )
             val now = SystemClock.elapsedRealtimeNanos()
@@ -94,7 +132,7 @@ class SurveyCamera(
                     )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
-                    .build().also { it.setAnalyzer(analysisExecutor, ::analyze) }
+                    .build().also { it.setAnalyzer(analysisExecutor, ::analyze); analysisUseCase = it }
                 // Session-level configuration (CameraX 1.7 SessionConfig, replaces the deprecated Camera2Interop.Extender, D-027):
                 // fixed 30 fps, EIS off, and the repeating-request callback that feeds FrameMetaCache / ZoomGuard / HUD.
                 val session = SessionConfig.Builder(preview, analysis)
@@ -107,7 +145,7 @@ class SurveyCamera(
                 p.unbindAll()
                 val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, session)
                 camera = cam
-                cam.cameraControl.setZoomRatio(surveyZoom)
+                cam.cameraControl.setZoomRatio(zoomGuard.target)
                 // CameraX resets zoom to 1.0 whenever the camera closes (app in background, Share sheet, screen off).
                 // Set it again on every reopen; ZoomGuard catches any other drift.
                 cam.cameraInfo.cameraState.observe(owner) { st ->

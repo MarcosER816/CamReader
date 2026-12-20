@@ -31,6 +31,8 @@ data class FrameMeta(
     val exposureTimeNs: Long? = null,
     val sensitivityIso: Int? = null,
     val frameDurationNs: Long? = null,
+    /** CONTROL_AF_STATE (CaptureResult constants: 2 PASSIVE_FOCUSED, 4 FOCUSED_LOCKED, 5 NOT_FOCUSED_LOCKED, …). */
+    val afState: Int? = null,
 )
 
 /**

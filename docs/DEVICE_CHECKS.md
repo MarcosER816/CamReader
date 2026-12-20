@@ -14,6 +14,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 2 | 0.2.9-phase2 (D-043) | W1 steps shown, B1 walking false boxes, clip while walking (gray ¼), B2 box stays on a walker | "Phase 2 round 10" below |
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
 | 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone | "Phase 4" below |
+| 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -215,3 +216,42 @@ it should be, waiting up to 2 s to be found again. Two new HUD lines:
 
 **Paste back:** the stats JSON (and the probe JSON if you did T3); T1: ▲ yes/partly/no, τ going down yes/no with two
 values, ▼ yes/partly/no, across neither yes/no; T2: same id yes/no for each of the 3 tries, with the numbers.
+
+## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
+What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for
+example `#3 person 12.4±0.9m` (straight-line distance from the phone and 1 σ). Two HUD lines:
+`distance: lens L f N px (calibrated|nominal)  #id R ± σ m (size+focus)`, and while zoomed `focus: …` (what AF did,
+or why there is no focus distance). A new button `Zoom 2.4×` jumps to the telephoto (the optical maximum from the probe)
+and puts autofocus on the track nearest the centre every 2 s; `Back to survey` returns to 0.6×. The ultrawide (survey)
+is fixed-focus, so focus readings exist only while zoomed.
+1. Install `app-debug.apk` from the CI artifact `motionscout-debug-apk` of the run named in `docs/proof/PHASE_5.md`.
+2. **Z1 — Tape measure** (MASTER_PROMPT: target ±25 % for 5–20 m). Outdoors, the phone held still at chest height.
+   An adult stands still, facing the phone, fully in the picture (head and feet), at **5 m, 10 m, 20 m** and, if
+   possible, **40 m**, measured with a tape measure from the phone. At each distance:
+   - wait until their box shows `person` and a distance; write down the distance ± σ at the survey zoom (0.6×);
+   - tap `Zoom 2.4×`, keep them in the middle, wait about 3 s, and write down the distance again (after zoom). Note
+     whether the HUD's `focus:` line says `AF locked on #id`;
+   - tap `Back to survey`.
+   Also write down the person's real height (it moves every reading the same way: a 1.90 m person reads about 11 %
+   near).
+3. **Z2 — Focus readings:** while zoomed, does the `focus:` line ever say `AF locked`? Does the distance line then show
+   `(size+focus)`? At which distances? (On the tele the focus can only help up to about 30 m.)
+4. **Z3 — AF on the person:** while zoomed at 5 m, does the picture visibly focus on the person (the background
+   blurs)? yes / no. If it focuses somewhere else, say where.
+5. **Export stats** after Z1–Z3. The JSON has `distance` (size measurements, focus outcomes with their reasons, shown
+   distances and σ), `distanceTracks` (each track's distance with this frame's measurements) and `distanceFocal` (the
+   focal length per lens and zoom).
+6. **Z4 — Self-test on the phone (optional, 1 tap):** Probe → `distance` → Save JSON. The `distance` block must say
+   `"allPass": true`.
+7. Phases 2–4 checks as listed above.
+
+**Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did Z4):
+
+| True distance (tape) | App at survey 0.6× (m ± σ) | App after Zoom 2.4× (m ± σ) | `focus:` line while zoomed | Lens shown |
+|---|---|---|---|---|
+| 5 m | | | | |
+| 10 m | | | | |
+| 20 m | | | | |
+| 40 m (if possible) | | | | |
+
+Plus: the person's height; Z2 focus usable yes / no (at which distances); Z3 AF on the person yes / no.

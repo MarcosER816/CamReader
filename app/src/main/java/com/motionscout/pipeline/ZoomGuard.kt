@@ -8,7 +8,8 @@ package com.motionscout.pipeline
  * Pure JVM, thread-safe.
  */
 class ZoomGuard(
-    val target: Float,
+    /** The zoom the camera must hold: the survey zoom, or a zoom the app chose (Phase 5 zoom test, Phase 6 capture). */
+    @Volatile var target: Float,
     private val tolerance: Float = 0.02f,
     private val settleResults: Int = 15,
     private val minIntervalNs: Long = 1_000_000_000L,
