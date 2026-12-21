@@ -236,6 +236,8 @@ Targeted runs while fixing: the 8 affected classes 59 tests, 0 failures; `UiSelf
   `MOTIONSCOUT_REQUIRE_GPU_TEST=1`: `./gradlew assembleDebug testDebugUnitTest lintDebug` BUILD SUCCESSFUL in
   15 m 41 s, **298 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests) in 64 classes: the
   293 of v0.9.0 and 5 new (`UiSelfTestTest` 2, `AutoCaptureTest` +2, `SeenGalleryTest` +1).
+- CI: run 50814506472 on `c0d213c` green (BUILD SUCCESSFUL in 18 m 42 s; **298 tests, 0 failures, 0 errors, 3
+  skipped**, from the `unit-test-results` artifact). Python job green.
 - `aapt2 dump permissions` on that APK: CAMERA, HIGH_SAMPLING_RATE_SENSORS, ACCESS_FINE_LOCATION,
   ACCESS_COARSE_LOCATION and androidx.core's DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (no network permission).
 - That run showed 1 Kotlin warning and 4 new lint warnings, all in `UiSelfTest` (an unused `runCatching`,
