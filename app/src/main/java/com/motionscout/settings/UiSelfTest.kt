@@ -71,6 +71,7 @@ object UiSelfTest {
                 overlay = OverlayLayers(mask = false, predictions = false),
                 disabled = setOf(AppSettings.key(Region.SKY, AppClass.BIRD), AppSettings.key(Region.WATER, AppClass.UNKNOWN)),
                 sensitivity = Sensitivity.HIGH, minObjectPx = 16, maxZoom = 1.5, saveFullStill = false, recaptureAfterMin = 15, gpsInExif = true,
+                objectExposure = false,
             )
             PrefsSettingsStore(context, SCRATCH_PREFS).save(probe)
             val back = PrefsSettingsStore(context, SCRATCH_PREFS).load()

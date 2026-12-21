@@ -19,6 +19,7 @@ class AppSettingsTest {
         assertTrue(s.saveFullStill)
         assertEquals(null, s.recaptureAfterMin)
         assertFalse("no GPS unless the user turns it on", s.gpsInExif)
+        assertTrue("per-object shutter and ISO on (D-054)", s.objectExposure)
         for (r in Region.entries) for (c in AppClass.entries) assertTrue(s.captureAllowed(c, r))
         // NORMAL leaves the motion thresholds as they were
         assertEquals(MotionConfig(), MotionConfig().withSensitivity(Sensitivity.NORMAL))
@@ -31,6 +32,8 @@ class AppSettingsTest {
         assertEquals(s, AppSettings.decode(text))
         // a newer build's extra field and a missing one: the rest still loads
         assertEquals(s.copy(gpsInExif = false), AppSettings.decode(text.replace(",\"gpsInExif\":true", "").replace("{\"overlay\"", "{\"future\":1,\"overlay\"")))
+        // a settings string from before D-054 (no objectExposure): on
+        assertTrue(AppSettings.decode(text.replace(",\"objectExposure\":true", "")).objectExposure)
         // garbage or nothing: defaults
         assertEquals(AppSettings(), AppSettings.decode("not json"))
         assertEquals(AppSettings(), AppSettings.decode(null))

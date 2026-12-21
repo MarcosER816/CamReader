@@ -124,12 +124,16 @@ class SurveySession(private val context: Context) {
     /** Phase 6 (D-049): the capture state machine's view of the camera. */
     private val captureCamera = object : com.motionscout.capture.CaptureCamera {
         override fun setZoom(ratio: Double) { main.post { camera.setZoom(ratio.toFloat()) } }
-        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean {
+        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, sizeNorm: Double, done: (Boolean) -> Unit): Boolean {
             val m = camera.metaCache.latest
             val lens = cameraModel.lensFor(m?.physicalCameraId, m?.zoomRatio?.toDouble())
-            if (lens == null || !lens.hasAutofocus) return false
+            if (lens == null || !lens.hasAutofocus) {
+                // D-054: no AF on this lens, but AE still meters on the object
+                main.post { camera.meterOn(xNorm.toFloat(), yNorm.toFloat(), sizeNorm.toFloat()) }
+                return false
+            }
             main.post {
-                camera.focusOn(xNorm.toFloat(), yNorm.toFloat()) { ok, at ->
+                camera.focusOn(xNorm.toFloat(), yNorm.toFloat(), sizeNorm.toFloat(), meterExposure = true) { ok, at ->
                     // the lock is also the Phase 5 focus-distance reading for this track ("re-estimate after zooming")
                     if (ok) distance.afRequest = com.motionscout.distance.AfRequest(trackId, xNorm, yNorm, at)
                     done(ok)
@@ -138,6 +142,10 @@ class SurveySession(private val context: Context) {
             return true
         }
         override fun takePicture(done: (com.motionscout.capture.StillResult) -> Unit) = camera.takePicture(done)
+        // D-054: the setting off: no limits, so no plan (AE and AF still meter on the object)
+        override fun exposureLimits(lensId: String?) = if (settings.objectExposure) camera.exposureLimits(lensId) else null
+        override val stillLongSide: Int? get() = camera.stillSize?.let { maxOf(it.width, it.height) }
+        override fun setExposure(plan: com.motionscout.capture.ExposurePlan?, applied: (Boolean) -> Unit) { main.post { camera.setExposure(plan, applied) } }
     }
 
     /** Width / height of the sensor in sensor orientation (the main lens's active array; 4:3 on Mark's phone). */
@@ -319,7 +327,7 @@ class SurveySession(private val context: Context) {
             // Phase 7 (D-050): the gallery follows the camera and the tracks; new tracks' crops are embedded and checked.
             galleryStage.onTracks(t, labels)
             autoCapture.onFrame(com.motionscout.capture.CaptureFrame(t.tracks, meta?.zoomRatio?.toDouble(), meta?.physicalCameraId,
-                meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks))
+                meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks, meta?.exposureTimeNs, meta?.sensitivityIso, meta?.aeState))
             // Phase 8 (D-051): heat and speed policy, soak record, storage guard.
             perf.onFrame(r.stageMs["total"])
             autoCapture.hold = if (perf.storageState == com.motionscout.perf.StorageGuard.State.FULL) "storage full" else null

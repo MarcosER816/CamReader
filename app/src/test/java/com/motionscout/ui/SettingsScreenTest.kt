@@ -52,6 +52,7 @@ class SettingsScreenTest {
         compose.onNodeWithTag("minsize-3").performScrollTo().performClick() // 32 px
         compose.onNodeWithTag("maxzoom-2").performScrollTo().performClick() // 1.5×
         compose.onNodeWithTag("save-full").performScrollTo().performClick() // off
+        compose.onNodeWithTag("object-exposure").performScrollTo().performClick() // off (D-054)
         compose.onNodeWithTag("gps-exif").performScrollTo().performClick() // on (permission granted)
         compose.onNodeWithTag("recapture-2").performScrollTo().performClick() // 5 min
         compose.waitForIdle()
@@ -60,6 +61,7 @@ class SettingsScreenTest {
             overlay = OverlayLayers(mask = false, predictions = false),
             disabled = setOf(AppSettings.key(Region.SKY, AppClass.BIRD), AppSettings.key(Region.GROUND, AppClass.CAR), AppSettings.key(Region.WATER, AppClass.UNKNOWN)),
             sensitivity = Sensitivity.LOW, minObjectPx = 32, maxZoom = 1.5, saveFullStill = false, recaptureAfterMin = 5, gpsInExif = true,
+            objectExposure = false,
         )
         val stored = PrefsSettingsStore(ctx)
         assertEquals(expected, stored.load())
@@ -78,6 +80,7 @@ class SettingsScreenTest {
         compose.onNodeWithTag("minsize-3").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("maxzoom-2").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("save-full").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("object-exposure").performScrollTo().assertIsOff()
         compose.onNodeWithTag("gps-exif").performScrollTo().assertIsOn()
         compose.onNodeWithTag("recapture-2").performScrollTo().assertIsSelected()
 

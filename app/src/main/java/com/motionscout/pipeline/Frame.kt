@@ -33,6 +33,8 @@ data class FrameMeta(
     val frameDurationNs: Long? = null,
     /** CONTROL_AF_STATE (CaptureResult constants: 2 PASSIVE_FOCUSED, 4 FOCUSED_LOCKED, 5 NOT_FOCUSED_LOCKED, …). */
     val afState: Int? = null,
+    /** CONTROL_AE_STATE (1 SEARCHING, 2 CONVERGED, 3 LOCKED, …), D-054. */
+    val aeState: Int? = null,
 )
 
 /**

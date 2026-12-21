@@ -15,7 +15,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
 | 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
-| 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
+| 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054) | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
 | 8 | 0.8.0-phase8 (D-051) | P1 15-minute street soak (export JSON), P2 heat level in the HUD, P3 NPU in the probe, P4 Home / screen off / another camera app / permission, P5 export logs | "Phase 8" below |
 | 9 | 0.9.1-phase9 (D-052, review D-053) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About, U8 UI self-test on the phone, U9 unknown movers captured (what do those photos show?) | "Phase 9" below |
@@ -310,7 +310,21 @@ What is new on the screen:
    - Do the photos show upright?
    - Does the photo's info (details) show the date, the zoom and the focal length?
    - Is there a JSON per photo in `Download/MotionScout/captures/`?
-9. Phases 2–5 checks as listed above.
+9. **C8 — Shutter and ISO for each object (new in 0.9.2, D-054).** Settings → Photos → "Shutter and ISO for each
+   object" is on (default). With `Auto ON`, let a few things that move fast (a cyclist, a car, a running person, a
+   bird) get photographed; in dull light if possible (late afternoon), where the camera's own shutter is long.
+   - While it captures, the HUD capture note shows the settings it chose, for example `#12 1/500 s ISO 800 (manual)`,
+     or `(auto)` when nothing needed changing.
+   - Open 3 of those photos: is the object sharp (or less smeared than earlier photos), and how noisy (grainy) are
+     they: fine / grainy / too grainy?
+   - In the phone's Gallery → Details: are the exposure time and ISO shown?
+   - In each photo's JSON (`Download/MotionScout/captures/`): `exposurePlan.exposureNs` and `iso` (what was asked),
+     `stillExposureMs` and `stillIso` (what the camera wrote into the photo). Do they match (shutter within ~15 %)? If
+     the still shows the camera's own longer shutter instead, the settings did not reach the photo.
+   - Probe → `capture` → Save JSON: `exposureLimits`, `aePriorityModes`, `samplePlan` (what the phone allows), and
+     `allPass`.
+   - For comparison: switch the setting off and let a similar object pass. Sharper with it on?
+10. Phases 2–5 checks as listed above.
 
 **Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did C6):
 
@@ -325,7 +339,10 @@ Plus:
 - C2 `stillDelayMedianMs`;
 - C4 same id through the zoom yes / no, `tracksBridged`, `lensFallbacks`, `capture.aborts`;
 - C5 FPS with `Auto off` / `Auto ON`, and the still size;
-- C7 upright yes / no, details shown yes / no, sidecar present yes / no.
+- C7 upright yes / no, details shown yes / no, sidecar present yes / no;
+- C8 (0.9.2): the HUD notes seen; sharp / less smeared yes / no; noise fine / grainy / too grainy; exposure and ISO in
+  Details yes / no; `exposurePlan.exposureNs` vs `stillExposureMs` (and `iso` vs `stillIso`) for 2 photos; with the
+  setting off, sharper or not; the probe's `capture` block.
 
 ## Phase 7 — never check the same object twice (build 0.7.0-phase7, D-050; also runs the Phase 2–6 checks)
 What is new on the screen:
@@ -454,7 +471,7 @@ Settings take effect when you come back to the survey screen (the camera restart
    and time? Tap one: are its files listed? **Share** → is the share sheet shown with the photos and the `.json`?
    (Close it without sending if you like.) **Delete** one you don't need → it asks first, then it is gone from the
    list and from the phone's Gallery app.
-8. **U7 — About.** Does it show `0.9.1-phase9`, the libraries and the five model files with their licences?
+8. **U7 — About.** Does it show the installed version (`0.9.2-phase9` or later), the libraries and the five model files with their licences?
 9. **U8 — UI self-test.** `Probe` → run the **ui** section → export. Is `ui.allPass` true? If not, paste the `ui`
    block (it lists what failed: settings, gallery, GPS or a network permission).
 10. **U9 — Unknown movers (new in 0.9.1, D-053).** Auto-capture now also takes moving things no detector names

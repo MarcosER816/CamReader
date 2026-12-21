@@ -310,6 +310,73 @@ Also seen:
 The Phase 4 and 5 replays (`TrackReplayTest`, `DistanceReplayTest`) and `DetectionReplayTest` print the same
 numbers as before the review. No bridge happens there, so the new paths stay off.
 
+## Camera settings for each object's photo (D-054, build 0.9.2-phase9, Mark's request of 2026-12-21)
+Mark asked for focus, ISO and shutter adjusted for a better photo of the zoomed object, automatically for each object.
+Design and reasons: [D-054](../DECISIONS.md). In short: AF and AE metered on the object's box; after AE settles, a
+shutter short enough for the object's speed (blur ≤ 0.5 % of the saved crop) with the ISO raised to keep the
+brightness (up to the largest analog ISO, then at most 1 EV darker); manual exposure (or shutter priority); back to AE
+after the photo. The still's own exposure goes into the app's EXIF and the sidecar.
+
+### Tests (JVM, synthetic)
+- `ExposurePlannerTest` (6). Output of the fast-object case (500 px/s, 200 px crop, AE 1/50 s ISO 100, analog up to 800):
+  ```
+  ExposurePlan(mode=MANUAL, speedPxS=500.0, blurBudgetPx=1.0, aeExposureNs=20000000, aeIso=100, exposureNs=2000000, iso=800, aeBlurPx=10.0, planBlurPx=1.0, underEv=0.32, limitedBy=iso ceiling, ois=true, reason=motion)  1/500 s ISO 800 (manual)
+  ```
+- `AutoCaptureTest` (+8), a walker at 2.4× (AE 1/30 s ISO 200 in the fake camera):
+  ```
+  plan ExposurePlan(mode=MANUAL, speedPxS=49.326240761984366, blurBudgetPx=0.7003132086161566, aeExposureNs=33000000, aeIso=200, exposureNs=14197579, iso=465, aeBlurPx=1.627765945145484, planBlurPx=0.7003131999912932, underEv=0.0, limitedBy=null, ois=true, reason=motion)  1/70 s ISO 465 (manual)  events [focus, exposure, still, reset]
+  CAPTURING: shutter priority 333.33333 ms, manual 199.999998 ms
+  ```
+- `CaptureFilesTest.exposureReadsBackAndGoesIntoTheSidecar`, metadata-extractor reading the app's EXIF:
+  ```
+  Exif: Exposure Time=1/500 sec, F-Number=f/2.6, ISO Speed Ratings=800
+  Exif: Exposure Time=1/30 sec, F-Number=f/2.6, ISO Speed Ratings=800
+  Exif: Exposure Time=1/8000 sec, F-Number=f/2.6, ISO Speed Ratings=800
+  ```
+- `ExposureControlTest` (Robolectric, the platform ExifInterface the phone uses to read the still's EXIF):
+  ```
+  written 13888889 ns → read StillExposure(exposureTimeNs=13888889, fNumber=2.6, iso=475)
+  written 2000000 ns → read StillExposure(exposureTimeNs=2000000, fNumber=2.6, iso=475)
+  written 600000000 ns → read StillExposure(exposureTimeNs=600000000, fNumber=2.6, iso=475)
+  ```
+- Settings: `AppSettingsTest`, `SettingsScreenTest` (the new switch persists), `UiSelfTestTest`.
+
+### Full run
+- Local: `assembleDebug testDebugUnitTest lintDebug`, BUILD SUCCESSFUL in 15 m 18 s, 315 tests, 0 failures, 3 skipped,
+  65 classes. Then two lint warnings it found (InlinedApi, UseKtx) and one Kotlin warning were fixed: lint is back to
+  12, the same as 0.9.1, with 0 Kotlin warnings; `ExposureControlTest` was added (316 tests) and the re-bind clean-up.
+  The CI run on the commit is the proof of the final state.
+
+### Public clips with per-object exposure (`CaptureReplayTest.publicClipsWithPerObjectExposure`, informational)
+The 4 clean clips, with and without exposure control. The clips carry no exposure metadata: the frames are given an
+assumed 1/30 s at ISO 200 (a dull day), and the simulated camera answers the settings at the next frame (33 ms).
+Blur in analysis px (320 × 240 work frame), before → after:
+
+```
+exposure off: 8 captures (same object 7); on: 7 captures (same object 6); plans {MANUAL motion=5, AUTO leaving the frame=2}; manual shutters [6.9, 7.1, 4.1, 18.5, 16.3] ms; blur [3.28, 1.52, 6.32, 1.22, 0.50] → [0.69, 0.33, 0.79, 0.68, 0.25] px
+```
+
+| Clip | Object | Speed (px/s) | Settings | Blur (px) |
+|---|---|---|---|---|
+| crosswalk | #4 other | 99 | 1/144 s ISO 800 (iso ceiling) | 3.28 → 0.69 |
+| crosswalk | #8 unknown | 46 | 1/141 s ISO 800 (iso ceiling) | 1.52 → 0.33 |
+| alewife | #2 car at 1.95× | 192 | 1/242 s ISO 800 (iso ceiling, 1 EV under) | 6.32 → 0.79 |
+| alewife | #3 car | 109 | AE kept (leaving the frame) | 3.58 |
+| red light | #9 car | 139 | AE kept (leaving the frame) | 4.60 |
+| red light | #12 car | 37 | 1/54 s ISO 358 | 1.22 → 0.68 |
+| red light | #10 car | 15 | 1/61 s ISO 404 | 0.50 → 0.25 |
+
+- **One capture fewer (8 → 7).** Each planned attempt spends one more frame in CAPTURING (367 → 400 ms). On the
+  crosswalk clip that shifts the later attempts: a person's still then lands 2 frames deeper into a tracking gap
+  (`lost at the still`; traced with `MOTIONSCOUT_CAPTURE_TRACE`). The other three clips capture the same objects.
+- The Phase 6 replay without exposure control (`publicClips`) is unchanged: 19 captures in 12 runs.
+
+### On the phone (rule 5)
+Probe → `capture` adds `exposureLimits` (each back camera, and each physical camera behind a logical one: exposure and
+ISO ranges, largest analog ISO, MANUAL_SENSOR, shutter priority, OIS), `aePriorityModes`, `samplePlan`, and
+`exposureReadBack` (the app's ExposureTime, FNumber and ISO read back the way a still's are; part of `allPass`).
+Device check C8 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md).
+
 ## Device checks (Mark) — deferred (D-045)
 C1–C7 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 6":
 - C1 a person walking across at ~10 m, 3 crops, the zoom used, back to survey (a car if possible);
@@ -328,5 +395,6 @@ C1–C7 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 6":
 - After every zoom step or lens switch Phase 2 gives no confirmed blobs for about 8–13 frames. The tracks are
   carried by the bridge and Phase 2's candidates. On the replay no capture after a zoom was good yet (review pass).
 - The gallery is in memory, per session: Phase 7 adds the persistent one and the re-identification.
-- No GPS in EXIF (Phase 9 setting). The HAL's own EXIF (exposure, ISO) is not kept.
+- No GPS in EXIF (Phase 9 setting). The HAL's own EXIF (exposure, ISO) is not kept. (0.9.2, D-054: the still's
+  exposure time, f-number and ISO are now carried over.)
 - The sidecar is in `Download/MotionScout/captures/`, not next to the photo (MediaStore rule).

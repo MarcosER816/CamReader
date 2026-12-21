@@ -83,18 +83,42 @@ data class AutoCaptureConfig(
      */
     val dedupWaitNs: Long = 1_000_000_000L,
     val zoom: ZoomConfig = ZoomConfig(),
+    /** D-054: shutter, ISO and metering for each object's still (Mark's request of 2026-12-21). */
+    val exposure: ExposureConfig = ExposureConfig(),
 )
 
 /** What the state machine asks of the camera (SurveyCamera on the phone, a fake in the tests). Callbacks: once each, any thread. */
 interface CaptureCamera {
     fun setZoom(ratio: Double)
-    /** AF on track [trackId] at a point of the analysis frame (0–1, sensor orientation). False: no AF here ([done] is not called). */
-    fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean
+    /**
+     * AF (and, D-054, AE metering) on track [trackId] at a point of the analysis frame (0–1, sensor orientation), over a
+     * square region [sizeNorm] of the frame wide (the object's box). False: no AF here ([done] is not called).
+     */
+    fun focus(trackId: Int, xNorm: Double, yNorm: Double, sizeNorm: Double, done: (Boolean) -> Unit): Boolean
     fun takePicture(done: (StillResult) -> Unit)
+    /**
+     * D-054: what exposure control the camera allows while lens [lensId] (the frame's active physical camera) is in use
+     * (null: unknown, nothing is changed).
+     */
+    fun exposureLimits(lensId: String?): SensorLimits? = null
+    /** The still's longer side (px), for the plan's 1-still-pixel blur floor; null: unknown. */
+    val stillLongSide: Int? get() = null
+    /**
+     * D-054: the still's settings for one object ([ExposurePlan.mode] ≠ AUTO), or with null back to the camera's AE.
+     * [applied]: once, any thread, when the camera has taken them (true) or refused them (false); not called if never.
+     */
+    fun setExposure(plan: ExposurePlan?, applied: (Boolean) -> Unit) {}
 }
 
-/** A still as ImageCapture gives it: JPEG bytes, buffer size, rotation to upright, sensor timestamp. */
-class Still(val jpeg: ByteArray, val width: Int, val height: Int, val rotationDegrees: Int, val timestampNs: Long)
+/**
+ * A still as ImageCapture gives it: JPEG bytes, buffer size, rotation to upright, sensor timestamp, and (D-054) the
+ * exposure the camera wrote into the JPEG's own EXIF (null: none there).
+ */
+class Still(val jpeg: ByteArray, val width: Int, val height: Int, val rotationDegrees: Int, val timestampNs: Long, val camera: StillExposure? = null)
+
+/** The still's exposure as the camera recorded it (ExposureTime in ns, FNumber, ISO); null fields: not recorded. */
+@Serializable
+data class StillExposure(val exposureTimeNs: Long?, val fNumber: Double?, val iso: Int?)
 
 sealed interface StillResult {
     class Ok(val still: Still) : StillResult
@@ -110,6 +134,10 @@ class CaptureFrame(
     val rotationDegrees: Int,
     val labels: Map<Int, TrackLabel> = emptyMap(),
     val distances: Map<Int, TrackDistance> = emptyMap(),
+    /** The frame's exposure (ns), ISO and CONTROL_AE_STATE from its capture result (null: not known). */
+    val exposureNs: Long? = null,
+    val iso: Int? = null,
+    val aeState: Int? = null,
 ) {
     val timestampNs get() = tracks.timestampNs
 }
@@ -131,6 +159,8 @@ class CaptureJob(
     /** The track's last label and distance during the attempt (review pass: the still's frame may lack them). */
     val lastLabel: TrackLabel? = null,
     val lastDistance: TrackDistance? = null,
+    /** D-054: the settings planned for this object's still (null: none planned). */
+    val exposure: ExposurePlan? = null,
 ) {
     val label: TrackLabel? get() = frame.labels[trackId] ?: lastLabel
     val distance: TrackDistance? get() = frame.distances[trackId] ?: lastDistance
@@ -174,6 +204,15 @@ data class CaptureSummary(
     val replans: Int = 0,
     /** Attempts that went on before the gallery could compare the track (no appearance within dedupWaitNs, Phase 7). */
     val dedupUnchecked: Int = 0,
+    /** D-054: the exposure plans by mode and reason ("MANUAL motion", "AUTO AE shutter sharp enough", …). */
+    val exposurePlans: Map<String, Int> = emptyMap(),
+    /**
+     * Stills taken after applyWait with neither the camera's answer nor frames showing the planned exposure; plans made
+     * while AE was still searching (after aeSettle); settings the camera refused (the still then went with AE's).
+     */
+    val exposureNotSeen: Int = 0,
+    val aeNotSettled: Int = 0,
+    val exposureRefused: Int = 0,
 )
 
 /**
@@ -253,6 +292,14 @@ class AutoCapture(
     private var lastDistance: TrackDistance? = null
     private var focusing = false
     private var focusAskedNs = 0L
+    /** D-054: after AF, waiting for AE (metered on the object) to settle; then waiting for the planned settings. */
+    private var settling = false
+    private var settleFromNs = 0L
+    private var exposing = false
+    private var exposeAskedNs = 0L
+    private var exposurePlan: ExposurePlan? = null
+    private var exposureSet = false
+    private var exposureApplied = false
     private var stillAsked = false
     private var stillAskedNs = 0L
     private var aimed = false
@@ -287,6 +334,7 @@ class AutoCapture(
                 token++; target = t.id; plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false; replans = 0; planSize = null; planZoom = null; uncheckedCounted = false; planFromNs = null
                 lastLabel = f.labels[t.id]; lastDistance = f.distances[t.id]
                 focusing = false; stillAsked = false; aimed = false; stateMs.clear(); note = "new #${t.id}"
+                settling = false; exposing = false; exposurePlan = null
                 attemptsBy.merge(t.id, 1, Int::plus); stats.attempts++
                 go(CaptureState.CANDIDATE, now)
                 candidate(f, now)
@@ -391,28 +439,109 @@ class AutoCapture(
 
     private fun enterCapturing(f: CaptureFrame, t: TrackOut, now: Long) {
         go(CaptureState.CAPTURING, now)
-        focusing = false; stillAsked = false
+        focusing = false; stillAsked = false; settling = false; exposing = false; exposurePlan = null
         if (cfg.focusBeforeCapture) {
             val tok = token
             focusAskedNs = now
-            focusing = camera.focus(t.id, (t.cx / f.tracks.width).coerceIn(0.0, 1.0), (t.cy / f.tracks.height).coerceIn(0.0, 1.0)) { ok -> onFocus(tok, ok) }
+            // D-054: the AF / AE region is the object's box (a 10 % square took the background around small objects)
+            val size = (1.2 * max(t.w / f.tracks.width, t.h / f.tracks.height)).coerceIn(0.04, 0.5)
+            focusing = camera.focus(t.id, (t.cx / f.tracks.width).coerceIn(0.0, 1.0), (t.cy / f.tracks.height).coerceIn(0.0, 1.0), size) { ok -> onFocus(tok, ok) }
         }
-        if (!focusing && !stillAsked && state == CaptureState.CAPTURING) requestStill(now)
+        if (!focusing && !stillAsked && state == CaptureState.CAPTURING) afterFocus(now)
     }
 
     private fun capturing(now: Long) {
         if (!stillAsked) {
             if (focusing && now - focusAskedNs <= cfg.focusTimeoutNs) return
-            if (focusing) stats.focusTimeouts++
-            requestStill(now)
+            if (focusing) { stats.focusTimeouts++; focusing = false; afterFocus(now); return }
+            when {
+                settling -> settle(now)
+                exposing -> waitExposure(now)
+            }
         } else if (now - stillAskedNs > cfg.captureTimeoutNs) abort("no still within ${cfg.captureTimeoutNs / 1_000_000} ms")
     }
 
     @Synchronized private fun onFocus(tok: Int, ok: Boolean) {
-        if (tok != token || state != CaptureState.CAPTURING || stillAsked) { if (tok != token) stats.late++; return }
+        if (tok != token || state != CaptureState.CAPTURING || stillAsked || !focusing) { if (tok != token) stats.late++; return }
         stats.focus(ok)
-        requestStill(lastNow)
+        focusing = false
+        afterFocus(lastNow)
         publish()
+    }
+
+    /**
+     * D-054: after AF, the still's settings for this object. AE meters on the object's box (set with the AF region); if
+     * the newest frame says AE is still searching, wait up to [ExposureConfig.aeSettleNs]. Then [ExposurePlanner]: a
+     * shutter short enough for the object's speed, the ISO raised to keep the brightness. Without exposure control or
+     * a plan, the still is asked at once (as before).
+     */
+    private fun afterFocus(now: Long) {
+        val ec = cfg.exposure
+        if (!ec.enabled || camera.exposureLimits(history.lastOrNull()?.lensId) == null) return requestStill(now)
+        settling = true; settleFromNs = now
+        settle(now)
+    }
+
+    private fun settle(now: Long) {
+        val f = history.lastOrNull() ?: return requestStill(now)
+        if (f.aeState == AE_STATE_SEARCHING && now - settleFromNs <= cfg.exposure.aeSettleNs) return
+        if (f.aeState == AE_STATE_SEARCHING) stats.aeNotSettled++
+        settling = false
+        val p = planExposure(f) ?: return requestStill(now)
+        exposurePlan = p
+        stats.exposurePlans.merge("${p.mode} ${p.reason}", 1, Int::plus)
+        note = "#$target ${p.describe()}"
+        if (p.mode == ExposureMode.AUTO) return requestStill(now)
+        exposing = true; exposeAskedNs = now; exposureApplied = false; exposureSet = true
+        val tok = token
+        camera.setExposure(p) { ok -> onExposureApplied(tok, ok) }
+    }
+
+    /**
+     * The camera has the settings. MANUAL: the still goes now (the still request is built after this and carries them;
+     * whether the sensor applies them on that very frame is checked on the phone with the still's own EXIF, C8).
+     * SHUTTER_PRIORITY: AE still has to pick the ISO for the new shutter: [waitExposure] waits for the frames.
+     * Refused: the still goes now, with AE's exposure.
+     */
+    @Synchronized private fun onExposureApplied(tok: Int, ok: Boolean) {
+        if (tok != token || state != CaptureState.CAPTURING || stillAsked || !exposing) { if (tok != token) stats.late++; return }
+        if (!ok) stats.exposureRefused++
+        exposureApplied = true
+        val p = exposurePlan
+        if (!ok || p?.mode == ExposureMode.MANUAL) { exposing = false; requestStill(lastNow) }
+        publish()
+    }
+
+    /**
+     * Waiting for the settings: the camera's answer ([onExposureApplied]) or frames that show them (exposure within the
+     * tolerance; MANUAL: ISO too; SHUTTER_PRIORITY: AE no longer searching). After [ExposureConfig.applyWaitNs] the still
+     * goes anyway (counted).
+     */
+    private fun waitExposure(now: Long) {
+        val p = exposurePlan ?: return requestStill(now)
+        val f = history.lastOrNull()
+        fun near(a: Long?, b: Long?) = a != null && b != null && abs(a - b) <= cfg.exposure.applyTolerance * b
+        val shown = f != null && near(f.exposureNs, p.exposureNs) && when (p.mode) {
+            ExposureMode.MANUAL -> near(f.iso?.toLong(), p.iso?.toLong())
+            else -> f.aeState != AE_STATE_SEARCHING
+        }
+        if (!shown && now - exposeAskedNs <= cfg.exposure.applyWaitNs) return
+        if (!shown) stats.exposureNotSeen++
+        exposing = false
+        requestStill(now)
+    }
+
+    /** The plan for the target on frame [f]; null when the target is not in it. */
+    private fun planExposure(f: CaptureFrame): ExposurePlan? {
+        val t = track(f) ?: return null
+        val w = f.tracks.width; val h = f.tracks.height
+        // an object about to leave the frame gets no wait for new settings: the still at once, with AE's
+        val te = exitTime(t, w, h)
+        val crop = max(t.w, t.h) * (1 + 2 * CROP_MARGIN)
+        val scale = camera.stillLongSide?.let { it.toDouble() / max(w, h) }
+        val p = ExposurePlanner.plan(hypot(t.vx, t.vy), crop, scale, f.exposureNs, f.iso, camera.exposureLimits(f.lensId), cfg.exposure)
+        return if (p.mode != ExposureMode.AUTO && te < cfg.exposure.minExitS) p.copy(mode = ExposureMode.AUTO, exposureNs = null, iso = null, planBlurPx = p.aeBlurPx, reason = "leaving the frame")
+        else p
     }
 
     private fun requestStill(now: Long) {
@@ -453,7 +582,7 @@ class AutoCapture(
         stats.stillDelay((s.timestampNs - stillAskedNs) / 1e6)
         if (lensFallback) stats.lensFallbacks++
         go(CaptureState.CAPTURING, lastNow) // close the CAPTURING time for the sidecar
-        val job = CaptureJob(s, id, fr, t, box, dtMs, hypot(pb.sigmaX, pb.sigmaY) * pxScale, !clockOk, plan, LinkedHashMap(stateMs), aimed, lastLabel, lastDistance)
+        val job = CaptureJob(s, id, fr, t, box, dtMs, hypot(pb.sigmaX, pb.sigmaY) * pxScale, !clockOk, plan, LinkedHashMap(stateMs), aimed, lastLabel, lastDistance, exposurePlan)
         captured += id; stats.captures++
         note = "captured #$id"
         toCooldown()
@@ -479,6 +608,8 @@ class AutoCapture(
 
     private fun toCooldown() {
         token++ // later callbacks of this attempt are ignored
+        settling = false; exposing = false
+        if (exposureSet) { camera.setExposure(null) {}; exposureSet = false } // back to the camera's AE (D-054)
         go(CaptureState.COOLDOWN, lastNow)
         if (zoomAsked != null) camera.setZoom(surveyZoom)
     }
@@ -506,6 +637,13 @@ class AutoCapture(
         }.minWithOrNull(compareBy<TrackOut>({ f.labels[it.id]?.cls == AppClass.UNKNOWN }, { exitTime(it, w, h) }, { hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
     }
 
+    companion object {
+        /** CaptureResult.CONTROL_AE_STATE_SEARCHING (Camera2 constant; kept here so this file stays plain Kotlin). */
+        const val AE_STATE_SEARCHING = 1
+        /** CropPlanner's margin around the box (each side), for the crop size the blur budget refers to. */
+        const val CROP_MARGIN = 0.2
+    }
+
     /** Seconds until the box centre reaches the frame's edge at its own velocity; ∞ beyond the horizon. */
     internal fun exitTime(t: TrackOut, w: Int, h: Int): Double {
         fun axis(c: Double, v: Double, n: Int) = when { v > 1e-6 -> (n - c) / v; v < -1e-6 -> c / -v; else -> Double.POSITIVE_INFINITY }
@@ -520,6 +658,8 @@ class AutoCapture(
 
     private class Stats {
         var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0; var dedupUnchecked = 0
+        var exposureNotSeen = 0; var aeNotSettled = 0; var exposureRefused = 0
+        val exposurePlans = LinkedHashMap<String, Int>()
         val aborts = LinkedHashMap<String, Int>()
         val focus = LinkedHashMap<String, Int>()
         val plans = ArrayDeque<ZoomPlan>()
@@ -531,7 +671,8 @@ class AutoCapture(
         fun stillDelay(ms: Double) { delays += ms; if (delays.size > 200) delays.removeAt(0) }
         fun finished(ms: Map<String, Double>) { for ((k, v) in ms) perState.getOrPut(k) { ArrayList() }.let { l -> l += v; if (l.size > 200) l.removeAt(0) } }
         fun summary() = CaptureSummary(attempts, captures, LinkedHashMap(aborts), aimed, lensFallbacks, late, LinkedHashMap(focus), focusTimeouts,
-            plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median), replans, dedupUnchecked)
+            plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median), replans, dedupUnchecked,
+            LinkedHashMap(exposurePlans), exposureNotSeen, aeNotSettled, exposureRefused)
         private fun median(v: List<Double>) = v.sorted().let { s -> if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2 }
     }
 }

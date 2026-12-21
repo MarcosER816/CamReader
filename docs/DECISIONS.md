@@ -1667,3 +1667,97 @@ against MASTER_PROMPT. Found, and what was done:
   APPROXIMATE or CALIBRATED (Phase 5 task 3); the still uses the largest JPEG size the probe found, in
   MINIMIZE_LATENCY mode (Phase 6 task 4); the camera runs at a fixed 30 fps, so the Phase 8 speed rule that reads
   the motion stage's fps is not fooled by a camera slowing down in the dark.
+
+## D-054 Camera settings for each object's photo: AF and AE metered on the object, a shutter for its speed, the ISO to keep the brightness (Mark's request of 2026-12-21)
+Mark asked: "Make an adjustment of the settings of the camera as the focus, ISO, shutter speed etc to ensure a better
+image of the object when taking it with the zoom", then "Make it automatically for each object".
+
+**Before:** AF on a 10 % square at the object's centre (FLAG_AF only); exposure left to the camera's AE, metered on the
+whole frame; the still in MINIMIZE_LATENCY.
+
+**Now, for each capture attempt (state CAPTURING), automatically from the object's own box and speed:**
+1. **Focus and metering region = the object's box:** 1.2 × its longer side as a share of the frame, 4–50 %, with
+   FLAG_AF and FLAG_AE (AE meters on the region; it does not lock). The object, not the sky or road around it, sets
+   the brightness. A lens without AF gets the AE region alone (`SurveyCamera.meterOn`).
+2. **AE settles:** after AF, wait while the newest frame's CONTROL_AE_STATE is SEARCHING, up to 200 ms.
+3. **The plan** (`capture/ExposurePlanner`, pure Kotlin):
+   - blur budget = 0.5 % of the longer side of the crop that is saved (box + 2 × 20 %), and at least 1 still pixel;
+   - motion limit = budget / the track's own speed (px/s at the current zoom);
+   - AE's shutter within 1.25 × the limit (about 1/3 EV): nothing changes ("AE shutter sharp enough");
+   - else shutter = the limit and ISO = AE's exposure × ISO / shutter (the same brightness);
+   - ISO ceiling = SENSOR_MAX_ANALOG_SENSITIVITY (the largest ISO reached by analog gain alone; above it the gain is
+     digital, which raises the noise with the signal), 1600 when not reported, never below AE's own ISO;
+   - past the ceiling: up to 1 EV darker than AE, then a longer shutter than the motion asks;
+   - clamped to the sensor's exposure and ISO ranges: the logical camera's intersected with the active physical
+     camera's (the frame's LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
+   - an object leaving the frame within 0.6 s gets no new settings ("leaving the frame": no time to wait).
+4. **Mode:** MANUAL when the camera has MANUAL_SENSOR (AE off; SENSOR_EXPOSURE_TIME, SENSOR_SENSITIVITY, and
+   SENSOR_FRAME_DURATION at 33.3 ms to keep 30 fps). Otherwise shutter priority (CONTROL_AE_PRIORITY_MODE
+   SENSOR_EXPOSURE_TIME_PRIORITY, API 36), if CONTROL_AE_AVAILABLE_PRIORITY_MODES lists it: AE keeps the shutter and
+   picks the ISO. OIS on for the attempt when the camera lists it. Manual comes first: it needs no wait for AE.
+5. **How they reach the camera:** CameraControl-level Camera2 options (`applyCamera2InteropAsync`, the 1.7.0
+   replacement for the deprecated `Camera2CameraControl`). They go with the repeating requests and with the still,
+   until cleared. Video stabilisation stays off (set again at this level).
+   - MANUAL: the still is asked for as soon as CameraX's future completes. The still request is built after that,
+     so it carries the settings. Whether the sensor applies them on that very frame is not stated on the pages read
+     (per-frame control); the still's own EXIF in the sidecar shows it (C8).
+   - Shutter priority: the still waits for a frame that shows the shutter (within 15 %) with AE no longer searching.
+   - No answer and no frame showing it within 300 ms: the still goes anyway (counted, `exposureNotSeen`). Refused:
+     the still goes with AE's exposure (counted, `exposureRefused`).
+6. **Back to AE** at COOLDOWN and on every abort: the keys that were set are cleared.
+7. **What is saved:**
+   - the plan in the sidecar (`exposurePlan`: mode, speed, budget, AE's and the plan's shutter, ISO and blur,
+     `underEv`, `limitedBy`, `reason`);
+   - the analysed frame's own exposure and ISO just before the still (`frameExposureMs`, `frameIso`);
+   - the exposure the camera wrote into the still's own EXIF (`stillExposureMs`, `stillIso`, `stillFNumber`), read
+     with the platform ExifInterface from the JPEG bytes. The app's EXIF (which replaces the camera's) now carries
+     ExposureTime, FNumber and ISO (tag 0x8827), so the phone's gallery shows them. ExposureTime is written as 1/N
+     when that is within 0.1 %, as cameras write it.
+   - `capture.exposurePlans` (counts by mode and reason), `exposureNotSeen`, `aeNotSettled`, `exposureRefused` in
+     the stats export.
+8. **Setting** "Shutter and ISO for each object" (Photos section, on by default). Off: no plan; AF and AE still
+   meter on the object. The HUD's `settings:` line shows it. The HUD capture note shows the plan
+   (`#12 1/500 s ISO 800 (manual)`).
+9. **Rule 5 on the phone:** Probe → `capture` now also reports each back camera's exposure and ISO ranges, the
+   largest analog ISO, MANUAL_SENSOR, the AE priority modes and OIS (also for the physical cameras behind the logical
+   one), a sample plan, and checks the exposure fields of the app's EXIF read back the way a still's are.
+
+**The numbers are judgement, not from a source:** 0.5 % of the crop, the 1.25 × threshold, the 1600 fallback, 1 EV,
+200 ms, 300 ms and 0.6 s. They trade sharpness against noise and against delay. Device check C8 asks whether the
+photos are sharper and not too noisy. All are fields of `ExposureConfig`.
+
+**Evidence (automated):**
+- `ExposurePlannerTest` (6): nothing to do keeps AE; a fast object gets the motion shutter with E × ISO kept; the
+  ISO ceiling and the 1 EV limit; the shortest exposure; the 1-still-pixel floor; shutter priority.
+- `AutoCaptureTest` (+8): the order focus → settings → still → back to AE; shutter priority waits for the frames,
+  manual goes on the camera's answer (200 vs 333 ms in CAPTURING on the fake); slow object: nothing changed; the
+  setting off or no exposure control: the Phase 6 behaviour; the 300 ms timeout; AE searching; an abort after the
+  settings returns to AE; a lens without AF.
+- `CaptureFilesTest.exposureReadsBackAndGoesIntoTheSidecar`: ExposureTime, FNumber and ISO read back by
+  metadata-extractor; the sidecar fields.
+- `ExposureControlTest` (Robolectric, SDK 36): the still's exposure read from JPEG bytes by the platform
+  ExifInterface, the reader the phone uses (1/72 s, f/2.6, ISO 475 back exactly; partial and missing EXIF).
+- A re-bind clears any exposure options left from before (the app sent to the background mid-capture: the reset then
+  found no camera).
+- `CaptureReplayTest.publicClipsWithPerObjectExposure` (the 4 clean public clips; the clips carry no exposure, so
+  the frames are given an assumed 1/30 s ISO 200, a dull day; the simulated camera answers at the next frame):
+  - 5 manual plans on captured objects: shutters 4.1–18.5 ms, blur 1.22–6.32 px → 0.25–0.79 px (analysis px);
+    2 objects about to leave got none.
+  - **Captures 8 → 7** (same object 7 → 6). The extra frame per attempt (367 → 400 ms in CAPTURING) shifts the
+    later attempts on the crosswalk clip: one person's still then lands 2 frames deeper into a tracking gap
+    (`lost at the still`). On the phone the answer may come sooner than a frame (not measured).
+- The Phase 6 replay (`publicClips`, no exposure control) is unchanged: 19 captures in 12 runs.
+
+**Risks (device checks):**
+- Whether the control-level options reach the still: C8 compares the sidecar's `stillExposureMs` / `stillIso` with
+  `exposurePlan`. CameraX 1.7.0's future can complete before the repeating request's results show the options (see
+  RESEARCH); the still request is built after the future completes, so it should carry them.
+- During CAPTURING the analysed frames get the manual exposure too (the same brightness, or at most 1 EV darker), and
+  AE restarts at COOLDOWN: a short brightness change in the motion stage is possible.
+- With AE off, the logical camera's own lens choice (for example tele to main in low light) may behave differently.
+  Not documented.
+- A higher ISO means more noise. The trade is sharpness first, up to the analog ceiling.
+
+**Not changed:** the JPEG capture mode (MINIMIZE_LATENCY: for a moving object the delay matters more) and the noise
+reduction and edge modes (their template defaults are not documented). Focus is not moved to where the object will
+be: AF locks on the box when CAPTURING starts.

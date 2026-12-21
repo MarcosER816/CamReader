@@ -225,4 +225,55 @@ class CaptureFilesTest {
         val none = ImageMetadataReader.readMetadata(ByteArrayInputStream(ExifWriter.replaceExif(jpeg(), ExifWriter.app1(fields))))
         assertEquals(null, none.getFirstDirectoryOfType(com.drew.metadata.exif.GpsDirectory::class.java))
     }
+
+    /**
+     * D-054: the still's exposure as the camera recorded it (ExposureTime, FNumber, ISO) is carried into the app's EXIF
+     * (which replaces the camera's) and the sidecar, next to the plan and the frame's own exposure; read back with the
+     * independent reader. Without it nothing is written.
+     */
+    @Test fun exposureReadsBackAndGoesIntoTheSidecar() {
+        for ((ns, txt) in listOf(2_000_000L to "1/500 sec", 33_333_333L to "1/30 sec", 125_000L to "1/8000 sec")) {
+            val out = ExifWriter.replaceExif(jpeg(), ExifWriter.app1(fields.copy(exposureTimeNs = ns, fNumber = 2.6, iso = 800)))
+            val md = ImageMetadataReader.readMetadata(ByteArrayInputStream(out))
+            for (d in md.directories) assertFalse("${d.name}: ${d.errors.toList()}", d.hasErrors())
+            val sub = md.getFirstDirectoryOfType(ExifSubIFDDirectory::class.java)!!
+            println("Exif: " + sub.tags.filter { it.tagType in listOf(0x829A, 0x829D, 0x8827) }.joinToString { "${it.tagName}=${it.description}" })
+            assertEquals(ns / 1e9, sub.getRational(ExifDirectoryBase.TAG_EXPOSURE_TIME).toDouble(), 1e-3 * ns / 1e9)
+            assertEquals(txt, sub.getDescription(ExifDirectoryBase.TAG_EXPOSURE_TIME))
+            assertEquals(2.6, sub.getRational(ExifDirectoryBase.TAG_FNUMBER).toDouble(), 1e-6)
+            assertEquals(800, sub.getInt(ExifDirectoryBase.TAG_ISO_EQUIVALENT))
+            assertEquals(9.0, sub.getRational(ExifDirectoryBase.TAG_FOCAL_LENGTH).toDouble(), 1e-9)
+        }
+        // as cameras write it: 1/N within 0.1 %, else exact (reduced)
+        assertEquals(1L to 72L, ExifWriter.exposureRational(13_888_889L))
+        assertEquals(1L to 667L, ExifWriter.exposureRational(1_500_000L)) // 1/667 s is 0.05 % off
+        assertEquals(3L to 5L, ExifWriter.exposureRational(600_000_000L))
+        assertEquals(3L to 2L, ExifWriter.exposureRational(1_500_000_000L))
+        assertEquals(null, ExifWriter.exposureRational(0L))
+        val none = ImageMetadataReader.readMetadata(ByteArrayInputStream(ExifWriter.replaceExif(jpeg(), ExifWriter.app1(fields))))
+            .getFirstDirectoryOfType(ExifSubIFDDirectory::class.java)!!
+        for (tag in listOf(ExifDirectoryBase.TAG_EXPOSURE_TIME, ExifDirectoryBase.TAG_FNUMBER, ExifDirectoryBase.TAG_ISO_EQUIVALENT)) assertFalse(none.containsTag(tag))
+
+        // one capture: the plan, the frame before the still (1/72 s ISO 470) and the still's own EXIF (1/72 s ISO 475 f/2.6)
+        val m = Motion3d(0.01, 0.0, 0.6, -0.02, 0.01, 0.02, null, Radial.LATERAL, listOf(0.1, 0.0, 0.02))
+        val t = TrackOut(12, TrackState.CONFIRMED, true, 140.0, 60.0, 40.0, 96.0, 48.0, 0.0, 0.0, 0.0, 30, 30, 0, 7, m)
+        val tf = TrackFrame(5_000_000_000L, 320, 240, Intrinsics(549.3164, 549.3164, 159.5, 119.5), listOf(t), emptyMap(), emptyMap(), emptyList(), 0.0)
+        val frame = CaptureFrame(tf, 2.4, "4", 9.0, 90, exposureNs = 13_900_000L, iso = 470, aeState = 2)
+        val still = Still(ByteArray(0), 4096, 3072, 90, 5_010_000_000L, StillExposure(13_888_889L, 2.6, 475))
+        val plan = ExposurePlanner.plan(48.0, 134.4, 12.8, 33_000_000L, 200, SensorLimits(10_000L, 500_000_000L, 50, 6400, 800, true, false, true))
+        val job = CaptureJob(still, 12, frame, t, RectD(1792.0, 768.0, 2304.0, 1996.8), 10.0, 25.0, false, null, emptyMap(), false, exposure = plan)
+        val o = CaptureOutputs.of(job, 4.0 / 3, StillLens("4", 9.0, 2.42), time, "M", "P", "S", "0.9.2", "abc", saveFull = true)
+        for (e in listOf(o.cropExif, o.fullExif)) { assertEquals(13_888_889L, e.exposureTimeNs); assertEquals(2.6, e.fNumber!!, 0.0); assertEquals(475, e.iso) }
+        val sc = o.sidecar
+        assertEquals(plan, sc.exposurePlan)
+        assertEquals(13.9, sc.frameExposureMs!!, 1e-9); assertEquals(470, sc.frameIso)
+        assertEquals(13.888889, sc.stillExposureMs!!, 1e-9); assertEquals(475, sc.stillIso); assertEquals(2.6, sc.stillFNumber!!, 0.0)
+        val text = ProbeJson.encodeToString(CaptureSidecar.serializer(), sc)
+        println(text.lines().filter { "xposure" in it || "Iso" in it || "FNumber" in it || "\"mode\"" in it }.joinToString("\n"))
+        assertEquals(sc, ProbeJson.decodeFromString(CaptureSidecar.serializer(), text))
+        // a still without the camera's EXIF: nothing claimed
+        val bare = CaptureOutputs.of(CaptureJob(Still(ByteArray(0), 4096, 3072, 90, 5_010_000_000L), 12, frame, t, job.boxInStill, 10.0, 25.0, false, null, emptyMap(), false),
+            4.0 / 3, StillLens("4", 9.0, 2.42), time, "M", "P", "S", "0.9.2", "abc", saveFull = false)
+        assertNull(bare.cropExif.exposureTimeNs); assertNull(bare.sidecar.stillExposureMs); assertNull(bare.sidecar.exposurePlan)
+    }
 }

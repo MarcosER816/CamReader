@@ -91,6 +91,17 @@ data class CaptureSidecar(
     val stillClockMismatch: Boolean = false,
     /** Time spent in each state of this capture (ms). */
     val stateMs: Map<String, Double>,
+    /**
+     * D-054: the settings planned for this object (shutter for its speed, ISO; AUTO: left to AE metered on it), the
+     * exposure of the analysed frame just before the still, and what the camera wrote into the still's own EXIF
+     * (the values the photo was really taken with, when the camera records them).
+     */
+    val exposurePlan: ExposurePlan? = null,
+    val frameExposureMs: Double? = null,
+    val frameIso: Int? = null,
+    val stillExposureMs: Double? = null,
+    val stillIso: Int? = null,
+    val stillFNumber: Double? = null,
     /** The object was too far off-centre to zoom: the still is at the survey zoom and the aim arrow was shown. */
     val aimed: Boolean,
 ) {

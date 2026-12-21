@@ -2,13 +2,18 @@ package com.motionscout.camera
 
 import android.content.Context
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.os.Build
 import android.os.SystemClock
 import android.util.Range
 import android.util.Size
+import androidx.camera.camera2.interop.applyCamera2InteropAsync
 import androidx.camera.camera2.interop.camera2Interop
+import androidx.camera.camera2.interop.cameraCharacteristics
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -74,7 +79,7 @@ class SurveyCamera(
      * orientation, like the frames) and triggers an AF scan that locks focus. [onDone] gets whether AF converged and
      * the elapsedRealtime of the answer; CameraX keeps the lock for 3 s, then returns to continuous AF.
      */
-    fun focusOn(xNorm: Float, yNorm: Float, onDone: (Boolean, Long) -> Unit) {
+    fun focusOn(xNorm: Float, yNorm: Float, size: Float = 0.1f, meterExposure: Boolean = false, onDone: (Boolean, Long) -> Unit) {
         // Every path calls onDone once: the caller waits for it before it asks again.
         val cam = camera ?: return onDone(false, SystemClock.elapsedRealtimeNanos())
         val use = analysisUseCase ?: return onDone(false, SystemClock.elapsedRealtimeNanos())
@@ -83,8 +88,12 @@ class SurveyCamera(
             // normalised by the 1 × 1 area; "CameraX will then adjust the final sensor coordinates by aspect ratio of
             // ImageAnalysis" (CameraX docs). The docs do not say whether that is the buffer before rotation: the AF
             // point landing on the object is a device check (D-048). A cancelled or failed action completes with false.
-            val point = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f, use).createPoint(xNorm, yNorm, 0.1f)
-            val action = androidx.camera.core.FocusMeteringAction.Builder(point, androidx.camera.core.FocusMeteringAction.FLAG_AF)
+            // D-054: [size] is the region's width and height as a share of the frame ("the (normalized) percentage of the
+            // sensor width/height", MeteringPointFactory); with [meterExposure] the same region is AE's metering area, so
+            // the object, not the scene around it, sets the exposure (FLAG_AE meters, it does not lock).
+            val point = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f, use).createPoint(xNorm, yNorm, size.coerceIn(0.01f, 1f))
+            val flags = androidx.camera.core.FocusMeteringAction.FLAG_AF or (if (meterExposure) androidx.camera.core.FocusMeteringAction.FLAG_AE else 0)
+            val action = androidx.camera.core.FocusMeteringAction.Builder(point, flags)
                 .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build()
             val f = cam.cameraControl.startFocusAndMetering(action)
             f.addListener({
@@ -99,6 +108,93 @@ class SurveyCamera(
 
     fun cancelFocus() { camera?.cameraControl?.cancelFocusAndMetering() }
 
+    /**
+     * Main thread. D-054: AE metering only (no AF) on a region of the analysis frame, for lenses without autofocus: the
+     * object, not the scene around it, sets the exposure. Fire and forget (CameraX cancels it after 3 s).
+     */
+    fun meterOn(xNorm: Float, yNorm: Float, size: Float) {
+        val cam = camera ?: return
+        val use = analysisUseCase ?: return
+        try {
+            val point = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f, use).createPoint(xNorm, yNorm, size.coerceIn(0.01f, 1f))
+            cam.cameraControl.startFocusAndMetering(
+                androidx.camera.core.FocusMeteringAction.Builder(point, androidx.camera.core.FocusMeteringAction.FLAG_AE)
+                    .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build(),
+            )
+        } catch (e: Exception) {
+            lastError = "meter: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    // ---- D-054: per-object shutter and ISO for the still ----
+
+    /** The bound logical camera's characteristics (read at bind; null before, or if CameraX could not give them). */
+    @Volatile private var logical: CameraCharacteristics? = null
+    private val physicalLimits = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<CameraCharacteristics>>()
+
+    /**
+     * Any thread. What the app may ask of the sensor while physical camera [lensId] is active: the logical camera's
+     * ranges (requests go to it) intersected with the physical camera's (the one that takes the picture; CameraManager,
+     * an advertised physical id of the logical camera, Phase 0). Null: not known (nothing is changed then).
+     */
+    fun exposureLimits(lensId: String?): com.motionscout.capture.SensorLimits? {
+        val l = logical ?: return null
+        val phys = lensId?.let { id ->
+            physicalLimits.getOrPut(id) {
+                java.util.Optional.ofNullable(runCatching { context.getSystemService(CameraManager::class.java).getCameraCharacteristics(id) }.getOrNull())
+            }.orElse(null)
+        }
+        return ExposureControl.limits(l, phys)
+    }
+
+    /** The keys [setExposure] last set (cleared again with the next call). Main thread. */
+    private var exposureKeys: List<CaptureRequest.Key<*>> = emptyList()
+
+    /**
+     * Main thread. D-054: the still's settings for one object, or (null) back to the camera's AE. CameraControl-level
+     * Camera2 options go with every repeating and single request CameraX sends (the frames and the still), until
+     * cleared. MANUAL: AE off, the plan's shutter and ISO, the frame duration kept at the survey's 30 fps.
+     * SHUTTER_PRIORITY (API 36): AE on, the shutter fixed, AE picks the ISO. OIS on for the capture when the lens has it.
+     * Video stabilisation stays off (set again here: control-level options override the session's).
+     */
+    fun setExposure(plan: com.motionscout.capture.ExposurePlan?, applied: (Boolean) -> Unit = {}) {
+        val cam = camera ?: return applied(false)
+        val opts = ArrayList<Pair<CaptureRequest.Key<*>, Any>>()
+        val e = plan?.exposureNs
+        if (plan != null && e != null) {
+            when (plan.mode) {
+                com.motionscout.capture.ExposureMode.MANUAL -> plan.iso?.let { iso ->
+                    opts += CaptureRequest.CONTROL_AE_MODE to CaptureRequest.CONTROL_AE_MODE_OFF
+                    opts += CaptureRequest.SENSOR_EXPOSURE_TIME to e
+                    opts += CaptureRequest.SENSOR_SENSITIVITY to iso
+                    opts += CaptureRequest.SENSOR_FRAME_DURATION to maxOf(FRAME_NS, e)
+                }
+                com.motionscout.capture.ExposureMode.SHUTTER_PRIORITY -> if (Build.VERSION.SDK_INT >= 36) {
+                    opts += CaptureRequest.CONTROL_AE_PRIORITY_MODE to CaptureRequest.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
+                    opts += CaptureRequest.SENSOR_EXPOSURE_TIME to e
+                }
+                com.motionscout.capture.ExposureMode.AUTO -> Unit
+            }
+            if (opts.isNotEmpty() && plan.ois) opts += CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE to CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+        }
+        val clear = exposureKeys
+        exposureKeys = opts.map { it.first }
+        try {
+            val f = cam.cameraControl.applyCamera2InteropAsync {
+                clear.forEach { clearCaptureRequestOption(it) }
+                setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+                @Suppress("UNCHECKED_CAST")
+                for ((k, v) in opts) setCaptureRequestOption(k as CaptureRequest.Key<Any>, v)
+            }
+            // completes once CameraX has the options for its requests (1.7.0 can complete before the repeating request's
+            // result shows them: the still request is built after it, so it carries them; the sidecar's still EXIF checks)
+            f.addListener({ applied(runCatching { f.get() }.isSuccess) }, mainExecutor)
+        } catch (ex: Exception) {
+            lastError = "exposure: ${ex.javaClass.simpleName}: ${ex.message}"
+            applied(false)
+        }
+    }
+
     private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, r: TotalCaptureResult) {
             val ts = r[CaptureResult.SENSOR_TIMESTAMP] ?: return
@@ -109,6 +205,7 @@ class SurveyCamera(
                     focalLengthMm = r[CaptureResult.LENS_FOCAL_LENGTH], focusDistanceDiopters = r[CaptureResult.LENS_FOCUS_DISTANCE],
                     exposureTimeNs = r[CaptureResult.SENSOR_EXPOSURE_TIME], sensitivityIso = r[CaptureResult.SENSOR_SENSITIVITY],
                     frameDurationNs = r[CaptureResult.SENSOR_FRAME_DURATION], afState = r[CaptureResult.CONTROL_AF_STATE],
+                    aeState = r[CaptureResult.CONTROL_AE_STATE],
                 ),
             )
             val now = SystemClock.elapsedRealtimeNanos()
@@ -154,7 +251,8 @@ class SurveyCamera(
                         else {
                             val buf = image.planes[0].buffer
                             val bytes = ByteArray(buf.remaining()).also { buf.get(it) }
-                            com.motionscout.capture.StillResult.Ok(com.motionscout.capture.Still(bytes, image.width, image.height, image.imageInfo.rotationDegrees, image.imageInfo.timestamp))
+                            com.motionscout.capture.StillResult.Ok(com.motionscout.capture.Still(bytes, image.width, image.height, image.imageInfo.rotationDegrees,
+                                image.imageInfo.timestamp, ExposureControl.readStill(bytes))) // D-054: what the still really got
                         }
                     } catch (e: Exception) {
                         com.motionscout.capture.StillResult.Failed("${e.javaClass.simpleName}: ${e.message}")
@@ -214,6 +312,10 @@ class SurveyCamera(
                 // CameraX resets zoom to 1.0 whenever the camera closes (app in background, Share sheet, screen off).
                 // Set it again on every reopen; ZoomGuard catches any other drift.
                 stillSize = still?.resolutionInfo?.resolution
+                logical = runCatching { cam.cameraInfo.cameraCharacteristics }.getOrNull() // D-054: exposure limits
+                // D-054: options set before an unbind (app in the background mid-capture: the reset found no camera)
+                // must not carry AE-off into the survey; clearing keys that are not set does nothing
+                if (exposureKeys.isNotEmpty()) setExposure(null)
                 cam.cameraInfo.cameraState.removeObservers(owner) // a re-bind (auto-capture toggled) must not stack observers
                 cam.cameraInfo.cameraState.observe(owner) { st ->
                     if (st.type == CameraState.Type.OPEN) {
@@ -282,6 +384,8 @@ class SurveyCamera(
         val ANALYSIS_SIZE = Size(1280, 960)
         /** Fixed 30 fps: in the probe's AE range list ("30-30"); prevents low-light drops to 15 fps. */
         const val FPS = 30
+        /** One frame at the survey's 30 fps (ns): the frame duration kept while the exposure is manual (D-054). */
+        const val FRAME_NS = 1_000_000_000L / FPS
         /** Still size when the profile has no JPEG size (the probe's 4:3 maximum on Mark's phone). */
         val STILL_FALLBACK_SIZE = Size(4096, 3072)
     }

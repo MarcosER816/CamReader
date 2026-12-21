@@ -291,6 +291,7 @@ private fun hudLines(s: SurveySession): List<String> {
         s.settings.let { c ->
             "settings: sensitivity ${c.sensitivity.name.lowercase(Locale.US)}  min ${c.minObjectPx} px  zoom cap ${c.maxZoom?.let { String.format(Locale.US, "%.1f×", it) } ?: "optical"}" +
                 "  full still ${if (c.saveFullStill) "on" else "off"}  gps ${if (c.gpsInExif) s.location.note else "off"}" +
+                "  shutter/ISO per object ${if (c.objectExposure) "on" else "off"}" +
                 (if (c.disabled.isNotEmpty()) "  ${c.disabled.size} class(es) off" else "")
         },
         // Phase 7 (D-050): the SeenGallery.

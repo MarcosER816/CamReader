@@ -62,6 +62,11 @@ data class AppSettings(
     val recaptureAfterMin: Int? = null,
     /** Write the phone's position into the photos' EXIF. Off by default; needs the location permission. */
     val gpsInExif: Boolean = false,
+    /**
+     * D-054: shutter and ISO for each object's photo (a shutter short enough for its speed, the ISO raised to keep the
+     * brightness; AE and AF metered on the object). Off: the camera's own exposure, metered on the object.
+     */
+    val objectExposure: Boolean = true,
 ) {
     /** May auto-capture take an object of class [cls] in [region]? An object without a class yet is not filtered here. */
     fun captureAllowed(cls: AppClass?, region: Region?): Boolean = cls == null || key(region ?: Region.UNSURE, cls) !in disabled

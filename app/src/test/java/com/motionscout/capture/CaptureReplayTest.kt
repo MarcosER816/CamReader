@@ -96,10 +96,25 @@ class CaptureReplayTest {
             val switch = lensFor(ratio) != lensFor(pendingZoom?.first ?: zoom)
             pendingZoom = ratio to now + if (switch) 340_000_000L else 100_000_000L
         }
-        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean { pendingFocus = done to now + 200_000_000L; return true }
+        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, sizeNorm: Double, done: (Boolean) -> Unit): Boolean { pendingFocus = done to now + 200_000_000L; return true }
         override fun takePicture(done: (StillResult) -> Unit) { pendingStill = done to now + 150_000_000L }
-        fun beginFrame(ts: Long) { now = ts; pendingZoom?.let { (z, due) -> if (ts >= due) { zoom = z; pendingZoom = null } } }
+        // D-054: with [limits], exposure control. The clips carry no exposure metadata: the frames report a fixed AE
+        // ([aeNs], [aeIso], assumed), and a plan shows in the frames 67 ms (2 frames) after it is asked for.
+        var limits: SensorLimits? = null
+        var aeNs = 33_000_000L; var aeIso = 200
+        var frameNs = aeNs; var frameIso = aeIso
+        private var pendingExposure: Pair<ExposurePlan?, Long>? = null
+        override fun exposureLimits(lensId: String?) = limits
+        override val stillLongSide: Int get() = max(stillW, stillH)
+        private var pendingAnswer: Pair<(Boolean) -> Unit, Long>? = null
+        /** The camera has the settings at the next frame; the frames show them 67 ms (2 frames) after the ask. */
+        override fun setExposure(plan: ExposurePlan?, applied: (Boolean) -> Unit) { pendingExposure = plan to now + 67_000_000L; pendingAnswer = applied to now + 1 }
+        fun beginFrame(ts: Long) {
+            now = ts; pendingZoom?.let { (z, due) -> if (ts >= due) { zoom = z; pendingZoom = null } }
+            pendingExposure?.let { (p, due) -> if (ts >= due) { frameNs = p?.exposureNs ?: aeNs; frameIso = p?.iso ?: aeIso; pendingExposure = null } }
+        }
         fun endFrame(ts: Long) {
+            pendingAnswer?.let { (cb, due) -> if (ts >= due) { pendingAnswer = null; cb(true) } }
             pendingFocus?.let { (cb, due) -> if (ts >= due) { pendingFocus = null; cb(true) } }
             pendingStill?.let { (cb, due) -> if (ts >= due) { pendingStill = null; cb(StillResult.Ok(Still(ByteArray(0), stillW, stillH, rotation, ts))) } }
         }
@@ -110,10 +125,10 @@ class CaptureReplayTest {
 
     class Capture(val trackId: Int, val cls: String, val zoom: Double, val limit: String?, val iou: Double, val sameObject: Boolean, val cropCover: Double, val stateMs: Map<String, Double>,
                   /** Clip time of the still (ms) and the box in the unzoomed frame (work px), to look the capture up in the clip. */
-                  val tMs: Double = 0.0, val box: RectD? = null)
+                  val tMs: Double = 0.0, val box: RectD? = null, val exposure: ExposurePlan? = null)
     class Out(val frames: Int, val zoomedResults: Int, val captures: List<Capture>, val summary: CaptureSummary, val bridged: Int, val zooms: List<Double>)
 
-    private fun replay(id: String, variant: String, augment: (List<Frame>) -> List<Frame>, csv: StringBuilder): Out {
+    private fun replay(id: String, variant: String, augment: (List<Frame>) -> List<Frame>, csv: StringBuilder, limits: SensorLimits? = null): Out {
         val bus = FrameBus(); val clean = ArrayList<Frame>()
         bus.subscribe("collect") { clean += it }
         BundleReader(File(root, "testdata/public/$id.zip")).use { ReplaySource(it, bus).run() }
@@ -139,7 +154,7 @@ class CaptureReplayTest {
         // 2. With auto-capture and the simulated zoom.
         val trace = System.getenv("MOTIONSCOUT_CAPTURE_TRACE")?.split(',')?.contains("$id/$variant") == true
         val rot = frames.first().rotationDegrees
-        val cam = SimCamera(survey, rot)
+        val cam = SimCamera(survey, rot).also { it.limits = limits }
         val engine = MotionEngine(MotionConfig(), { f -> f.meta?.zoomRatio?.let { hFov(it.toDouble()) } }, still)
         val tracking = TrackingStage()
         val aspect = CaptureOutputs.uprightAspect(4.0 / 3.0, rot)
@@ -161,7 +176,7 @@ class CaptureReplayTest {
             val cover = best?.let { box(it).intersect(cropS).area() / max(box(it).area(), 1e-9) } ?: 0.0
             val same = best != null && labelAtPick[job.trackId] == best.id
             val cls = job.label?.cls?.name ?: "?"
-            captures += Capture(job.trackId, cls, z, job.plan?.limit, bi, same, cover, job.stateMs, (job.still.timestampNs - frames.first().timestampNs) / 1e6, boxS)
+            captures += Capture(job.trackId, cls, z, job.plan?.limit, bi, same, cover, job.stateMs, (job.still.timestampNs - frames.first().timestampNs) / 1e6, boxS, job.exposure)
             csv.append(String.format(Locale.US, "%s,%s,%d,%s,%.2f,%s,%.3f,%b,%.3f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", id, variant, job.trackId, cls, z, job.plan?.limit ?: "",
                 bi, same, cover, boxS.left, boxS.top, boxS.right, boxS.bottom, job.stateMs["ZOOMING"] ?: 0.0, job.predictedMs))
         }
@@ -188,7 +203,7 @@ class CaptureReplayTest {
                     }
                 }
                 val before = auto.status.targetId
-                auto.onFrame(CaptureFrame(t.tracks, z, lensFor(z), null, rot, labels))
+                auto.onFrame(CaptureFrame(t.tracks, z, lensFor(z), null, rot, labels, exposureNs = cam.frameNs, iso = cam.frameIso, aeState = 2))
                 val now = auto.status.targetId
                 if (now != null && now != before) labelFrom[now]?.let { labelAtPick[now] = it }
                 if (trace && (auto.status.state != CaptureState.SURVEY || before != null)) {
@@ -214,7 +229,10 @@ class CaptureReplayTest {
             s.recentPlans.joinToString { "%.2f (%s)".format(Locale.US, it.zoom, it.limit) }))
         for (c in captures) println(String.format(Locale.US, "    captured #%d %-8s at %.2f× (%s): IoU with the unzoomed track %.2f, same object %s, crop covers %.0f %% of it; ms %s; t %.0f ms box %s",
             c.trackId, c.cls, c.zoom, c.limit ?: "-", c.iou, if (c.sameObject) "yes" else "no", c.cropCover * 100, c.stateMs.mapValues { "%.0f".format(Locale.US, it.value) },
-            c.tMs, c.box?.let { "%.0f,%.0f,%.0f,%.0f".format(Locale.US, it.left, it.top, it.right, it.bottom) } ?: "-"))
+            c.tMs, c.box?.let { "%.0f,%.0f,%.0f,%.0f".format(Locale.US, it.left, it.top, it.right, it.bottom) } ?: "-") +
+            (c.exposure?.let { p -> String.format(Locale.US, "; exposure %s (%s), %.0f px/s, blur %.2f → %.2f px (budget %.2f)%s", p.describe(), p.reason, p.speedPxS,
+                p.aeBlurPx ?: Double.NaN, p.planBlurPx ?: Double.NaN, p.blurBudgetPx, p.limitedBy?.let { ", $it" } ?: "") } ?: ""))
+        if (limits != null) println("    exposure plans ${s.exposurePlans}, not seen in time ${s.exposureNotSeen}, AE not settled ${s.aeNotSettled}")
         return Out(frames.size, results, captures, s, tracking.bridged, zooms)
     }
 
@@ -239,5 +257,27 @@ class CaptureReplayTest {
             assertTrue("every frame after the first gives a result or is a restart", o.zoomedResults > 0)
             assertEquals("captures in the summary", o.captures.size, o.summary.captures)
         }
+    }
+
+    /**
+     * D-054 on real trajectories: the clean clips again with per-object exposure on a camera with manual control, the
+     * frames at an assumed 1/30 s ISO 200 (a dull day or dusk: the clips have no exposure metadata). Shows the speeds
+     * and shutters the plans pick for real objects at the zoom used, and what the waits (AE settle, settings showing
+     * in the frames) do to the captures.
+     */
+    @Test fun publicClipsWithPerObjectExposure() {
+        val limits = SensorLimits(10_000L, 500_000_000L, 50, 6400, 800, manualSensor = true, shutterPriority = false, ois = true)
+        val csv = StringBuilder()
+        val pairs = ids.map { id -> replay(id, "clean", { it }, csv) to replay(id, "clean+ex", { it }, csv, limits) }
+        val off = pairs.flatMap { it.first.captures }; val on = pairs.flatMap { it.second.captures }
+        val plans = on.mapNotNull { it.exposure }
+        val manual = plans.filter { it.mode == ExposureMode.MANUAL }
+        println(String.format(Locale.US, "exposure off: %d captures (same object %d); on: %d captures (same object %d); plans %s; manual shutters %s ms; blur %s → %s px",
+            off.size, off.count { it.sameObject }, on.size, on.count { it.sameObject },
+            plans.groupingBy { "${it.mode} ${it.reason}" }.eachCount(),
+            manual.map { "%.1f".format(Locale.US, it.exposureNs!! / 1e6) }, manual.map { "%.2f".format(Locale.US, it.aeBlurPx) }, manual.map { "%.2f".format(Locale.US, it.planBlurPx) }))
+        assertTrue("every capture with exposure control has a plan", on.all { it.exposure != null })
+        for (p in manual) assertTrue("blur within budget unless the ISO ceiling stopped it: $p", p.planBlurPx!! <= p.blurBudgetPx + 1e-6 || p.limitedBy == "iso ceiling")
+        for (o in pairs.map { it.second }) assertEquals(o.captures.size, o.summary.captures)
     }
 }

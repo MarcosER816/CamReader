@@ -549,3 +549,59 @@ tool's summary of a page it shortened, so their wording is not checked against t
   "YYYY:MM:DD"), 0x001F GPSHPositioningError (RATIONAL, m). IFD0 points to the GPS IFD with tag 0x8825. Checked by
   reading the result back with metadata-extractor 2.22.0 (`CaptureFilesTest.gpsReadsBackWithAnIndependentReader`:
   position to 1e-6°, date and time, altitude ref, accuracy).
+
+## Per-object exposure for the still (checked 2026-12-21, D-054)
+Quotes marked **(verbatim, re-read)** were read word for word on the page on 2026-12-21 for this note. The others
+come from an earlier reading the same day and the pages' summaries; the long Camera2 reference pages (over 200k
+characters) were not re-read in full.
+- **Camera2 keys** (all present in the platform android.jar 37.1, checked with `javap`):
+  - `CaptureRequest.SENSOR_EXPOSURE_TIME` (ns), `SENSOR_SENSITIVITY` (ISO), `SENSOR_FRAME_DURATION` (ns): used when AE
+    is off (CONTROL_AE_MODE OFF or CONTROL_MODE OFF), or the matching AE priority mode. Not re-read.
+  - `CaptureRequest.CONTROL_AE_PRIORITY_MODE` (API 36): OFF "Disable AE priority mode."; SENSOR_EXPOSURE_TIME_PRIORITY
+    "The camera device's auto-exposure routine is active and prioritizes the application-selected exposure time
+    (`android.sensor.exposureTime`)." **(verbatim, re-read)**. Effective only with CONTROL_MODE AUTO and an AE ON
+    mode (page summary).
+  - `CameraCharacteristics.CONTROL_AE_AVAILABLE_PRIORITY_MODES` (API 36): "If no AE priority modes are available for
+    a device, this will only list OFF." (page summary).
+  - `SENSOR_INFO_EXPOSURE_TIME_RANGE`, `SENSOR_INFO_SENSITIVITY_RANGE`, `SENSOR_MAX_ANALOG_SENSITIVITY` ("Maximum
+    sensitivity that is implemented purely through analog gain", the page's table row), `LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION`,
+    `LENS_OPTICAL_STABILIZATION_MODE_ON`.
+  - MANUAL_SENSOR: "The camera device can be manually controlled (3A algorithms such as auto-exposure, and auto-focus
+    can be bypassed)." **(verbatim, re-read)**
+  - Not found on the pages read: whether a FULL / LEVEL_3 camera applies a request's manual exposure on that
+    request's own frame (per-frame control). The app does not rely on it: the sidecar records the still's own EXIF.
+  - https://developer.android.com/reference/android/hardware/camera2/CaptureRequest ,
+    https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics ,
+    https://developer.android.com/reference/android/hardware/camera2/CameraMetadata
+- **CameraX 1.7.0 Camera2 interop** (https://developer.android.com/jetpack/androidx/releases/camera , 1.7.0 of
+  November 18, 2026):
+  - "Deprecated legacy Camera2Interop V1 classes (`Camera2Interop.Extender`, `Camera2CameraControl`,
+    `Camera2CameraInfo`, and `CaptureRequestOptions`)." Replacements include "`CameraControl.applyCamera2Interop()`
+    (suspend) and `CameraControl.applyCamera2InteropAsync()`" and "`Camera2Interop.getCameraCharacteristics(CameraInfo)`
+    (`CameraInfo.cameraCharacteristics`)" **(verbatim, re-read)**.
+  - 1.8.0-alpha01 (December 16, 2026): "Fixed an issue where `Camera2CameraControl` and `applyInteropAsync` returned
+    `ListenableFuture`s could complete before repeating `CaptureCallback`s invoked for the same frame."
+    **(verbatim, re-read)**. So in 1.7.0 the future completing does not prove the frames show the options yet; the
+    app waits for the frames only in shutter-priority mode and records the still's own EXIF.
+  - `applyCamera2InteropAsync` (https://developer.android.com/reference/kotlin/androidx/camera/camera2/interop/package-summary):
+    "This overwrites options set with `SessionConfigCamera2Interop` via
+    `androidx.camera.core.SessionConfig.Builder.setInterop` (or `SessionConfig.Builder.camera2Interop`)." "Subsequent
+    calls to `applyCamera2InteropAsync` update parameters incrementally without clearing previously set keys, unless
+    explicitly cleared using `CameraControlCamera2Interop.clearCaptureRequestOption` or
+    `CameraControlCamera2Interop.clearAllCaptureRequestOptions`." "Options configured within a single `block` are
+    applied atomically in a single repeating capture request update." **(verbatim, re-read)**
+  - The options reach the still: `Camera2CameraControl.addCaptureRequestOptions`: "The values will be submitted with
+    every repeating and single capture requests issued by CameraX, which may result in unexpected behavior depends on
+    the values being applied." **(verbatim, re-read)**
+    https://developer.android.com/reference/androidx/camera/camera2/interop/Camera2CameraControl . The bytecode of
+    camera-camera2 1.7.0 (`javap`): `CameraControlCamera2Configurator` writes into the same interop config as
+    `Camera2CameraControl`; `Camera2InteropEx.applyCamera2InteropAsync(CameraControl, Function1)` and
+    `getCameraCharacteristics(CameraInfo)` are the Kotlin extensions; neither carries an opt-in annotation.
+- **FocusMeteringAction:** FLAG_AF, FLAG_AE, FLAG_AWB; `MeteringPointFactory.createPoint(x, y, size)`, size "the
+  (normalized) percentage of the sensor width/height" (earlier reading).
+  https://developer.android.com/reference/androidx/camera/core/FocusMeteringAction ,
+  https://developer.android.com/reference/androidx/camera/core/MeteringPointFactory
+- **Reading the still's EXIF:** the platform `android.media.ExifInterface(InputStream)` with `TAG_EXPOSURE_TIME`
+  (seconds), `TAG_F_NUMBER` and `TAG_ISO_SPEED_RATINGS` (tag 0x8827; the platform android.jar 37.1 has no
+  `TAG_PHOTOGRAPHIC_SENSITIVITY`, which is AndroidX's name for the same tag). EXIF 0x829A ExposureTime and 0x829D
+  FNumber are RATIONAL, 0x8827 SHORT; read back with metadata-extractor 2.22.0 in `CaptureFilesTest`.

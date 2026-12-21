@@ -94,6 +94,8 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit, askLocation: (onRes
 
             Section("Photos")
             Toggle("Save the full still too", s.saveFullStill, "save-full") { set(s.copy(saveFullStill = !s.saveFullStill)) }
+            Toggle("Shutter and ISO for each object", s.objectExposure, "object-exposure") { set(s.copy(objectExposure = !s.objectExposure)) }
+            Text("A shutter short enough for the object's speed, the ISO raised to keep the brightness.", style = MaterialTheme.typography.bodySmall)
             Toggle("GPS position in EXIF", s.gpsInExif, "gps-exif") {
                 if (s.gpsInExif) set(s.copy(gpsInExif = false))
                 else askLocation { ok ->

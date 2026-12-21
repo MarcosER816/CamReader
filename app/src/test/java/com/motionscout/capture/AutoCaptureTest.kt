@@ -41,19 +41,46 @@ class AutoCaptureTest {
         private var pendingFocus: Pair<(Boolean) -> Unit, Int>? = null
         private var pendingStill: Pair<(StillResult) -> Unit, Int>? = null
         override fun setZoom(ratio: Double) { zoomCalls += ratio; if (answersZoom) pendingZoom = ratio to zoomFrames }
-        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean {
+        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, sizeNorm: Double, done: (Boolean) -> Unit): Boolean {
             if (!hasAf) return false
-            focusCalls++; if (answersFocus) pendingFocus = done to focusFrames
+            focusCalls++; events += "focus"; searching = aeSearchingFrames; if (answersFocus) pendingFocus = done to focusFrames
             return true
         }
         override fun takePicture(done: (StillResult) -> Unit) {
-            stillCalls++
+            stillCalls++; events += "still"
             if (answersStill) pendingStill = done to stillFrames else if (stillLateFrames >= 0) pendingStill = done to stillLateFrames
         }
-        /** Start of a frame: the zoom that frame shows. */
-        fun beginFrame() { pendingZoom = pendingZoom?.let { (z, n) -> if (n <= 1) { zoom = z; null } else z to n - 1 } }
+        // D-054: exposure control. [limits] null: none (the default: the Phase 6 tests run as before). The frames show
+        // AE's 1/30 s at ISO 200 (a dim scene) until a plan arrives, [exposureFrames] frames after it is asked for; the
+        // first [aeSearchingFrames] frames after the focus call report AE_STATE_SEARCHING.
+        var limits: SensorLimits? = null
+        var exposureFrames = 2; var aeSearchingFrames = 0
+        var aeExposureNs = 33_000_000L; var aeIso = 200
+        val exposureCalls = ArrayList<ExposurePlan?>(); val events = ArrayList<String>()
+        var frameExposureNs = aeExposureNs; var frameIso = aeIso; var aeState = 2
+        private var pendingExposure: Pair<ExposurePlan?, Int>? = null
+        private var searching = 0
+        override fun exposureLimits(lensId: String?) = limits
+        override val stillLongSide: Int get() = 4096
+        /** The camera's answer to setExposure comes after [answerFrames] frames ([answersExposure] false: never). */
+        var answerFrames = 1; var answersExposure = true; var exposureOk = true
+        private var pendingAnswer: Pair<(Boolean) -> Unit, Int>? = null
+        override fun setExposure(plan: ExposurePlan?, applied: (Boolean) -> Unit) {
+            exposureCalls += plan; events += if (plan == null) "reset" else "exposure"; pendingExposure = plan to exposureFrames
+            if (answersExposure) pendingAnswer = applied to answerFrames
+        }
+        /** Start of a frame: the zoom (and exposure) that frame shows. */
+        fun beginFrame() {
+            pendingZoom = pendingZoom?.let { (z, n) -> if (n <= 1) { zoom = z; null } else z to n - 1 }
+            pendingExposure = pendingExposure?.let { (p, n) ->
+                if (n <= 1) { frameExposureNs = p?.exposureNs ?: aeExposureNs; frameIso = p?.iso ?: if (p != null) (aeExposureNs * aeIso / p.exposureNs!!).toInt() else aeIso; null }
+                else p to n - 1
+            }
+            aeState = if (searching > 0) { searching--; 1 } else 2
+        }
         /** After the frame was handled: callbacks that are due, with the exposure time of this frame. */
         fun endFrame(ts: Long) {
+            pendingAnswer?.let { (cb, n) -> if (n <= 1) { pendingAnswer = null; cb(exposureOk) } else pendingAnswer = cb to n - 1 }
             pendingFocus?.let { (cb, n) -> if (n <= 1) { pendingFocus = null; cb(true) } else pendingFocus = cb to n - 1 }
             pendingStill?.let { (cb, n) -> if (n <= 1) { pendingStill = null; cb(StillResult.Ok(Still(ByteArray(0), 4096, 3072, 90, ts))) } else pendingStill = cb to n - 1 }
         }
@@ -123,7 +150,7 @@ class AutoCaptureTest {
                 f(objs.indices.minBy { k -> val b = boxAt(objs[k], t, z); hypot(b.cx - tr.cx, b.cy - tr.cy) })
             } ?: labelCls
             val labels = if (label) tf.tracks.associate { tr -> val c = clsOf(tr); tr.id to TrackLabel(c, if (c == AppClass.UNKNOWN) 0.0 else 3.0, Region.GROUND, c.label, 0) } else emptyMap()
-            auto.onFrame(CaptureFrame(tf, z, if (z >= tele) "4" else if (z >= 1.0) "2" else "3", 9.0, 90, labels))
+            auto.onFrame(CaptureFrame(tf, z, if (z >= tele) "4" else if (z >= 1.0) "2" else "3", 9.0, 90, labels, exposureNs = cam.frameExposureNs, iso = cam.frameIso, aeState = cam.aeState))
             cam.endFrame(ts)
         }
         // true box of object k at the frame time ts, in the still (× 12.8)
@@ -349,5 +376,113 @@ class AutoCaptureTest {
         val (right, up) = tf.shown.sortedBy { it.cx }
         assertEquals((w - right.cx) / right.vx, auto.exitTime(right, w, h), 0.05)
         assertEquals(Double.POSITIVE_INFINITY, auto.exitTime(up, w, h), 0.0) // 4.7 s > the 3 s horizon
+    }
+
+    // ---- D-054: per-object shutter and ISO ----
+
+    private val manual = SensorLimits(10_000L, 500_000_000L, 50, 6400, 800, manualSensor = true, shutterPriority = false, ois = true)
+
+    /**
+     * A walker at 12 px/s (survey) is 48 px/s at 2.4×; its crop (96 px box + 2 × 20 %) allows 0.67 px of blur: 1/72 s.
+     * AE's 1/30 s would smear it 1.6 px. The plan: 1/72 s at ISO ≈ 475 (same brightness), set after AF and before the
+     * still, which waits for the frames to show it; the camera goes back to AE in COOLDOWN.
+     */
+    @Test fun movingObjectGetsAShorterShutterBeforeTheStill() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual })
+        val job = r.jobs.single()
+        val p = job.exposure!!
+        println("plan $p  ${p.describe()}  events ${r.cam.events}  summary ${r.auto.summary()}")
+        assertEquals(ExposureMode.MANUAL, p.mode)
+        assertEquals("motion", p.reason)
+        assertTrue("speed ${p.speedPxS}", p.speedPxS in 40.0..56.0)
+        assertTrue("shorter than AE's: ${p.exposureNs}", p.exposureNs!! < 33_000_000L / 1.25)
+        assertEquals("brightness kept (exposure × ISO)", 33_000_000.0 * 200, p.exposureNs.toDouble() * p.iso!!, 0.02 * 33_000_000.0 * 200)
+        assertTrue("blur within the budget", p.planBlurPx!! <= p.blurBudgetPx + 1e-9)
+        assertEquals(listOf("focus", "exposure", "still", "reset"), r.cam.events)
+        assertEquals(p, r.cam.exposureCalls.first()); assertEquals(null, r.cam.exposureCalls.last())
+        val s = r.auto.summary()
+        assertEquals(mapOf("MANUAL motion" to 1), s.exposurePlans)
+        assertEquals("the frames showed it before the still", 0, s.exposureNotSeen)
+    }
+
+    /**
+     * Shutter priority (no manual control): AE picks the ISO for the new shutter, so the still waits for frames that
+     * show the shutter with AE no longer searching, even after the camera has answered.
+     */
+    @Test fun shutterPriorityWaitsForTheFrames() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual.copy(manualSensor = false, shutterPriority = true); it.exposureFrames = 5 })
+        val p = r.jobs.single().exposure!!
+        assertEquals(ExposureMode.SHUTTER_PRIORITY, p.mode)
+        assertEquals(null, p.iso)
+        assertEquals(0, r.auto.summary().exposureNotSeen)
+        val m = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.exposureFrames = 5 })
+        val waited = r.jobs.single().stateMs["CAPTURING"]!! - m.jobs.single().stateMs["CAPTURING"]!!
+        println("CAPTURING: shutter priority ${r.jobs.single().stateMs["CAPTURING"]} ms, manual ${m.jobs.single().stateMs["CAPTURING"]} ms")
+        assertTrue("shutter priority waits for the frames, manual goes on the camera's answer: $waited ms", waited > 60.0)
+    }
+
+    /** Manual: the still goes on the camera's answer, before the frames show the settings (they lag by pipeline depth). */
+    @Test fun manualStillGoesOnTheCamerasAnswer() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.exposureFrames = 10_000 })
+        assertEquals(1, r.jobs.size)
+        assertEquals(0, r.auto.summary().exposureNotSeen)
+        assertTrue("no 300 ms wait: ${r.jobs.single().stateMs}", r.jobs.single().stateMs["CAPTURING"]!! < 300.0)
+        // refused: the still goes at once with AE's exposure, counted
+        val x = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.exposureOk = false })
+        assertEquals(1, x.jobs.size); assertEquals(1, x.auto.summary().exposureRefused)
+        assertEquals(listOf("focus", "exposure", "still", "reset"), x.cam.events)
+    }
+
+    /** A slow object: AE's shutter is already sharp enough, nothing is changed and the still is not delayed. */
+    @Test fun slowObjectKeepsTheCamerasExposure() {
+        val r = run(listOf(Obj(165.0, 118.0, 1.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual })
+        val p = r.jobs.single().exposure!!
+        assertEquals(ExposureMode.AUTO, p.mode); assertEquals("AE shutter sharp enough", p.reason)
+        assertTrue(r.cam.exposureCalls.isEmpty())
+        assertEquals(listOf("focus", "still"), r.cam.events)
+    }
+
+    /** Without exposure control (the default fake, or the setting off) nothing is planned: the Phase 6 behaviour. */
+    @Test fun noExposureControlOrSettingOffChangesNothing() {
+        val a = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150)
+        assertEquals(null, a.jobs.single().exposure); assertTrue(a.cam.exposureCalls.isEmpty())
+        val b = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, cfg = AutoCaptureConfig(exposure = ExposureConfig(enabled = false)), setup = { it.limits = manual })
+        assertEquals(null, b.jobs.single().exposure); assertTrue(b.cam.exposureCalls.isEmpty())
+    }
+
+    /** No answer from the camera and frames that never show the settings: the still after applyWait anyway (counted), and AE comes back. */
+    @Test fun exposureThatNeverShowsStillCaptures() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.exposureFrames = 10_000; it.answersExposure = false })
+        assertEquals(1, r.jobs.size)
+        val s = r.auto.summary()
+        assertEquals(1, s.exposureNotSeen)
+        assertEquals(listOf("focus", "exposure", "still", "reset"), r.cam.events)
+        val st = r.jobs.single().stateMs["CAPTURING"]!!
+        assertTrue("CAPTURING $st ms includes the 300 ms wait", st >= 300.0)
+    }
+
+    /** AE still searching after AF: wait for it (up to 200 ms); always searching: plan anyway, counted. */
+    @Test fun searchingAeIsWaitedFor() {
+        val a = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.aeSearchingFrames = 4 })
+        assertEquals(0, a.auto.summary().aeNotSettled); assertEquals(ExposureMode.MANUAL, a.jobs.single().exposure!!.mode)
+        val b = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.aeSearchingFrames = 10_000 })
+        assertEquals(1, b.auto.summary().aeNotSettled); assertEquals(1, b.jobs.size)
+    }
+
+    /** An abort after the settings were set (no still) also returns the camera to AE. */
+    @Test fun abortAfterExposureReturnsToAe() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.answersStill = false })
+        assertTrue(r.jobs.isEmpty())
+        assertTrue(r.auto.summary().aborts.toString(), r.auto.summary().aborts.keys.any { it.startsWith("no still") })
+        val ev = r.cam.events
+        assertTrue(ev.toString(), ev.count { it == "exposure" } >= 1 && ev.count { it == "exposure" } == ev.count { it == "reset" })
+        assertEquals("reset", ev.last { it == "exposure" || it == "reset" })
+    }
+
+    /** A lens without AF: no AF, but the plan is still made (AE meters on the object through the session). */
+    @Test fun lensWithoutAfStillGetsAPlan() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual; it.hasAf = false })
+        assertEquals(ExposureMode.MANUAL, r.jobs.single().exposure!!.mode)
+        assertEquals(listOf("exposure", "still", "reset"), r.cam.events)
     }
 }

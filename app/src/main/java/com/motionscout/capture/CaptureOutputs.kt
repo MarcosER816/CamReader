@@ -53,8 +53,10 @@ class CaptureOutputs(
                 append(String.format(Locale.US, " zoom %.2fx", zoom))
                 lens.id?.let { append(" lens ").append(it) }
             }
+            val cam = s.camera
             fun exif(orientation: Int, w: Int, h: Int, f35: Int?, dz: Double?) = ExifFields(make, model, software, time, orientation, w, h,
-                lens.focalLengthMm, f35, dz, UUID.randomUUID().toString().replace("-", ""), description)
+                lens.focalLengthMm, f35, dz, UUID.randomUUID().toString().replace("-", ""), description,
+                exposureTimeNs = cam?.exposureTimeNs, fNumber = cam?.fNumber, iso = cam?.iso)
             // The crop's field of view: same focal length in px over a smaller image (upscaling scales both alike).
             val cropExif = exif(1, crop.outWidth, crop.outHeight, fxStill?.let { CaptureNames.focal35mm(it, crop.width, crop.height) }, digital?.let { it * cropZoom })
             val fullExif = exif(ExifWriter.orientationFor(s.rotationDegrees), s.width, s.height, fxStill?.let { CaptureNames.focal35mm(it, s.width, s.height) }, digital)
@@ -72,6 +74,8 @@ class CaptureOutputs(
                 cropInFull = listOf(cropUp.left, cropUp.top, cropUp.right, cropUp.bottom).map { Math.round(it).toInt() },
                 cropUpscale = crop.upscale, clipped = crop.clipped, predictedMs = job.predictedMs, predictSigmaPx = job.predictSigmaPx,
                 stillClockMismatch = job.clockMismatch, stateMs = job.stateMs, aimed = job.aimed,
+                exposurePlan = job.exposure, frameExposureMs = fr.exposureNs?.let { it / 1e6 }, frameIso = fr.iso,
+                stillExposureMs = cam?.exposureTimeNs?.let { it / 1e6 }, stillIso = cam?.iso, stillFNumber = cam?.fNumber,
             )
             return CaptureOutputs(base, crop, cropExif, fullExif, sidecar)
         }

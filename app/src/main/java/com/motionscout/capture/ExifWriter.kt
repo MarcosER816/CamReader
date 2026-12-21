@@ -50,6 +50,13 @@ data class ExifFields(
     val description: String?,
     /** The GPS IFD (Phase 9); null: none. */
     val gps: GpsFix? = null,
+    /**
+     * D-054: the still's exposure time (ns), f-number and ISO, as the camera recorded them in its own EXIF (which this
+     * EXIF replaces); null: not known, not written.
+     */
+    val exposureTimeNs: Long? = null,
+    val fNumber: Double? = null,
+    val iso: Int? = null,
 )
 
 /**
@@ -103,6 +110,10 @@ object ExifWriter {
         f.focalLengthMm?.let { exif += rational(0x920A, it) }
         f.digitalZoomRatio?.let { exif += rational(0xA404, it) }
         f.focalLength35mm?.let { exif += short(0xA405, it.coerceIn(0, 0xFFFF)) }
+        // D-054: ExposureTime (s), FNumber, PhotographicSensitivity
+        f.exposureTimeNs?.let { exposureRational(it) }?.let { (n, d) -> exif += Entry(0x829A, RATIONAL, 1, le32(n.toInt()) + le32(d.toInt())) }
+        f.fNumber?.let { exif += rational(0x829D, it) }
+        f.iso?.let { exif += short(0x8827, it.coerceIn(0, 0xFFFF)) }
         f.uniqueId?.let { require(it.length == 32 && it.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' }) { "ImageUniqueID: 32 hex" }; exif += ascii(0xA420, it) }
 
         val gps = f.gps?.let { gpsEntries(it) }
@@ -228,6 +239,20 @@ object ExifWriter {
     }
 
     private fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xFF
+
+    /**
+     * D-054: an exposure time (ns) as the EXIF rational of seconds, the way cameras write it: 1/N when that is within
+     * 0.1 % (33 333 333 ns → 1/30), else ns / 1e9 reduced (exact up to 4.29 s). Null: not representable.
+     */
+    internal fun exposureRational(ns: Long): Pair<Long, Long>? {
+        if (ns !in 1..0xFFFF_FFFFL) return null
+        var a = ns; var b = 1_000_000_000L
+        while (b != 0L) { val r = a % b; a = b; b = r }
+        val n = ns / a; val d = 1_000_000_000L / a
+        if (n == 1L || ns >= 1_000_000_000L) return n to d
+        val inv = Math.round(1e9 / ns)
+        return if (inv >= 1 && kotlin.math.abs(1e9 / inv - ns) <= 1e-3 * ns) 1L to inv else n to d
+    }
 
     private const val EXIF_POINTER = 0x8769
     private const val GPS_POINTER = 0x8825

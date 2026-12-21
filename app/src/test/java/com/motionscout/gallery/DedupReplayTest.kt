@@ -136,7 +136,7 @@ class DedupReplayTest {
         private var now = 0L
         private var pending: Pair<(StillResult) -> Unit, Long>? = null
         override fun setZoom(ratio: Double) {}
-        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, done: (Boolean) -> Unit): Boolean = false
+        override fun focus(trackId: Int, xNorm: Double, yNorm: Double, sizeNorm: Double, done: (Boolean) -> Unit): Boolean = false
         override fun takePicture(done: (StillResult) -> Unit) { pending = done to now + 150_000_000L }
         fun frame(ts: Long) { now = ts; pending?.let { (cb, due) -> if (ts >= due) { pending = null; cb(StillResult.Ok(Still(ByteArray(0), 1280, 960, 0, ts))) } } }
     }
