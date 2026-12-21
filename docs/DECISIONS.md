@@ -1765,4 +1765,5 @@ be: AF locks on the box when CAPTURING starts.
 **CI note (same day):** the first CI run on the D-054 commit (run 50826326966) failed before building: on the runner
 image, `apt-get update` exited 100 because packages.microsoft.com answered 403, although the Ubuntu indexes were
 fetched. The Mesa step now carries on after a failed update and still fails if the packages cannot be installed
-(`.github/workflows/ci.yml`). Nothing in the build or tests changed.
+(`.github/workflows/ci.yml`). Nothing in the build or tests changed. The next run (50826622066, `5e7d986`) fetched
+every index (the fallback was not needed) and passed: 316 tests, 0 failures.

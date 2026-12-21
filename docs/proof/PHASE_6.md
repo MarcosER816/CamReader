@@ -346,6 +346,8 @@ after the photo. The still's own exposure goes into the app's EXIF and the sidec
   65 classes. Then two lint warnings it found (InlinedApi, UseKtx) and one Kotlin warning were fixed: lint is back to
   12, the same as 0.9.1, with 0 Kotlin warnings; `ExposureControlTest` was added (316 tests) and the re-bind clean-up.
   The CI run on the commit is the proof of the final state.
+- **CI run 50826622066 on `5e7d986`** (the D-054 commit `0ea7ef7` plus the CI apt fix): success, BUILD SUCCESSFUL in
+  16 m 40 s, 316 tests, 0 failures, 3 skipped, 66 classes.
 
 ### Public clips with per-object exposure (`CaptureReplayTest.publicClipsWithPerObjectExposure`, informational)
 The 4 clean clips, with and without exposure control. The clips carry no exposure metadata: the frames are given an
