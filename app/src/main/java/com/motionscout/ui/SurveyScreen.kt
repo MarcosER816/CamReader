@@ -58,7 +58,7 @@ private const val CLIP_SECONDS = 10
  * survey zoom (widest FOV), debug HUD, the debug clip recorder and (Phase 2) the motion overlay.
  */
 @Composable
-fun SurveyScreen(activity: ComponentActivity, onOpenProbe: () -> Unit) {
+fun SurveyScreen(activity: ComponentActivity, onOpen: (String) -> Unit) {
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
@@ -79,7 +79,7 @@ fun SurveyScreen(activity: ComponentActivity, onOpenProbe: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (granted) {
-            SurveyContent(activity, onOpenProbe)
+            SurveyContent(activity, onOpen)
         } else {
             // Rationale; after a refusal Android may stop showing the dialog, so offer app settings too.
             val blocked = asked && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
@@ -102,7 +102,7 @@ fun SurveyScreen(activity: ComponentActivity, onOpenProbe: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) {
+private fun SurveyContent(activity: ComponentActivity, onOpen: (String) -> Unit) {
     val session = remember { SurveySession(activity.applicationContext) }
     val view = LocalView.current
     val log = remember { mutableStateListOf<String>() }
@@ -182,7 +182,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
             }
         },
     )
-    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks, distances, captureStatus)
+    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks, distances, captureStatus, session.settings.overlay)
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
         Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
@@ -246,14 +246,18 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                     session.recaptureAfterMin = next; recapture = next
                     note(if (next == null) "re-capture: never in this session" else "re-capture: after $next min")
                 }) { Text(recapture?.let { "Re-capture ${it} min" } ?: "Re-capture off") }
-                OutlinedButton(enabled = !recording, onClick = onOpenProbe) { Text("Probe") }
+                OutlinedButton(enabled = !recording, onClick = { onOpen("probe") }) { Text("Probe") }
+                // Phase 9 (D-052): settings, the saved captures, versions and licences.
+                OutlinedButton(enabled = !recording, onClick = { onOpen("settings") }) { Text("Settings") }
+                OutlinedButton(enabled = !recording, onClick = { onOpen("gallery") }) { Text("Gallery") }
+                OutlinedButton(enabled = !recording, onClick = { onOpen("about") }) { Text("About") }
             }
         }
     }
 }
 
 /** "Allow re-capture after N minutes" choices (Phase 7, D-050): off (the default), then 1, 5, 15, 60 minutes. */
-private val RECAPTURE_STEPS: List<Int?> = listOf(null, 1, 5, 15, 60)
+private val RECAPTURE_STEPS: List<Int?> = com.motionscout.settings.AppSettings.RECAPTURE
 
 private fun hudLines(s: SurveySession): List<String> {
     val st = s.stats
@@ -282,6 +286,12 @@ private fun hudLines(s: SurveySession): List<String> {
             if (!s.autoCaptureOn && c.state == com.motionscout.capture.CaptureState.SURVEY) "capture: off"
             else "capture: ${c.state}" + (c.targetId?.let { " #$it" } ?: "") + (c.zoomAsked?.let { String.format(Locale.US, " → %.2f×", it) } ?: "") +
                 "  captured ${c.captured}  still ${s.camera.stillSize?.let { "${it.width}x${it.height}" } ?: "–"}" + (c.note?.let { "  ($it)" } ?: "")
+        },
+        // Phase 9 (D-052): the settings in force (changed on the Settings screen).
+        s.settings.let { c ->
+            "settings: sensitivity ${c.sensitivity.name.lowercase(Locale.US)}  min ${c.minObjectPx} px  zoom cap ${c.maxZoom?.let { String.format(Locale.US, "%.1f×", it) } ?: "optical"}" +
+                "  full still ${if (c.saveFullStill) "on" else "off"}  gps ${if (c.gpsInExif) s.location.note else "off"}" +
+                (if (c.disabled.isNotEmpty()) "  ${c.disabled.size} class(es) off" else "")
         },
         // Phase 7 (D-050): the SeenGallery.
         s.gallery.summary().let { g ->

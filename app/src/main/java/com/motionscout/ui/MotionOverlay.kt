@@ -42,12 +42,15 @@ private val Aim = Color(0xFFFFEA00)
  * thin = briefly not seen, predicted) and candidate (yellow) boxes. Boxes are at least 36 px on screen.
  * Phase 3 (D-044): each box's class from the detectors (amber "unknown" for a mover no detector names) and its region
  * (sky / water; ground is not marked).
+ * Phase 9 (D-052): [layers] switches each part off (mask, flow, boxes, ids, vectors, predictions, distance).
  */
 @Composable
 fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap(), tracks: TrackFrame? = null,
-                  distances: Map<Int, com.motionscout.distance.TrackDistance> = emptyMap(), capture: com.motionscout.capture.CaptureStatus? = null) {
-    val maskImage: ImageBitmap? = remember(result) {
-        result?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
+                  distances: Map<Int, com.motionscout.distance.TrackDistance> = emptyMap(), capture: com.motionscout.capture.CaptureStatus? = null,
+                  layers: com.motionscout.settings.OverlayLayers = com.motionscout.settings.OverlayLayers()) {
+    // Phase 9 (D-052): each layer can be switched off in the settings; the mask bitmap is not even built then.
+    val maskImage: ImageBitmap? = remember(result, layers.mask) {
+        result?.takeIf { layers.mask }?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
             val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, 1f, 1f)
             Bitmap.createBitmap(g.uprightMask(r.mask, MaskTint), g.uprightWidth, g.uprightHeight, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
@@ -61,7 +64,7 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                 dstSize = IntSize((g.uprightWidth * g.scale).toInt(), (g.uprightHeight * g.scale).toInt()))
         }
         val a = r.arrows
-        var i = 0
+        var i = if (layers.flow) 0 else a.size
         while (i + 3 < a.size) {
             val (x, y) = g.toView(a[i], a[i + 1]); val (dx, dy) = g.vectorToView(a[i + 2] * 4f, a[i + 3] * 4f)
             if (hypot(dx, dy) > 1f) drawLine(Arrow, Offset(x, y), Offset(x + dx, y + dy), strokeWidth = 3f)
@@ -110,12 +113,12 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                 val b = g.boxToView(t.x, t.y, t.w, t.h, minSide = 36f)
                 // Phase 6: the auto-capture target, in green around the box
                 if (capture != null && capture.targetId == t.id) drawRect(Target, Offset(b[0] - 10f, b[1] - 10f), Size(b[2] - b[0] + 20f, b[3] - b[1] + 20f), style = Stroke(6f))
-                drawRect(if (lost) Confirmed.copy(alpha = 0.6f) else Confirmed, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]),
+                if (layers.boxes) drawRect(if (lost) Confirmed.copy(alpha = 0.6f) else Confirmed, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]),
                     style = Stroke(if (lost) 3f else 5f, pathEffect = if (lost) LostDash else null))
                 val (cx, cy) = g.toView(t.cx.toFloat(), t.cy.toFloat())
                 val (dx, dy) = g.vectorToView((t.vx * 0.5).toFloat(), (t.vy * 0.5).toFloat())
-                if (!lost) drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
-                if (!lost) for (p in tracks.path(t.id)) {
+                if (!lost && layers.vectors) drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
+                if (!lost && layers.predictions) for (p in tracks.path(t.id)) {
                     val (px, py) = g.toView(p.cx.toFloat(), p.cy.toFloat())
                     drawCircle(PathDot, radius = 6f, center = Offset(px, py))
                 }
@@ -127,19 +130,19 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                     Radial.LATERAL -> ""
                 }
                 // Phase 5 (D-048): distance ± σ (straight line from the phone) once its σ is small enough.
-                val dist = distances[t.id]?.takeIf { it.shown }?.let { String.format(java.util.Locale.US, " %.1f±%.1fm", it.rangeM, it.rangeSigmaM) } ?: ""
+                val dist = distances[t.id]?.takeIf { it.shown && layers.distance }?.let { String.format(java.util.Locale.US, " %.1f±%.1fm", it.rangeM, it.rangeSigmaM) } ?: ""
                 val shot = if (capture != null && t.id in capture.capturedIds) " ✓" else ""
-                val text = "#${t.id}" + (cls?.let { " $it" } ?: "") + dist + radial + shot + if (lost) " (lost)" else ""
-                label(t.x, t.y, t.w, t.h, text, if (l?.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint)
+                val text = if (layers.ids) "#${t.id}" + (cls?.let { " $it" } ?: "") + dist + radial + shot + if (lost) " (lost)" else "" else dist.trim()
+                if (text.isNotEmpty()) label(t.x, t.y, t.w, t.h, text, if (l?.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint)
             }
             return@Canvas
         }
         r.blobs.forEach { b ->
             // Same box whether seen this frame or kept at its predicted place (D-041); a kept one is only a little fainter.
-            box(b.x, b.y, b.w, b.h, if (b.missed > 0) Confirmed.copy(alpha = 0.7f) else Confirmed, 5f)
+            if (layers.boxes) box(b.x, b.y, b.w, b.h, if (b.missed > 0) Confirmed.copy(alpha = 0.7f) else Confirmed, 5f)
             val (cx, cy) = g.toView(b.cx.toFloat(), b.cy.toFloat()); val (dx, dy) = g.vectorToView(b.flowDx.toFloat() * 8f, b.flowDy.toFloat() * 8f)
-            drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
-            labels[b.id]?.let { l ->
+            if (layers.vectors) drawLine(Confirmed, Offset(cx, cy), Offset(cx + dx, cy + dy), strokeWidth = 6f)
+            labels[b.id]?.takeIf { layers.ids }?.let { l ->
                 val text = l.cls.label + when (l.region) { Region.SKY -> " · sky"; Region.WATER -> " · water"; else -> "" }
                 val r0 = g.boxToView(b.x, b.y, b.w, b.h, minSide = 36f)
                 val paint = if (l.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint

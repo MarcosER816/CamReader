@@ -2,18 +2,31 @@ package com.motionscout
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.motionscout.camera.LiveLocation
+import com.motionscout.gallery.MediaStoreCaptures
+import com.motionscout.settings.PrefsSettingsStore
+import com.motionscout.ui.AboutScreen
+import com.motionscout.ui.GalleryScreen
 import com.motionscout.ui.ProbeScreen
+import com.motionscout.ui.SettingsScreen
 import com.motionscout.ui.SurveyScreen
 
-/** Two screens: Survey (default; Phase 1 preview + HUD + clip recorder) and the Phase 0 Camera Probe. */
+/**
+ * Screens: Survey (default: preview, HUD, overlay, auto-capture), the Phase 0 Camera Probe, and Phase 9's Settings,
+ * Gallery and About (D-052). Leaving the survey screen closes its camera session; coming back opens a new one with the
+ * current settings.
+ */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,12 +35,28 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                var screen by rememberSaveable { mutableStateOf("survey") }
+                var screen by rememberSaveable { mutableStateOf(SURVEY) }
+                val back = { screen = SURVEY }
                 when (screen) {
-                    "probe" -> ProbeScreen(this) { screen = "survey" }
-                    else -> SurveyScreen(this) { screen = "probe" }
+                    "probe" -> ProbeScreen(this) { screen = SURVEY }
+                    "settings" -> {
+                        val store = remember { PrefsSettingsStore(applicationContext) }
+                        var pending by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+                        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+                            pending?.invoke(r.values.any { it }); pending = null
+                        }
+                        SettingsScreen(store, back) { onResult ->
+                            if (LiveLocation.granted(applicationContext)) onResult(true)
+                            else { pending = onResult; ask.launch(LiveLocation.PERMISSIONS) }
+                        }
+                    }
+                    "gallery" -> GalleryScreen(remember { MediaStoreCaptures(applicationContext) }, back)
+                    "about" -> AboutScreen(back)
+                    else -> SurveyScreen(this) { screen = it }
                 }
             }
         }
     }
+
+    private companion object { const val SURVEY = "survey" }
 }

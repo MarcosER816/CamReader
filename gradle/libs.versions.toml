@@ -21,6 +21,8 @@ metadataExtractor = "2.22.0"
 # (Maven Central, 2026-12-16). Room 3.x (androidx.room3, KMP, coroutines only) exists; 2.8 keeps the plain Android API.
 room = "2.8.5"
 ksp = "2.3.16"
+# Phase 9 (D-052): Compose UI tests on the JVM. Robolectric 4.18.1 (Maven Central, latest stable, 2026-11-18; MIT).
+robolectric = "4.18.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -48,6 +50,9 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 junit = { module = "junit:junit", version.ref = "junit" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+# Versions from the Compose BOM (1.13.1 in 2026.12.00).
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadataExtractor" }
 
 [plugins]

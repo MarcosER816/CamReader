@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- No INTERNET permission: everything runs on-device and offline (MASTER_PROMPT rule 7). -->
+    <!-- Phase 9 review (D-052): CameraX camera-view → camera-video → media3-common adds ACCESS_NETWORK_STATE; the app
+         uses no networking, so the merge drops it (NoNetworkPermissionTest guards this). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Gyro above 200 Hz needs this (normal permission) on Android 12+. -->
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
 
+    <!-- Phase 9 (D-052): only for the "GPS in EXIF" setting (off by default); asked when it is turned on. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <application
         android:dataExtractionRules="@xml/data_extraction_rules"

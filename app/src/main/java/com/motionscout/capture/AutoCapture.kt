@@ -186,6 +186,19 @@ data class CaptureSummary(
  * Driven by [onFrame] (motion thread); camera callbacks may come on any thread: everything is synchronised, and a
  * callback from an attempt that has ended (token) is ignored.
  */
+/**
+ * Phase 9 (D-052): what the user lets auto-capture take: [allow] by class and region (an object without a label yet
+ * comes with nulls), objects whose box's shorter side is at least [minObjectPx] px of a [REFERENCE_WIDTH]-px-wide frame,
+ * and zooms up to [maxZoom] (null: the optical maximum).
+ */
+class CaptureFilter(
+    val allow: (AppClass?, com.motionscout.detect.Region?) -> Boolean = { _, _ -> true },
+    val minObjectPx: Int = 0,
+    val maxZoom: Double? = null,
+) {
+    companion object { const val REFERENCE_WIDTH = 1280 }
+}
+
 class AutoCapture(
     private val camera: CaptureCamera,
     val surveyZoom: Double,
@@ -224,6 +237,10 @@ class AutoCapture(
      * finishes (its photo is small next to the stop margin).
      */
     @Volatile var hold: String? = null
+    /** Phase 9 (D-052): the user's capture settings (classes per region, smallest object, zoom cap). */
+    @Volatile var filter: CaptureFilter = CaptureFilter()
+    /** The highest zoom a plan may ask for: the optical maximum, or the user's cap (never below the survey zoom). */
+    val zoomMax: Double get() = filter.maxZoom?.coerceIn(surveyZoom, opticalMax) ?: opticalMax
     /** The target's √(w·h) at [planZoom], refreshed while the frames are at the plan's zoom. */
     private var planSize: Double? = null
     private var planZoom: Double? = null
@@ -291,9 +308,10 @@ class AutoCapture(
         if (!t.seen) { if (planning > cfg.candidateTimeoutNs) abort("not seen while planning"); return }
         val boxes = listOf(zoomLatencyMs, zoomLatencyMs + cfg.captureLatencyMs).mapNotNull { f.tracks.predict(t.id, it) }
         if (boxes.isEmpty()) return abort("no prediction")
-        val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, opticalMax, cfg.zoom)
-        // Short of the optical max with time to spare: wait a frame, the prediction may narrow (it costs nothing yet).
-        if (p.zoom < opticalMax - 1e-9 && planning < cfg.candidateTimeoutNs && exitTime(t, f.tracks.width, f.tracks.height) > cfg.settleExitS) return
+        val zMax = zoomMax
+        val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, zMax, cfg.zoom)
+        // Short of the zoom limit with time to spare: wait a frame, the prediction may narrow (it costs nothing yet).
+        if (p.zoom < zMax - 1e-9 && planning < cfg.candidateTimeoutNs && exitTime(t, f.tracks.width, f.tracks.height) > cfg.settleExitS) return
         plan = p; stats.plan(p); noteSize(t, p.fromZoom)
         if (p.zooms) {
             zoomAsked = p.zoom
@@ -345,7 +363,7 @@ class AutoCapture(
         val left = max(0.0, zoomLatencyMs - waitedNs / 1e6)
         val boxes = listOf(left, left + cfg.captureLatencyMs).mapNotNull { f.tracks.predict(t.id, it) }
         if (boxes.isEmpty()) return
-        val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, z, surveyZoom, opticalMax, cfg.zoom)
+        val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, z, surveyZoom, zoomMax, cfg.zoom)
         if (p.zoom >= asked * (1 - cfg.replanDrop)) return
         replans++; stats.replans++
         val next = if (p.zooms) p.zoom else z
@@ -470,9 +488,13 @@ class AutoCapture(
 
     private fun pick(f: CaptureFrame): TrackOut? {
         val w = f.tracks.width; val h = f.tracks.height
+        val fl = filter
+        // Phase 9: the smallest side in px of the reference width (the settings speak of a 1280-wide frame)
+        val minSide = fl.minObjectPx.toDouble() * w / CaptureFilter.REFERENCE_WIDTH
         return f.tracks.shown.filter { t ->
             t.state == TrackState.CONFIRMED && t.seen && t.hits >= cfg.minHits && t.id !in captured && (attemptsBy[t.id] ?: 0) < cfg.maxAttempts &&
                 (!cfg.requireLabel || f.labels[t.id]?.cls.let { it != null && it != AppClass.UNKNOWN }) &&
+                min(t.w, t.h) >= minSide && f.labels[t.id].let { l -> fl.allow(l?.cls, l?.region) } &&
                 dedup?.status(t.id) != com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE
         }.minWithOrNull(compareBy<TrackOut>({ exitTime(it, w, h) }, { hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
     }

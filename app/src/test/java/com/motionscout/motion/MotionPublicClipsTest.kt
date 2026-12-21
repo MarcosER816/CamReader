@@ -4,6 +4,7 @@ import com.motionscout.bundle.BundleReader
 import com.motionscout.pipeline.Frame
 import com.motionscout.pipeline.FrameBus
 import com.motionscout.pipeline.ReplaySource
+import com.motionscout.settings.withSensitivity
 import com.motionscout.testing.FrameAugment
 import com.motionscout.testing.TestOpenCv
 import org.junit.Assert.assertEquals
@@ -69,6 +70,30 @@ class MotionPublicClipsTest {
                 // translation gives parallax a homography cannot model, and the followed truck in appleton barely moves
                 // relative to the camera (D-034).
                 if (id in STILL) assertTrue("$id [$name] longest track", (tracks.values.maxOrNull() ?: 0) >= 20)
+            }
+        }
+    }
+
+    /**
+     * Phase 9 (D-052): the motion-sensitivity setting on the two still-camera clips, clean and with σ8 noise. Lower
+     * sensitivity (higher noise multiples) must mark fewer motion pixels and higher more; at Low the moving cars must
+     * still be tracked for 2/3 s (the setting trims noise, not the objects).
+     */
+    @Test fun sensitivityChangesHowMuchMotionCounts() {
+        for (id in STILL) {
+            val clean = frames(id)
+            for ((name, fs) in listOf("clean" to clean, "noise σ8" to clean.map { FrameAugment.gaussian(it, 8.0, seed = (it.timestampNs / 1000).toInt()) })) {
+                val px = com.motionscout.settings.Sensitivity.entries.associateWith { sens ->
+                    val engine = MotionEngine(MotionConfig(parallaxFilter = System.getenv("MOTIONSCOUT_NO_PARALLAX") == null).withSensitivity(sens))
+                    val rs = fs.map { engine.process(it) }
+                    val maskPx = rs.filterNotNull().sumOf { r -> r.mask.count { it.toInt() != 0 }.toLong() }
+                    val tracks = rs.filterNotNull().flatMap { it.blobs }.groupingBy { it.id }.eachCount()
+                    println("$id [$name] ${sens.name}: mask px $maskPx, blob-frames ${tracks.values.sum()}, tracks ${tracks.size}, longest ${tracks.values.maxOrNull() ?: 0}")
+                    if (sens == com.motionscout.settings.Sensitivity.LOW) assertTrue("$id [$name] Low still tracks the cars", (tracks.values.maxOrNull() ?: 0) >= 20)
+                    maskPx
+                }
+                val (low, normal, high) = com.motionscout.settings.Sensitivity.entries.map { px.getValue(it) }
+                assertTrue("$id [$name] mask px low $low < normal $normal < high $high", low < normal && normal < high)
             }
         }
     }

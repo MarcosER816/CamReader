@@ -182,4 +182,38 @@ class CaptureFilesTest {
         assertEquals(2.4, sc.zoomUsed!!, 0.0); assertEquals("20261220_140307_045_person_12_full.jpg", sc.fullFile)
         assertTrue(o.fullExif.description!!.startsWith("MotionScout person #12 10.3+-0.7 m zoom 2.40x lens 4"))
     }
+
+    /**
+     * Phase 9 (D-052): "GPS in EXIF" writes a GPS IFD (pointer 0x8825 in IFD0) that an independent reader decodes to
+     * the same position, altitude, accuracy and UTC time; without a fix there is no GPS directory at all.
+     */
+    @Test fun gpsReadsBackWithAnIndependentReader() {
+        val fixMs = time.toInstant().toEpochMilli() - 1500
+        for (g in listOf(
+            GpsFix(47.3769123, 8.5417456, 408.4, 3.9, fixMs),
+            GpsFix(-33.8567844, -151.2152967, -2.5, null, fixMs), // southern and western hemisphere, below sea level
+            GpsFix(51.5, -0.12, null, 12.0, fixMs), // no MSL altitude: none written
+        )) {
+            val out = ExifWriter.replaceExif(jpeg(), ExifWriter.app1(fields.copy(gps = g)))
+            val md = ImageMetadataReader.readMetadata(ByteArrayInputStream(out))
+            for (d in md.directories) assertFalse("${d.name}: ${d.errors.toList()}", d.hasErrors())
+            val gps = md.getFirstDirectoryOfType(com.drew.metadata.exif.GpsDirectory::class.java)!!
+            println("GPS: " + gps.tags.joinToString { "${it.tagName}=${it.description}" })
+            val loc = gps.geoLocation!!
+            // 1/1000 arc-second steps: < 0.02 m
+            assertEquals(g.latitudeDeg, loc.latitude, 1e-6)
+            assertEquals(g.longitudeDeg, loc.longitude, 1e-6)
+            assertEquals(java.time.Instant.ofEpochMilli(fixMs), gps.gpsDate!!.toInstant())
+            if (g.altitudeMslM != null) {
+                val sign = if (gps.getInt(com.drew.metadata.exif.GpsDirectory.TAG_ALTITUDE_REF) == 1) -1 else 1
+                assertEquals(g.altitudeMslM, sign * gps.getRational(com.drew.metadata.exif.GpsDirectory.TAG_ALTITUDE).toDouble(), 1e-3)
+            } else assertFalse(gps.containsTag(com.drew.metadata.exif.GpsDirectory.TAG_ALTITUDE))
+            if (g.accuracyM != null) assertEquals(g.accuracyM, gps.getRational(com.drew.metadata.exif.GpsDirectory.TAG_H_POSITIONING_ERROR).toDouble(), 1e-3)
+            // the other directories are unchanged by the GPS IFD next to them
+            assertEquals(6, md.getFirstDirectoryOfType(ExifIFD0Directory::class.java)!!.getInt(ExifDirectoryBase.TAG_ORIENTATION))
+            assertEquals(9.0, md.getFirstDirectoryOfType(ExifSubIFDDirectory::class.java)!!.getRational(ExifDirectoryBase.TAG_FOCAL_LENGTH).toDouble(), 1e-9)
+        }
+        val none = ImageMetadataReader.readMetadata(ByteArrayInputStream(ExifWriter.replaceExif(jpeg(), ExifWriter.app1(fields))))
+        assertEquals(null, none.getFirstDirectoryOfType(com.drew.metadata.exif.GpsDirectory::class.java))
+    }
 }

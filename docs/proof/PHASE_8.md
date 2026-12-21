@@ -4,7 +4,7 @@ Status: **AWAITING DEVICE VERIFICATION**. The automated proof is below. Device c
 [DEVICE_CHECKS.md](../DEVICE_CHECKS.md) are Mark's, deferred with the Phase 2–7 checks (D-045). **The 15-minute soak
 (P1) is MASTER_PROMPT's device proof: its metrics JSON goes into the "Device soak" section below when Mark runs it.**
 
-- Code: commit `<phase 8 commit>`, version `0.8.0-phase8` (versionCode 18).
+- Code: commit `65327ec`, version `0.8.0-phase8` (versionCode 18).
 - Full local run 2026-12-21 (`--rerun-tasks`, `MOTIONSCOUT_REQUIRE_GPU_TEST=1`), on the code before the review pass:
   `./gradlew assembleDebug testDebugUnitTest lintDebug` BUILD SUCCESSFUL in 23 m 1 s. **273 tests, 0 failures, 0
   errors, 3 skipped** (the local-only private-clip tests): Phase 7's 256 and 17 new (`DegradePolicyTest` 8,
@@ -12,7 +12,7 @@ Status: **AWAITING DEVICE VERIFICATION**. The automated proof is below. Device c
   warnings 0. Lint 0 errors, 11 warnings (Phase 7's 3 `UseKtx` fixed; none in the new code).
 - After the review pass: `assembleDebug` + `testDebugUnitTest --tests 'com.motionscout.perf.*'`: 16 tests, 0
   failures, 0 Kotlin warnings. The whole suite on the committed code runs in CI.
-- CI: recorded with the Phase 9 commit.
+- CI: run 50752910095 on `65327ec` green (BUILD SUCCESSFUL in 17 m 36 s; 273 tests, 0 failures, 0 errors, 3 skipped).
 - Design, numbers and limits: D-051. Sources: RESEARCH.md, "Phase 8 NPU, thermal and lifecycle".
 
 ## What was built

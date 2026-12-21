@@ -41,6 +41,8 @@ class CaptureSaver(
     private val onSaved: (CaptureRecord) -> Unit,
 ) {
     @Volatile var saveFull = true
+    /** Phase 9 (D-052): the phone's recent position for the photos' EXIF; null (the default): no GPS is written. */
+    @Volatile var location: (() -> com.motionscout.capture.GpsFix?)? = null
     private val exec: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "capture-save") }
 
     fun enqueue(job: CaptureJob) { exec.execute { onSaved(save(job)) } }
@@ -61,10 +63,11 @@ class CaptureSaver(
         } catch (e: Exception) {
             return CaptureRecord("?", job.trackId, null, null, null, job.frame.zoom, job.frame.lensId, null, null, null, emptyList(), ms(t0), "plan: ${e.message}")
         }
+        val gps = location?.let { l -> runCatching { l() }.getOrNull() }
         var crop: Uri? = null; var full: Uri? = null; var side: Uri? = null
         val error = try {
-            crop = insertImage(CaptureNames.crop(out.base), cropJpeg(job, out), wallMs)
-            if (saveFull) full = insertImage(CaptureNames.full(out.base), ExifWriter.replaceExif(job.still.jpeg, ExifWriter.app1(out.fullExif)), wallMs)
+            crop = insertImage(CaptureNames.crop(out.base), cropJpeg(job, out, gps), wallMs)
+            if (saveFull) full = insertImage(CaptureNames.full(out.base), ExifWriter.replaceExif(job.still.jpeg, ExifWriter.app1(out.fullExif.copy(gps = gps))), wallMs)
             side = insertDownload(CaptureNames.sidecar(out.base), ProbeJson.encodeToString(CaptureSidecar.serializer(), out.sidecar).toByteArray())
             null
         } catch (e: Exception) {
@@ -75,7 +78,7 @@ class CaptureSaver(
             out.sidecar.physicalCameraId, crop?.toString(), full?.toString(), side?.toString(), listOf(p.left, p.top, p.right, p.bottom), ms(t0), error)
     }
 
-    private fun cropJpeg(job: CaptureJob, out: CaptureOutputs): ByteArray {
+    private fun cropJpeg(job: CaptureJob, out: CaptureOutputs, gps: com.motionscout.capture.GpsFix?): ByteArray {
         val p = out.crop
         val dec = BitmapRegionDecoder.newInstance(job.still.jpeg, 0, job.still.jpeg.size)
         val region = try { dec.decodeRegion(Rect(p.left, p.top, p.right, p.bottom), null) } finally { dec.recycle() }
@@ -90,7 +93,7 @@ class CaptureSaver(
         val w = upright.width; val h = upright.height
         if (upright !== region) upright.recycle()
         region.recycle()
-        return ExifWriter.replaceExif(bytes, ExifWriter.app1(out.cropExif.copy(width = w, height = h)))
+        return ExifWriter.replaceExif(bytes, ExifWriter.app1(out.cropExif.copy(width = w, height = h, gps = gps)))
     }
 
     private fun insertImage(name: String, bytes: ByteArray, takenMs: Long): Uri {

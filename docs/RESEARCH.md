@@ -519,3 +519,33 @@ tool's summary of a page it shortened, so their wording is not checked against t
   ERROR_CAMERA_FATAL_ERROR 6, ERROR_DO_NOT_DISTURB_MODE_ENABLED 7, ERROR_CAMERA_REMOVED 8.
   https://developer.android.com/reference/androidx/camera/core/CameraState
 
+
+## Phase 9 settings, gallery, GPS EXIF and UI tests (checked 2026-12-21, D-052)
+- **Robolectric** `org.robolectric:robolectric` **4.18.1**, the latest stable on Maven Central (4.19-beta-1 also
+  exists); POM licence MIT; POM last-modified 2026-11-18.
+  https://repo1.maven.org/maven2/org/robolectric/robolectric/maven-metadata.xml
+  - For SDK 36 it fetches `org.robolectric:android-all-instrumented:16-robolectric-13921718-2-i7` (219,890,011
+    bytes) at test time; seen in `~/.m2` after the first run.
+  - `17-robolectric-*` jars (API 37) exist too. The tests pin `@Config(sdk = [36])`, the app's targetSdk.
+- **Compose UI test** `androidx.compose.ui:ui-test-junit4` **1.13.1**, from the Compose BOM 2026.12.00 (its POM
+  lists it). https://dl.google.com/android/maven2/androidx/compose/compose-bom/2026.12.00/compose-bom-2026.12.00.pom
+  - `ui-test-manifest` 1.13.1 was read and not used: its AndroidManifest.xml declares
+    `androidx.activity.ComponentActivity` with `android:exported="true"` (D-052).
+- **Platform APIs**, all present in the platform android.jar (javap). Lint's NewApi check runs on them at minSdk 34.
+  - **Location:** `LocationManager.FUSED_PROVIDER`, `hasProvider(String)`,
+    `requestLocationUpdates(String, long, float, Executor, LocationListener)`; `Location.hasMslAltitude()` and
+    `getMslAltitudeMeters()` ("Mean Sea Level altitude", API 34), separate from `getAltitude()` ("above the WGS84
+    reference ellipsoid") — both quoted from the reference page.
+  - **Thumbnails:** `ContentResolver.loadThumbnail(Uri, Size, CancellationSignal)`.
+  - Docs: https://developer.android.com/reference/android/location/Location#getMslAltitudeMeters() ,
+    https://developer.android.com/reference/android/location/LocationManager ,
+    https://developer.android.com/training/data-storage/shared/media : "you don't need storage-related permissions
+    to access and modify media files that [your app owns]"; after an uninstall and reinstall "the system considers
+    the file to be attributed to the previously installed version of the app". The page does not mention deleting;
+    deleting the app's own captures is device check U6.
+- **EXIF GPS IFD:** EXIF 2.32 / CIPA DC-008 tags 0x0000 GPSVersionID (BYTE ×4, 2.3.0.0), 0x0001/0x0003 latitude and
+  longitude refs (ASCII N/S, E/W), 0x0002/0x0004 (RATIONAL ×3, d/m/s), 0x0005 GPSAltitudeRef (BYTE, 0 above / 1 below
+  sea level), 0x0006 GPSAltitude, 0x0007 GPSTimeStamp (RATIONAL ×3, UTC), 0x001D GPSDateStamp (ASCII
+  "YYYY:MM:DD"), 0x001F GPSHPositioningError (RATIONAL, m). IFD0 points to the GPS IFD with tag 0x8825. Checked by
+  reading the result back with metadata-extractor 2.22.0 (`CaptureFilesTest.gpsReadsBackWithAnIndependentReader`:
+  position to 1e-6°, date and time, altitude ref, accuracy).

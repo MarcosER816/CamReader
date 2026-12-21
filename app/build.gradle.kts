@@ -18,10 +18,17 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.8.0-phase8"
+        versionCode = 19
+        versionName = "0.9.0-phase9"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+        // Phase 9 (D-052): the About screen's library versions, straight from gradle/libs.versions.toml.
+        mapOf(
+            "KOTLIN" to libs.versions.kotlin, "COMPOSE_BOM" to libs.versions.composeBom, "ACTIVITY_COMPOSE" to libs.versions.activityCompose,
+            "LIFECYCLE" to libs.versions.lifecycle, "CORE_KTX" to libs.versions.coreKtx, "CAMERAX" to libs.versions.camerax,
+            "LITERT" to libs.versions.litert, "OPENCV" to libs.versions.opencv, "SERIALIZATION" to libs.versions.serialization,
+            "ROOM" to libs.versions.room,
+        ).forEach { (k, v) -> buildConfigField("String", "V_$k", "\"${v.get()}\"") }
     }
 
     buildTypes {
@@ -43,7 +50,11 @@ android {
         noCompress += "tflite"
     }
 
-    testOptions { unitTests.isReturnDefaultValues = false }
+    testOptions {
+        unitTests.isReturnDefaultValues = false
+        // Phase 9 (D-052): the Compose UI tests run on Robolectric, which needs the merged resources and manifest.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 val opencvTestNatives = configurations.create("opencvTestNatives")
@@ -74,6 +85,11 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.metadata.extractor)
+    // Phase 9 (D-052): Compose UI tests on the JVM (Robolectric). The activity they host is declared by the tests
+    // (ComposeTestActivity), not by ui-test-manifest, which would put an exported activity into the phone's APK.
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
     // D-037: the GPU change stage's shaders run in the JVM tests through LWJGL on Mesa's software GPU (EGL, GLES 3.1).
     testImplementation(libs.lwjgl)
     testImplementation(libs.lwjgl.opengles)

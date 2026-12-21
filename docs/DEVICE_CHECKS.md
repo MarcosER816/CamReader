@@ -18,6 +18,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
 | 8 | 0.8.0-phase8 (D-051) | P1 15-minute street soak (export JSON), P2 heat level in the HUD, P3 NPU in the probe, P4 Home / screen off / another camera app / permission, P5 export logs | "Phase 8" below |
+| 9 | 0.9.0-phase9 (D-052) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About | "Phase 9" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -423,4 +424,48 @@ What is new on the screen:
 | P3 NPU: deviceSupported / libraryReady / NPU runs ok? / NPU vs GPU ms / matchesExpected | |
 | P4 (a) Home / (b) screen off / (c) other camera app / (d) permission | |
 | P5 log shows the events? | |
+
+## Phase 9 — UI, settings, gallery (build 0.9.0-phase9, D-052; also runs the Phase 2–8 checks)
+What is new on the screen: the survey screen has **`Settings`**, **`Gallery`** and **`About`** buttons. A new HUD
+line shows the settings in force: `settings: sensitivity normal  min 0 px  zoom cap optical  full still on  gps off`.
+Settings take effect when you come back to the survey screen (the camera restarts then).
+
+1. Install the build named in [STATUS.md](STATUS.md) (0.9.0-phase9 or later).
+2. **U1 — Overlay layers.** Settings → Overlay, switch off one layer at a time and go back to Survey with something
+   moving in view: Motion mask (red tint), Flow arrows (cyan), Boxes, IDs and classes, Velocity vectors (red line
+   from the centre), Predicted paths (white dots), Distance. Does exactly that part disappear each time, and the
+   rest stay? Switch them all on again.
+3. **U2 — Settings survive a restart.** Change three settings (for example Sensitivity Low, Smallest object 16 px,
+   Highest zoom 1.5×). Close MotionScout from the recent-apps screen, open it again, open Settings: are the three
+   still set? Does the HUD `settings:` line show them?
+4. **U3 — Sensitivity while walking.** Walk the same 20 m as in the Phase 2 B1 check, once at Normal and once at
+   Low. About how many false boxes appear on still things each time (none / few / many)? Do real moving people and
+   cars still get a box at Low?
+5. **U4 — Capture settings** (outdoors, `Detect on`, `Auto ON`):
+   - (a) Settings → Ground: untick **person**. Does a person walking past get no zoom and no photo, while a car
+     still does? Tick it again.
+   - (b) Highest zoom **1.5×**: during a capture, does the HUD `zoom` stay at or below 1.50?
+   - (c) Save the full still **off**: does a new capture save only `<name>.jpg` and its `.json` (no `_full.jpg`)?
+   - (d) Smallest object **64 px**: are far-away people (small boxes) left alone?
+6. **U5 — GPS in EXIF.** Settings → GPS position in EXIF → on. Does Android ask for the location permission (choose
+   "While using the app")? Outdoors, make a capture, then open that photo in the phone's own Gallery app → Details:
+   does it show the place? Then switch GPS off, make another capture: no place in its details?
+7. **U6 — Gallery.** `Gallery`: are your captures listed newest first, with a picture, `class #id`, distance, zoom
+   and time? Tap one: are its files listed? **Share** → is the share sheet shown with the photos and the `.json`?
+   (Close it without sending if you like.) **Delete** one you don't need → it asks first, then it is gone from the
+   list and from the phone's Gallery app.
+8. **U7 — About.** Does it show `0.9.0-phase9`, the libraries and the five model files with their licences?
+9. Phases 2–8 checks as listed above.
+
+**Paste back:**
+
+| Check | Result |
+|---|---|
+| U1 each layer switches off alone? (which not) | |
+| U2 settings after the restart / HUD line | |
+| U3 false boxes walking: Normal / Low; moving things still boxed at Low? | |
+| U4 (a) person off / (b) zoom ≤ 1.5 / (c) no full still / (d) small ones left alone | |
+| U5 permission asked? / place in the photo / none when off | |
+| U6 list + pictures / share sheet / delete | |
+| U7 About correct? | |
 

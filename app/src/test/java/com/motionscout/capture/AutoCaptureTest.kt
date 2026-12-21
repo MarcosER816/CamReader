@@ -65,13 +65,15 @@ class AutoCaptureTest {
      * Phase 2 id per zoom step, reported once Phase 2 has seen it 3 frames (it restarts its tracks on a lens switch).
      */
     private fun run(objs: List<Obj>, frames: Int, cfg: AutoCaptureConfig = AutoCaptureConfig(), label: Boolean = true, vanishOnZoom: Boolean = false,
-                    shrinkAfterZoom: Double = 0.0, dedup: com.motionscout.gallery.DedupCheck? = null, setup: (FakeCamera) -> Unit = {}): Run {
+                    shrinkAfterZoom: Double = 0.0, dedup: com.motionscout.gallery.DedupCheck? = null, filter: CaptureFilter = CaptureFilter(),
+                    setup: (FakeCamera) -> Unit = {}): Run {
         val cam = FakeCamera(survey).also(setup)
         val jobs = ArrayList<CaptureJob>()
         val states = arrayListOf(CaptureState.SURVEY)
         val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, cfg = cfg, onTransition = { _, to -> states += to }) { jobs += it }
         auto.setEnabled(true)
         auto.dedup = dedup
+        auto.filter = filter
         val tracker = ObjectTracker()
         val rnd = java.util.Random(49)
         var lastZoom = survey
@@ -170,6 +172,41 @@ class AutoCaptureTest {
         assertTrue(s.aborts.toString(), (s.aborts["size changed after zooming"] ?: 0) >= 1 && s.aborts.keys == setOf("size changed after zooming"))
         // the same run without the shrink captures (happyPath): the guard is what stopped it
         assertEquals(1, run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150).jobs.size)
+    }
+
+    /** Phase 9 (D-052): a class the user turned off in its region is never attempted; other classes still are. */
+    @Test fun classTurnedOffInItsRegionIsNotAttempted() {
+        val person = Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)
+        val off = com.motionscout.settings.AppSettings().withClass(Region.GROUND, AppClass.PERSON, false)
+        val r = run(listOf(person), 150, filter = CaptureFilter(allow = off::captureAllowed))
+        assertTrue(r.jobs.isEmpty())
+        assertEquals(0, r.auto.summary().attempts)
+        assertTrue(r.cam.zoomCalls.isEmpty())
+        // persons in the sky (or cars on the ground) off: a person on the ground is still captured
+        val other = com.motionscout.settings.AppSettings().withClass(Region.SKY, AppClass.PERSON, false).withClass(Region.GROUND, AppClass.CAR, false)
+        assertEquals(1, run(listOf(person), 150, filter = CaptureFilter(allow = other::captureAllowed)).jobs.size)
+    }
+
+    /** Phase 9: the smallest object, in px of a 1280-wide frame: the 10 × 24 px person at 320 wide is 40 px there. */
+    @Test fun objectsUnderTheMinimumSizeAreNotAttempted() {
+        val person = Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)
+        assertEquals(1, run(listOf(person), 150, filter = CaptureFilter(minObjectPx = 32)).jobs.size)
+        val r = run(listOf(person), 150, filter = CaptureFilter(minObjectPx = 64))
+        assertTrue(r.jobs.isEmpty())
+        assertEquals(0, r.auto.summary().attempts)
+    }
+
+    /** Phase 9: the zoom cap replaces the optical maximum in the plan; the capture still happens, at the cap. */
+    @Test fun zoomCapLimitsThePlan() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, filter = CaptureFilter(maxZoom = 1.5))
+        val job = r.jobs.single()
+        println("capped: plan ${job.plan?.zoom}  zooms ${r.cam.zoomCalls}")
+        assertEquals(1.5, job.plan!!.zoom, 1e-9)
+        assertTrue(r.cam.zoomCalls.toString(), r.cam.zoomCalls.all { it <= 1.5 + 1e-9 })
+        assertEquals(1.5, r.auto.zoomMax, 1e-9)
+        // a cap under the survey zoom or above the optical maximum is clamped to them
+        assertEquals(survey, run(emptyList(), 1, filter = CaptureFilter(maxZoom = 0.3)).auto.zoomMax, 1e-9)
+        assertEquals(tele, run(emptyList(), 1, filter = CaptureFilter(maxZoom = 9.0)).auto.zoomMax, 1e-9)
     }
 
     /** Phase 7 (D-050): a track the gallery knows as captured before is never attempted. */

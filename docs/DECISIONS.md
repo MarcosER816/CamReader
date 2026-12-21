@@ -1529,3 +1529,72 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - The level does not change the camera's frame rate or the analysis resolution (the camera would restart).
   - Battery % and temperature are recorded, not acted on.
 
+
+## D-052 Phase 9 UI polish and settings: overlay layers, settings, gallery, About (MASTER_PROMPT Phase 9)
+- **Settings** (`settings/AppSettings`, one JSON string in SharedPreferences `settings`, written at once). Missing or
+  unknown fields fall back to the defaults, so builds can add settings without breaking stored ones. The defaults
+  reproduce Phase 8's behaviour (`AppSettingsTest.defaultsAreTheBehaviourBeforePhase9`).
+  - **Overlay layers:** mask, flow, boxes, IDs, vectors, predictions, distance (`MotionOverlay(layers)`). The mask
+    bitmap is not even built when the mask is off. The `Overlay on/off` button still hides everything.
+  - **Classes per region:** a switch per class of each region's list (§0.5, `Taxonomy.REGION_CLASSES`), stored as
+    the disabled "REGION:CLASS" keys. An unticked class is tracked and shown but auto-capture never takes it
+    (`CaptureFilter.allow` in `AutoCapture.pick`). There is no "unknown" switch: auto-capture never takes an object
+    without a class anyway (`requireLabel`).
+  - **Motion sensitivity** Low / Normal / High multiplies MotionConfig `noiseK` and `changeNoiseK` by 1.3 / 1.0 /
+    0.8 (`withSensitivity`). Measured on the two still-camera public clips, clean and with σ8 noise
+    (`MotionPublicClipsTest.sensitivityChangesHowMuchMotionCounts`): Low marks 4–26 % fewer motion pixels and High
+    3–20 % more, and Low still tracks the moving cars. **The number of boxes does not follow monotonically:** on
+    alewife with noise, Low gives 36 tracks against Normal's 29, because the stricter threshold splits objects into
+    fragments. So the labels promise only the threshold ("only clear motion" / "fainter motion too"), not fewer
+    false boxes. Whether it helps against the walking noise Mark saw is a device check (U3).
+  - **Minimum object size:** 0 / 8 / 16 / 32 / 64 px, as the shorter box side in a 1280-wide frame (scaled to the
+    analysis width), checked when auto-capture picks.
+  - **Max zoom cap:** optical max / 1.0× / 1.5× / 2.0×. It replaces the optical maximum in the zoom solver and is
+    clamped to survey zoom…optical max (`AutoCapture.zoomMax`).
+  - **Save full still** on/off (`CaptureSaver.saveFull`).
+  - **Re-capture policy:** the Phase 7 choice (never / 1 / 5 / 15 / 60 min). It moved into the settings; the old
+    preference is migrated once. The survey screen's button writes the same setting.
+  - **GPS in EXIF:** off by default. Turning it on asks for the location permission, fine or coarse; if refused it
+    stays off. While on and the survey screen is in the foreground, `LiveLocation` takes LocationManager updates
+    (the fused provider if the phone has one, else GPS) every 5 s at most. Each photo gets a GPS IFD from a fix at
+    most 2 min old, with no position rather than a stale one. Altitude is written only from
+    `getMslAltitudeMeters()`, because EXIF's GPSAltitude is above sea level and `getAltitude()` is above the WGS84
+    ellipsoid, which can be tens of metres apart. The horizontal accuracy goes into GPSHPositioningError. The app
+    still has no network permission; `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` are added to the
+    manifest, with `android.hardware.location.gps` not required.
+  - **When settings apply:** leaving the survey screen closes its camera session, and coming back makes a new one
+    that reads the settings. So every setting applies on return, and the camera restarts, as it did for the probe
+    screen.
+- **Gallery** (`gallery/CaptureIndex`, `MediaStoreCaptures`, `ui/GalleryScreen`). MediaStore is queried for the
+  app's own photos in Pictures/MotionScout and sidecars in Download/MotionScout/captures; no media permission is
+  needed for the app's own files. `<base>.jpg`, `<base>_full.jpg` and `<base>.json` are paired, newest first.
+  - Each row shows a thumbnail (`loadThumbnail`), class #track, distance ± σ, zoom, region and time from the
+    sidecar. A sidecar that does not parse still lists its photos, with the error. A sidecar whose photos are gone
+    is listed, so it can be deleted.
+  - Tap a row for its files. **Share** opens Android's share sheet with all the capture's files; the user picks
+    the destination and the app sends nothing itself. **Delete** asks first, then removes every file.
+  - Files written by an earlier install of the app (uninstalled, then installed again) belong to that install; they
+    are not listed and cannot be deleted from here.
+  - Deleting a capture does not remove its object from the SeenGallery: the object stays "captured" for the session.
+- **About** (`settings/About`, `ui/AboutScreen`): build, library versions and model files with licences, from
+  RESEARCH.md. Library versions come from `gradle/libs.versions.toml` through BuildConfig fields. `AboutTest` checks
+  them against the catalog, and the model list against `models/manifest.json` and `assets/models`. Licences not
+  verified are marked UNVERIFIED (MobileCLIP2 for YOLOE's export, the ADE20K terms behind the scene model).
+- **Navigation:** Survey → `Settings`, `Gallery`, `About` (and `Probe`), each with Back and a `Survey` button.
+- **Compose UI tests on the JVM:** Robolectric 4.18.1, which runs SDK 36 on `android-all-instrumented`
+  16-robolectric-13921718-2-i7 (220 MB, downloaded at test time), plus compose `ui-test-junit4` from the BOM, and
+  `unitTests.isIncludeAndroidResources = true`. The usual `ui-test-manifest` library is **not** used: its manifest
+  (1.13.1 AAR) declares the host `ComponentActivity` with `exported="true"`, and as a debug dependency it would ship
+  in the APK on the phone. The tests declare that activity in Robolectric's package manager instead
+  (`ui/ComposeTestActivity`, a rule that runs before the compose rule).
+  - `SettingsScreenTest` clicks every control of the real screen and checks the values in SharedPreferences
+    through a new store, and on the reopened screen. A refused location permission keeps GPS off.
+  - `GalleryScreenTest` covers the listing (newest first, sidecar facts), share and delete (asks, removes 3 files,
+    list reloads), and the empty state.
+- **No network permission, enforced (review pass):** CameraX `camera-view` → `camera-video` → media3-common had
+  added `ACCESS_NETWORK_STATE` to every APK since Phase 1, against MASTER_PROMPT rule 7. The main manifest removes
+  it at merge, and `NoNetworkPermissionTest` fails if a library brings any network permission back.
+- **Not done:**
+  - The overlay layers are not tested automatically (Canvas drawing): device check U1.
+  - Thumbnails, MediaStore queries, share and the location permission dialog are Android-side: device checks U2, U4–U6.
+  - No GPS for the clip bundles or sidecars, only the photos' EXIF.

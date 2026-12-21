@@ -30,6 +30,7 @@ import com.motionscout.pipeline.PipelineSummary
 import com.motionscout.pipeline.PixelFormat
 import com.motionscout.pipeline.SessionStats
 import com.motionscout.probe.ProbeJson
+import com.motionscout.settings.withSensitivity
 import com.motionscout.profile.DeviceCameraProfile
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -150,11 +151,25 @@ class SurveySession(private val context: Context) {
      * session id and the re-capture setting live in SharedPreferences, so a session lasts until Mark resets it.
      */
     private val prefs = context.getSharedPreferences(GALLERY_PREFS, Context.MODE_PRIVATE)
+    /**
+     * Phase 9 (D-052): the user's settings, read once per survey screen (the screen, and this session, are made anew
+     * when coming back from the settings). The Phase 7 re-capture preference moves into them once.
+     */
+    private val settingsStore = com.motionscout.settings.PrefsSettingsStore(context)
+    @Volatile var settings: com.motionscout.settings.AppSettings = settingsStore.load().let { s ->
+        if (!prefs.contains(PREF_RECAPTURE_MIN)) s
+        else s.copy(recaptureAfterMin = prefs.getInt(PREF_RECAPTURE_MIN, 0).takeIf { it > 0 }).also {
+            settingsStore.save(it); prefs.edit { remove(PREF_RECAPTURE_MIN) }
+        }
+    }
+        private set
+    /** Phase 9: the phone's position for the photos' EXIF, only while "GPS in EXIF" is on. */
+    val location = LiveLocation(context)
     private val dbExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "gallery-db") }
     private val embedExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "embed") }
     private val seenDb = com.motionscout.gallery.SeenDatabase.open(context)
     val gallery = com.motionscout.gallery.SeenGallery(
-        com.motionscout.gallery.GalleryConfig(recaptureAfterMin = prefs.getInt(PREF_RECAPTURE_MIN, 0).takeIf { it > 0 }),
+        com.motionscout.gallery.GalleryConfig(recaptureAfterMin = settings.recaptureAfterMin),
         store = com.motionscout.gallery.AsyncGalleryStore(com.motionscout.gallery.RoomGalleryStore(seenDb), dbExec) { e -> galleryStoreError = e },
         session = prefs.getLong(PREF_SESSION, 0L).takeIf { it != 0L } ?: System.currentTimeMillis().also { prefs.edit { putLong(PREF_SESSION, it) } },
     )
@@ -165,7 +180,10 @@ class SurveySession(private val context: Context) {
     /** "Allow re-capture after N minutes" (null: never in this session, the default). */
     var recaptureAfterMin: Int?
         get() = gallery.cfg.recaptureAfterMin
-        set(v) { prefs.edit { putInt(PREF_RECAPTURE_MIN, v ?: 0) }; synchronized(gallery) { gallery.cfg = gallery.cfg.copy(recaptureAfterMin = v) } }
+        set(v) {
+            settings = settings.copy(recaptureAfterMin = v).also { settingsStore.save(it) }
+            synchronized(gallery) { gallery.cfg = gallery.cfg.copy(recaptureAfterMin = v) }
+        }
 
     /** Session reset (Mark's button): a new session; the old one's gallery rows are deleted. */
     fun resetSession() {
@@ -199,7 +217,13 @@ class SurveySession(private val context: Context) {
         zoomLatencyMs = profile.maxSwitchLatencyMs ?: DEFAULT_ZOOM_LATENCY_MS, sensorAspect = sensorAspect,
         expectedLens = { z -> cameraModel.lensFor(null, z)?.id },
         sink = { job -> galleryStage.onCaptured(job); saver.enqueue(job) },
-    ).also { it.dedup = gallery }
+    ).also { a ->
+        a.dedup = gallery
+        val s = settings
+        a.filter = com.motionscout.capture.CaptureFilter(allow = s::captureAllowed, minObjectPx = s.minObjectPx, maxZoom = s.maxZoom)
+        saver.saveFull = s.saveFullStill
+        if (s.gpsInExif) saver.location = location::fix
+    }
     @Volatile var autoCaptureOn = false; private set
 
     /** Main thread. Auto-capture on (binds the still use case: the camera restarts) or off (back to the survey zoom). */
@@ -256,6 +280,8 @@ class SurveySession(private val context: Context) {
     /** Phase 2: ego-motion-compensated motion segmentation, on its own thread (null if OpenCV failed to load). */
     val motion: MotionWorker? = if (openCvLoaded) MotionWorker(
         MotionEngine(
+            // Phase 9 (D-052): the sensitivity setting scales the noise multiples of the flow and change stages.
+            cfg = com.motionscout.motion.MotionConfig().withSensitivity(settings.sensitivity),
             // D-048: the field of view of the frame's lens at its zoom (calibration first), not the lens's nominal full view.
             hFovFor = { f ->
                 f.meta?.physicalCameraId?.let { id -> cameraModel.focalPx(id, f.meta.zoomRatio?.toDouble(), f.width, f.height)?.hFovDeg }
@@ -328,16 +354,18 @@ class SurveySession(private val context: Context) {
     @Synchronized fun start() {
         if (running) return
         running = true; gyro.start(); accel.start(); thermal.start()
+        if (settings.gpsInExif) location.start()
         com.motionscout.perf.AppLog.i("LIFE", "foreground")
     }
     /** Background (ON_STOP: Home, screen off, another app on top): sensors off, a clip stops, the gallery is stored. */
     @Synchronized fun stop() {
         if (!running) return
-        running = false; recorder.stop(); gyro.stop(); accel.stop(); thermal.stop()
+        running = false; recorder.stop(); gyro.stop(); accel.stop(); thermal.stop(); location.stop()
         gallery.flush()
         com.motionscout.perf.AppLog.i("LIFE", "background (captures ${synchronized(captures) { captures.size }}, level ${perf.policy.level})")
     }
     fun shutdown() {
+        location.shutdown()
         motion?.shutdown()
         saver.shutdown()
         detectExec.execute { detection?.close() ?: runner.close() }
@@ -425,6 +453,7 @@ class SurveySession(private val context: Context) {
             perf = perf.report(),
             cameraError = camera.cameraError?.let { "${it.name}: ${it.message}" },
             cameraErrorsSeen = camera.errorsSeen.toList(),
+            settings = settings, location = if (settings.gpsInExif) location.note else "off",
         )
         val json = ProbeJson.encodeToString(Phase1Report.serializer(), report)
         val name = "motionscout_report_${stamp()}.json"
@@ -509,6 +538,9 @@ data class Phase1Report(
     val perf: com.motionscout.perf.PerfReport? = null,
     val cameraError: String? = null,
     val cameraErrorsSeen: List<String> = emptyList(),
+    /** Phase 9 (D-052): the settings in force, and the location source for GPS in EXIF. */
+    val settings: com.motionscout.settings.AppSettings? = null,
+    val location: String? = null,
     /** Phase 4 tracking (D-046); null without OpenCV. */
     val tracking: com.motionscout.track.TrackSummary? = null,
     /** Phase 5 distance (D-048): measurements, focus outcomes, shown distances; null without OpenCV. */
