@@ -108,6 +108,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     var captureStatus by remember { mutableStateOf<com.motionscout.capture.CaptureStatus?>(null) }
     var detectOn by remember { mutableStateOf(session.detectEnabled) }
     var detectGpu by remember { mutableStateOf(session.detectGpu) }
+    var recapture by remember { mutableStateOf(session.recaptureAfterMin) }
     fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
 
     DisposableEffect(Unit) {
@@ -202,11 +203,21 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                 OutlinedButton(enabled = !recording, onClick = { session.toggleZoomTest(); zoomTest = session.zoomTest; autoCapture = session.autoCaptureOn }) {
                     Text(if (zoomTest) "Back to survey" else "Zoom ${session.profile.opticalMaxZoomRatio}×")
                 }
+                // Phase 7 (D-050): a new session (the gallery forgets every object) and the re-capture policy.
+                OutlinedButton(onClick = { session.resetSession(); note("new session: every object may be captured again") }) { Text("New session") }
+                OutlinedButton(onClick = {
+                    val next = RECAPTURE_STEPS[(RECAPTURE_STEPS.indexOf(recapture) + 1) % RECAPTURE_STEPS.size]
+                    session.recaptureAfterMin = next; recapture = next
+                    note(if (next == null) "re-capture: never in this session" else "re-capture: after $next min")
+                }) { Text(recapture?.let { "Re-capture ${it} min" } ?: "Re-capture off") }
                 OutlinedButton(enabled = !recording, onClick = onOpenProbe) { Text("Probe") }
             }
         }
     }
 }
+
+/** "Allow re-capture after N minutes" choices (Phase 7, D-050): off (the default), then 1, 5, 15, 60 minutes. */
+private val RECAPTURE_STEPS: List<Int?> = listOf(null, 1, 5, 15, 60)
 
 private fun hudLines(s: SurveySession): List<String> {
     val st = s.stats
@@ -235,6 +246,11 @@ private fun hudLines(s: SurveySession): List<String> {
             if (!s.autoCaptureOn && c.state == com.motionscout.capture.CaptureState.SURVEY) "capture: off"
             else "capture: ${c.state}" + (c.targetId?.let { " #$it" } ?: "") + (c.zoomAsked?.let { String.format(Locale.US, " → %.2f×", it) } ?: "") +
                 "  captured ${c.captured}  still ${s.camera.stillSize?.let { "${it.width}x${it.height}" } ?: "–"}" + (c.note?.let { "  ($it)" } ?: "")
+        },
+        // Phase 7 (D-050): the SeenGallery.
+        s.gallery.summary().let { g ->
+            "gallery: ${g.entries} seen  checks ${g.checks}  matched ${g.matched}  skipped ${g.skippedCaptured}  re-capture ${g.recaptureAfterMin?.let { "${it} min" } ?: "off"}" +
+                (g.embedMsMedian?.let { String.format(Locale.US, "  embed %.1f ms", it) } ?: "") + (g.lastError?.let { "  ⚠ $it" } ?: "")
         },
         s.lastCapture?.let { c -> if (c.error != null) "⚠ save failed: ${c.error}" else "saved ${c.base}" + (c.distanceM?.let { d -> String.format(Locale.US, " %.1f±%.1f m", d, c.distanceSigmaM ?: Double.NaN) } ?: "") + String.format(Locale.US, " %.0f ms", c.saveMs) },
         "analysis ${size?.let { "${it.width}x${it.height}" } ?: "–"}  meta hit ${summary.metaHitRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "–"}  gyro ${s.gyro.buffer.count()}",

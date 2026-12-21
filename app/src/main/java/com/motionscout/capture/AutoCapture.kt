@@ -72,6 +72,11 @@ data class AutoCaptureConfig(
     /** The still's timestamp must be this close to the frames' to be on their clock. */
     val maxClockGapNs: Long = 2_000_000_000L,
     val historyFrames: Int = 45,
+    /**
+     * Phase 7 (D-050): while the gallery has not decided whether a new track is an object captured before (it needs a
+     * few crops of it), CANDIDATE waits up to this long; past it the track is captured unchecked (counted).
+     */
+    val dedupWaitNs: Long = 1_000_000_000L,
     val zoom: ZoomConfig = ZoomConfig(),
 )
 
@@ -137,7 +142,7 @@ data class CaptureStatus(
     val aimY: Double? = null,
     val captured: Int = 0,
     val note: String? = null,
-    /** Tracks captured this session (the in-memory gallery; Phase 7 replaces it). */
+    /** Tracks captured this session (this session's tracks; Phase 7's SeenGallery adds objects seen again under a new id: [dedup]). */
     val capturedIds: Set<Int> = emptySet(),
 )
 
@@ -162,6 +167,8 @@ data class CaptureSummary(
     val stillDelayMedianMs: Double?,
     /** Zoom requests lowered while waiting for the zoom (the object no longer fitted the first plan). */
     val replans: Int = 0,
+    /** Attempts that went on before the gallery could compare the track (no appearance within dedupWaitNs, Phase 7). */
+    val dedupUnchecked: Int = 0,
 )
 
 /**
@@ -207,6 +214,11 @@ class AutoCapture(
     private var arrivedNs: Long? = null
     private var lensFallback = false
     private var replans = 0
+    private var uncheckedCounted = false
+    /** When planning began: after the gallery's answer or its wait (Phase 7 review: the wait used up the planning time). */
+    private var planFromNs: Long? = null
+    /** Phase 7 (D-050): the SeenGallery; tracks it knows as captured before are not attempted. */
+    @Volatile var dedup: com.motionscout.gallery.DedupCheck? = null
     /** The target's √(w·h) at [planZoom], refreshed while the frames are at the plan's zoom. */
     private var planSize: Double? = null
     private var planZoom: Double? = null
@@ -245,7 +257,7 @@ class AutoCapture(
         target?.let { id -> f.labels[id]?.let { lastLabel = it }; f.distances[id]?.let { lastDistance = it } }
         when (state) {
             CaptureState.SURVEY -> if (enabled) pick(f)?.let { t ->
-                token++; target = t.id; plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false; replans = 0; planSize = null; planZoom = null
+                token++; target = t.id; plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false; replans = 0; planSize = null; planZoom = null; uncheckedCounted = false; planFromNs = null
                 lastLabel = f.labels[t.id]; lastDistance = f.distances[t.id]
                 focusing = false; stillAsked = false; aimed = false; stateMs.clear(); note = "new #${t.id}"
                 attemptsBy.merge(t.id, 1, Int::plus); stats.attempts++
@@ -263,12 +275,20 @@ class AutoCapture(
     private fun candidate(f: CaptureFrame, now: Long) {
         val t = track(f) ?: return abort("lost before zooming")
         val waited = now - enteredNs
-        if (!t.seen) { if (waited > cfg.candidateTimeoutNs) abort("not seen while planning"); return }
+        when (dedup?.status(t.id)) {
+            com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE -> return abort("captured before")
+            com.motionscout.gallery.DedupStatus.PENDING -> if (waited < cfg.dedupWaitNs) return else if (!uncheckedCounted) { uncheckedCounted = true; stats.dedupUnchecked++ }
+            else -> {}
+        }
+        // Review (Phase 7): the planning timeout and the settle wait count from here, not from entering CANDIDATE; with
+        // the 1 s gallery wait in front, one unseen frame aborted at once ("not seen while planning" in the replay).
+        val planning = now - (planFromNs ?: now.also { planFromNs = it })
+        if (!t.seen) { if (planning > cfg.candidateTimeoutNs) abort("not seen while planning"); return }
         val boxes = listOf(zoomLatencyMs, zoomLatencyMs + cfg.captureLatencyMs).mapNotNull { f.tracks.predict(t.id, it) }
         if (boxes.isEmpty()) return abort("no prediction")
         val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, opticalMax, cfg.zoom)
         // Short of the optical max with time to spare: wait a frame, the prediction may narrow (it costs nothing yet).
-        if (p.zoom < opticalMax - 1e-9 && waited < cfg.candidateTimeoutNs && exitTime(t, f.tracks.width, f.tracks.height) > cfg.settleExitS) return
+        if (p.zoom < opticalMax - 1e-9 && planning < cfg.candidateTimeoutNs && exitTime(t, f.tracks.width, f.tracks.height) > cfg.settleExitS) return
         plan = p; stats.plan(p); noteSize(t, p.fromZoom)
         if (p.zooms) {
             zoomAsked = p.zoom
@@ -447,7 +467,8 @@ class AutoCapture(
         val w = f.tracks.width; val h = f.tracks.height
         return f.tracks.shown.filter { t ->
             t.state == TrackState.CONFIRMED && t.seen && t.hits >= cfg.minHits && t.id !in captured && (attemptsBy[t.id] ?: 0) < cfg.maxAttempts &&
-                (!cfg.requireLabel || f.labels[t.id]?.cls.let { it != null && it != AppClass.UNKNOWN })
+                (!cfg.requireLabel || f.labels[t.id]?.cls.let { it != null && it != AppClass.UNKNOWN }) &&
+                dedup?.status(t.id) != com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE
         }.minWithOrNull(compareBy<TrackOut>({ exitTime(it, w, h) }, { hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
     }
 
@@ -464,7 +485,7 @@ class AutoCapture(
     }
 
     private class Stats {
-        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0
+        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0; var dedupUnchecked = 0
         val aborts = LinkedHashMap<String, Int>()
         val focus = LinkedHashMap<String, Int>()
         val plans = ArrayDeque<ZoomPlan>()
@@ -476,7 +497,7 @@ class AutoCapture(
         fun stillDelay(ms: Double) { delays += ms; if (delays.size > 200) delays.removeAt(0) }
         fun finished(ms: Map<String, Double>) { for ((k, v) in ms) perState.getOrPut(k) { ArrayList() }.let { l -> l += v; if (l.size > 200) l.removeAt(0) } }
         fun summary() = CaptureSummary(attempts, captures, LinkedHashMap(aborts), aimed, lensFallbacks, late, LinkedHashMap(focus), focusTimeouts,
-            plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median), replans)
+            plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median), replans, dedupUnchecked)
         private fun median(v: List<Double>) = v.sorted().let { s -> if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2 }
     }
 }

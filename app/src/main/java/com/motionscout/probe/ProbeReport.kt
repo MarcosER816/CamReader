@@ -38,6 +38,8 @@ data class ProbeReport(
     val distance: com.motionscout.distance.DistanceSelfTest.Result? = null,
     /** Phase 6 (D-049): EXIF written by the app, read back by android.media.ExifInterface; BitmapRegionDecoder crop. */
     val capture: com.motionscout.camera.CaptureSelfTest.Result? = null,
+    /** Phase 7 (D-050): SeenGallery entry through Room; the embedder's output against the Python reference. */
+    val gallery: com.motionscout.gallery.GallerySelfTest.Result? = null,
     val errors: List<String> = emptyList(),
 )
 

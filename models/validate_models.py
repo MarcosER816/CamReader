@@ -431,6 +431,24 @@ def main() -> int:
         ins = [d["shape"].tolist() for d in interp.get_input_details()]
         outs = [d["shape"].tolist() for d in interp.get_output_details()]
         mrep["inputs"], mrep["outputs"] = ins, outs
+        if spec["kind"] == "embedder":
+            # Phase 7 (D-050): MediaPipe Image Embedder, 224x224 RGB in [0, 1] -> 1024-D. Sanity: a picture and its
+            # mirror image are close, two different pictures less so (the study itself is models/embed_study.py).
+            if ins != [spec["input"]] or outs != [spec["output"]]:
+                fail.append(f"{name}: shapes in {ins} out {outs}")
+                continue
+            def emb(rgb):
+                x = (cv2.resize(rgb, (224, 224), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0)[None]
+                interp.set_tensor(interp.get_input_details()[0]["index"], x)
+                interp.invoke()
+                v = interp.get_tensor(interp.get_output_details()[0]["index"])[0].astype(np.float64)
+                return v / max(np.linalg.norm(v), 1e-12)
+            imgs = [read_rgb(z.read("coco8/" + img)) for img in sorted(CASES)[:2]]
+            a, a_flip, b = emb(imgs[0]), emb(np.ascontiguousarray(imgs[0][:, ::-1])), emb(imgs[1])
+            mrep["mirror_cosine"], mrep["other_cosine"] = round(float(a @ a_flip), 4), round(float(a @ b), 4)
+            if not mrep["mirror_cosine"] > mrep["other_cosine"] or mrep["mirror_cosine"] < 0.8:
+                fail.append(f"{name}: mirror cosine {mrep['mirror_cosine']} vs other picture {mrep['other_cosine']}")
+            continue
         if spec["kind"] == "scene":
             labels[name] = spec["channels"]
             g = spec["imgsz"] // 8

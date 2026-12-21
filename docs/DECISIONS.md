@@ -76,9 +76,10 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
 ## D-009 Re-ID / appearance embedding
 - **Decision:** candidate MediaPipe Image Embedder MobileNet-V3 small (1024-D, 224×224, LiteRT); used with class and
   spatio-temporal gating, not alone.
-- **Blocker:** licence not stated on the official page — must be verified before it is committed to the repo.
+- **Blocker (resolved 2026-12-21):** the licence was not stated on the official page. The model file's own metadata
+  and its Hugging Face copy both say Apache-2.0 (RESEARCH.md, Phase 7). Shipped in Phase 7: D-050.
 - **Alternative:** OSNet (MIT, persons only) or features from the YOLO26n-cls backbone (AGPL like the detector).
-- **Status:** PROVISIONAL.
+- **Status:** FINAL (D-050).
 
 ## D-010 Tracker
 - **Decision:** OC-SORT re-implemented in Kotlin, with ByteTrack's second association pass for low-score detections.
@@ -1352,3 +1353,97 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     - the sidecar is written with IS_PENDING and deleted on failure, like the photos;
     - comments and KDoc corrected;
     - Kotlin warnings and lint fixed; see PHASE_6.md, "Review pass".
+
+## D-050 Phase 7 "never check the same object twice": appearance embedder, seen gallery in Room, dedup in auto-capture (MASTER_PROMPT Phase 7)
+- **Embedder.** The D-009 candidate, MediaPipe Image Embedder MobileNet-V3 small, shipped as
+  `assets/models/mobilenet_v3_small_embedder.tflite`. Licence Apache-2.0, verified in the file's metadata and its
+  Hugging Face copy (RESEARCH.md, Phase 7). It is the Phase 0 choice; Phase 0 had only its licence open.
+  - LiteRT CompiledModel on the CPU (`gallery/LiteRtEmbedder`), on its own thread. The GPU is busy with the change
+    stage and the detector, and one crop costs ~4 ms (MediaPipe's Pixel 6 CPU figure; the phone's time is device
+    check G3).
+  - Crop: the track's box plus 10 % per side, clamped to the frame, turned upright, stretched to 224×224 (bilinear),
+    RGB in 0…1. `EmbedPreprocess.cropRect` does the same arithmetic as `models/embed_study.py`; a unit test pins them
+    together.
+  - The on-phone self-test (Probe → `gallery`) embeds the bundled sample and compares it with Python's embedding of the
+    same crop (`assets/samples/embed_expected.json`); it passes at cosine ≥ 0.99. It also round-trips a Room row.
+- **Threshold from a study, not a guess** (`models/embed_study.py`, run in CI's Python job on the 4 public clips).
+  Recorded COCO detections are linked into tracks, and each track is split into two halves.
+  - Vehicles: 33 tracks. Persons: 1 track only, so there is no person-specific number.
+  - Averaged halves: same object median cosine 0.877. At 0.75: 78.8 % of same-object pairs pass, 1.8 % of
+    different-object pairs (5.6 % within one clip).
+  - The way the app checks (the mean of the first 3 crops of a new track, every 2nd detection, against the stored
+    mean of the best 5): same object median 0.909. At 0.75: 93.9 % pass, 1.6 % false (5.3 % within a clip). At 0.8:
+    84.8 % and 0.57 %.
+  - Single crops 0.5 s apart: median 0.642, so one crop is not enough. Comparing against each stored crop (max) is no
+    better than against their mean. A 5-crop query is worse at 0.75 (87.9 %) than the 3-crop one.
+  - **Chosen: cosine ≥ 0.75** on a 3-crop query, checked again at 5 crops.
+- **Gallery** (`gallery/SeenGallery`): one entry per captured track, saved in Room (`seen` table). An entry holds the
+  session, track id, class family, class, L2-normalised mean embedding of its best 5 crops (largest boxes), last
+  box, velocity and time, captured file and wall time. Writes go through one background thread
+  (`AsyncGalleryStore`); the database file is `seen_gallery.db`. The session survives an app restart until
+  **New session** is tapped.
+- **Match** = same class family + cosine ≥ 0.75 + spatio-temporal plausibility. All three are needed.
+  - **Families:** person; vehicle (car, bicycle, motorcycle, bus, truck, trailer); animal; bird; aircraft; watercraft;
+    other. Unknown class: no match.
+  - **Plausible:** the new track lies within 0.1 + max(0.5, 2·|v|)·Δt frame widths of where the entry was last seen.
+    The position is predicted on along its velocity for at most 1 s. While out of view, entries are moved by each
+    frame's camera homography (ego-motion and the lens-switch bridge), so a pan does not make a re-entry
+    "impossible". After a tracking restart or an app restart the position is unknown, and only family and appearance
+    decide.
+  - **In view:** an entry whose own track is seen in the same frame is a different object (two lookalikes side by
+    side).
+  - **Links:** an entry follows its track until the track is lost for > 5 frames; the same track id seen again links
+    back (ids are never reused).
+- **In auto-capture** (`AutoCapture.dedup`):
+  - SURVEY does not pick a track the gallery marks CAPTURED_BEFORE.
+  - CANDIDATE aborts with "captured before".
+  - On PENDING (an out-of-view entry of the same family could be this object, and too few crops yet), it waits up to
+    1 s, then goes on unchecked (`dedupUnchecked`). An object leaving quickly is not lost to the check.
+  - Budget: crops every 2nd frame, at most 2 tracks per frame, one embedding job at a time, crops ≥ 6 px a side and
+    1 px from the edge.
+- **Settings:** the survey screen gets **New session** (MASTER_PROMPT: session reset) and **Re-capture off / 1 / 5 /
+  15 / 60 min** (MASTER_PROMPT: "allow re-capture after N minutes", default off). Both are saved in preferences. The
+  full settings screen is Phase 9.
+- **Proof.**
+  - `SeenGalleryTest`, 14 tests, synthetic embeddings: re-entry matched; a different object of the same class not
+    matched; an impossible jump not matched while the same jump later is; families; lookalikes in view; the
+    re-capture timer; camera warp; a restart; Room-like store round trip; bank throttling; crop arithmetic.
+  - `AutoCaptureTest`, 3 new tests: captured before → not attempted; PENDING waits, then captures unchecked; an
+    answer in time is used.
+  - Replay `DedupReplayTest`: the public clips played forward then backward, so objects leave and come back.
+- **Replay result, and the one miss.** Object identity comes from the recorded detections linked frame to frame,
+  independent of the motion tracker. The first version used the motion tracker itself as the reference: it merged two
+  cars, and counted a right capture as a duplicate. A repeat counts as a **re-entry** when the object was out of view
+  between the two captures, otherwise as a **split track** (the motion tracker gave a car in view a second id).
+  - Without the gallery: 19 captures, 2 re-entry duplicates, 2 split-track repeats.
+  - With it: 10 captures, **1 re-entry duplicate**, 0 split-track repeats. 3 captures went on unchecked after the
+    1 s wait.
+  - The miss: on alewife a car was first captured far away, from a 13×20 px fragment of it (frame 25). It came back
+    near and 7× larger (frame 53), and the two crops do not reach 0.75.
+  - So MASTER_PROMPT's "leaves and re-enters → 1 capture" holds for 1 of the 2 re-entries in the replay, not both. The
+    test guards what holds (fewer re-entry duplicates than without, at most this one; no more split repeats). **This
+    acceptance item is not met. It is open for Mark: not lowered, and not marked passed.**
+  - The threshold was not lowered to pass: at 0.7 the study gives 12–15 % false matches between vehicles of one clip
+    (averaged halves 12.1 %, the app's first check 14.6 %).
+  - The gallery also costs captures in the replay (19 → 10). This is partly the replay: an embedding exists only
+    where a recorded detection overlaps the track, so the 1 s waits run out more often than they would on the phone.
+- **Limits.**
+  - The embedder is generic (ImageNet), not person re-identification. People in similar clothes can match, and the
+    same person seen from the front and then the back may not. The study has 1 person track, so device checks G1/G2
+    decide for people.
+  - A cyclist can be labelled person or bicycle (different families).
+  - Positions are in image coordinates moved by the camera homography: no depth.
+  - A big change of scale or view (far fragment → near whole) is the known miss above.
+- **Review pass** (PHASE_7.md, "Review pass"). Fixed:
+  - after an app restart, stored objects re-linked to whatever new track got their old id;
+  - a check without a class family used up the track's check;
+  - a stored row of another embedding size could crash the embed thread;
+  - an entry whose track coasted unseen did not follow the camera;
+  - better appearances were stored only at shutdown;
+  - the Room load held the gallery lock;
+  - a rejected job after shutdown threw on the motion thread;
+  - the 1 s gallery wait used up auto-capture's planning time;
+  - gray frames (detector off) were embedded;
+  - the self-test timed the model load;
+  - 3 lint hints.
+

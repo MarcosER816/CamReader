@@ -1,6 +1,7 @@
 package com.motionscout.camera
 
 import com.motionscout.core.ignoreFailure
+import androidx.core.content.edit
 import android.content.ContentValues
 import android.content.Context
 import android.hardware.SensorManager
@@ -128,6 +129,36 @@ class SurveySession(private val context: Context) {
         if (w != null && h != null && h > 0) w.toDouble() / h else null
     } ?: (4.0 / 3.0)
 
+    /**
+     * Phase 7 (D-050): the SeenGallery (captured objects, in Room) and the appearance embedder on its own thread. The
+     * session id and the re-capture setting live in SharedPreferences, so a session lasts until Mark resets it.
+     */
+    private val prefs = context.getSharedPreferences(GALLERY_PREFS, Context.MODE_PRIVATE)
+    private val dbExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "gallery-db") }
+    private val embedExec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "embed") }
+    private val seenDb = com.motionscout.gallery.SeenDatabase.open(context)
+    val gallery = com.motionscout.gallery.SeenGallery(
+        com.motionscout.gallery.GalleryConfig(recaptureAfterMin = prefs.getInt(PREF_RECAPTURE_MIN, 0).takeIf { it > 0 }),
+        store = com.motionscout.gallery.AsyncGalleryStore(com.motionscout.gallery.RoomGalleryStore(seenDb), dbExec) { e -> galleryStoreError = e },
+        session = prefs.getLong(PREF_SESSION, 0L).takeIf { it != 0L } ?: System.currentTimeMillis().also { prefs.edit { putLong(PREF_SESSION, it) } },
+    )
+    @Volatile private var galleryStoreError: String? = null
+    private val embedder = if (openCvLoaded) com.motionscout.gallery.LiteRtEmbedder(context) else null
+    val galleryStage = com.motionscout.gallery.GalleryStage(gallery, embedder, embedExec)
+
+    /** "Allow re-capture after N minutes" (null: never in this session, the default). */
+    var recaptureAfterMin: Int?
+        get() = gallery.cfg.recaptureAfterMin
+        set(v) { prefs.edit { putInt(PREF_RECAPTURE_MIN, v ?: 0) }; gallery.cfg = gallery.cfg.copy(recaptureAfterMin = v) }
+
+    /** Session reset (Mark's button): a new session; the old one's gallery rows are deleted. */
+    fun resetSession() {
+        val id = System.currentTimeMillis()
+        prefs.edit { putLong(PREF_SESSION, id) }
+        gallery.reset(id)
+        autoCapture.clearCaptured()
+    }
+
     private val captures = ArrayList<com.motionscout.capture.CaptureRecord>()
     @Volatile var lastCapture: com.motionscout.capture.CaptureRecord? = null; private set
 
@@ -139,6 +170,7 @@ class SurveySession(private val context: Context) {
     }, sensorAspect = sensorAspect, software = "MotionScout ${BuildConfig.VERSION_NAME}", appVersion = BuildConfig.VERSION_NAME, gitSha = BuildConfig.GIT_SHA) { rec ->
         synchronized(captures) { captures += rec; while (captures.size > MAX_CAPTURE_RECORDS) captures.removeAt(0) }
         lastCapture = rec
+        if (rec.error == null) gallery.onSaved(rec.trackId, rec.base)
     }
 
     /**
@@ -149,8 +181,8 @@ class SurveySession(private val context: Context) {
         captureCamera, surveyZoom = camera.surveyZoom.toDouble(), opticalMax = profile.opticalMaxZoomRatio.toDouble(),
         zoomLatencyMs = profile.maxSwitchLatencyMs ?: DEFAULT_ZOOM_LATENCY_MS, sensorAspect = sensorAspect,
         expectedLens = { z -> cameraModel.lensFor(null, z)?.id },
-        sink = saver::enqueue,
-    )
+        sink = { job -> galleryStage.onCaptured(job); saver.enqueue(job) },
+    ).also { it.dedup = gallery }
     @Volatile var autoCaptureOn = false; private set
 
     /** Main thread. Auto-capture on (binds the still use case: the camera restarts) or off (back to the survey zoom). */
@@ -161,9 +193,6 @@ class SurveySession(private val context: Context) {
         autoCapture.setEnabled(autoCaptureOn)
         if (!autoCaptureOn) { camera.cancelFocus(); camera.setZoom(camera.surveyZoom) }
     }
-
-    /** Session reset (Phase 7 adds the persistent gallery): forget which tracks were captured. */
-    fun clearCaptured() = autoCapture.clearCaptured()
 
     private var lastZoom: Float? = null
     private var lastLens: String? = null
@@ -226,6 +255,8 @@ class SurveySession(private val context: Context) {
                 if (z != null) lastZoom = z
                 if (l != null) lastLens = l
             }
+            // Phase 7 (D-050): the gallery follows the camera and the tracks; new tracks' crops are embedded and checked.
+            galleryStage.onTracks(t, labels)
             autoCapture.onFrame(com.motionscout.capture.CaptureFrame(t.tracks, meta?.zoomRatio?.toDouble(), meta?.physicalCameraId,
                 meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks))
         },
@@ -247,6 +278,8 @@ class SurveySession(private val context: Context) {
             detectExec.execute { ignoreFailure { runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } }
         }
         motion?.let { m -> bus.subscribe("motion", m::submit) }
+        bus.subscribe("gallery", galleryStage::onFrame)
+        dbExec.execute { gallery.load() }
     }
 
     fun start() { gyro.start(); accel.start(); thermal.start() }
@@ -256,6 +289,11 @@ class SurveySession(private val context: Context) {
         saver.shutdown()
         detectExec.execute { detection?.close() ?: runner.close() }
         detectExec.shutdown()
+        embedExec.execute { embedder?.close() }
+        embedExec.shutdown()
+        gallery.flush()
+        dbExec.execute { seenDb.close() }
+        dbExec.shutdown()
     }
 
     /** Records [seconds] of frames; [onDone] gets a line for the log. */
@@ -322,6 +360,9 @@ class SurveySession(private val context: Context) {
             captures = synchronized(captures) { captures.toList() },
             stillSize = camera.stillSize?.let { "${it.width}x${it.height}" },
             tracksBridged = tracking.bridged,
+            gallery = gallery.summary().let { g -> if (galleryStoreError != null && g.lastError == null) g.copy(lastError = galleryStoreError) else g },
+            galleryEmbedder = embedder?.loadError ?: if (embedder == null) "OpenCV not loaded" else "CPU",
+            galleryBusyFrames = galleryStage.busyFrames,
             detectEnabled = detectEnabled,
             detectGpu = detectGpu,
         )
@@ -351,6 +392,9 @@ class SurveySession(private val context: Context) {
         /** Lens-switch latency when the probe measured none (D-005 measured 340 ms median, 379 ms max on Mark's phone). */
         const val DEFAULT_ZOOM_LATENCY_MS = 400.0
         const val MAX_CAPTURE_RECORDS = 200
+        const val GALLERY_PREFS = "gallery"
+        const val PREF_SESSION = "session"
+        const val PREF_RECAPTURE_MIN = "recaptureAfterMin"
     }
 
     private fun stamp() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
@@ -409,6 +453,12 @@ data class Phase1Report(
     val stillSize: String? = null,
     /** Lens switches the tracks were carried across (Phase 6 task 3). */
     val tracksBridged: Int = 0,
+    /** Phase 7 (D-050): the SeenGallery's counters (entries, checks, matches, why candidates were refused, cosines). */
+    val gallery: com.motionscout.gallery.GallerySummary? = null,
+    /** The appearance embedder's accelerator ("CPU") or why it did not load. */
+    val galleryEmbedder: String? = null,
+    /** Motion frames that came while an embedding job ran (no crops taken). */
+    val galleryBusyFrames: Long = 0,
 )
 
 @Serializable

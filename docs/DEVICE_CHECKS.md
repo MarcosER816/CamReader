@@ -16,6 +16,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
+| 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -323,3 +324,53 @@ Plus:
 - C4 same id through the zoom yes / no, `tracksBridged`, `lensFallbacks`, `capture.aborts`;
 - C5 FPS with `Auto off` / `Auto ON`, and the still size;
 - C7 upright yes / no, details shown yes / no, sidecar present yes / no.
+
+## Phase 7 — never check the same object twice (build 0.7.0-phase7, D-050; also runs the Phase 2–6 checks)
+What is new on the screen:
+- **HUD line** `gallery: N seen  checks C  matched M  skipped S  re-capture off  embed X ms`:
+  - N is the number of objects captured in this session;
+  - C is how many new tracks were compared with them;
+  - M is how many of those were found to be an object captured before;
+  - S is how many times auto-capture passed over such a track.
+- **`New session`** forgets every captured object (the next one of them may be captured again).
+- **`Re-capture off`** cycles through 1, 5, 15 and 60 min, then off: an object captured more than that long ago may be
+  captured again. Both settings stay after the app is closed.
+
+1. Install the build named in [STATUS.md](STATUS.md) (0.7.0-phase7 or later).
+2. **G1 — Out and back in** (MASTER_PROMPT Phase 7). Phone held still (tripod or leaning), survey zoom, `Auto ON`,
+   tap `New session` first.
+   - A person walks across the view and out of it, waits about 5 s, and walks back in through the same side.
+   - Count the new photos in `Pictures/MotionScout/` (crops, not `_full`). Expected: **one**.
+   - Write down the HUD's `matched` and `skipped` after the return.
+   - Repeat twice.
+3. **G2 — Two different people:** `New session`. Two people walk across one after the other (different clothes if
+   possible). Expected: **two** photos. Then two people dressed alike, if you can: write down what happens (the
+   embedder is not trained on people, D-050).
+4. **G3 — Self-test on the phone (1 tap):** Probe → `gallery` → Save JSON. The `gallery` block must say
+   `"allPass": true`. It writes and reads a row of the database and embeds the bundled sample. `embedCosine` (≥ 0.99)
+   is its agreement with the computer's result. Write down `embedMs`, the phone's time for one crop.
+5. **G4 — Buttons:**
+   - Tap `Re-capture off` until it reads `Re-capture 1 min`, close the app, open it again: does it still read
+     `Re-capture 1 min`?
+   - With 1 min: does the same person, coming back after more than 1 minute, get a second photo?
+   - Set it back to `Re-capture off`.
+6. **G5 — Export:** Export stats. Write down from the JSON:
+   - `gallery.entries`, `checks`, `matched`, `refused`, `skippedCaptured`, `embedMsMedian`, `lastError`;
+   - `galleryEmbedder` (expected `CPU`) and `galleryBusyFrames`;
+   - `capture.dedupUnchecked` (captures that went on after a 1 s wait without the check).
+7. Phases 2–6 checks as listed above.
+
+**Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did G3):
+
+| Run | Who walked | Photos taken | Expected | HUD matched / skipped |
+|---|---|---|---|---|
+| G1 #1 | one person, out and back | | 1 | |
+| G1 #2 | one person, out and back | | 1 | |
+| G2 | two different people | | 2 | |
+| G2 (optional) | two people dressed alike | | 2 | |
+
+Plus:
+- G3 `allPass`, `embedCosine`, `embedMs`;
+- G4 setting kept after restart yes / no; second photo after 1 min yes / no;
+- G5 the numbers listed.
+

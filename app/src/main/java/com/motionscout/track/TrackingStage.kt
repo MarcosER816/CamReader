@@ -6,8 +6,12 @@ import com.motionscout.motion.MotionEngine
 import com.motionscout.motion.MotionResult
 import kotlinx.serialization.Serializable
 
-/** One motion frame with its tracks: [blobs] are the motion blobs relabelled with track ids (for detection and labels). */
-class TrackedMotion(val motion: MotionResult, val tracks: TrackFrame, val blobs: List<Blob>)
+/**
+ * One motion frame with its tracks: [blobs] are the motion blobs relabelled with track ids (for detection and labels).
+ * Phase 7 (D-050): [camera] is the homography from the previous frame to this one that moved the tracks (ego motion,
+ * with a lens or zoom bridge); null with [restarted]: tracking started again and earlier positions do not carry over.
+ */
+class TrackedMotion(val motion: MotionResult, val tracks: TrackFrame, val blobs: List<Blob>, val camera: DoubleArray? = null, val restarted: Boolean = false)
 
 /**
  * Phase 4 (D-046) on the live and replay paths: Phase 2 motion results → [ObjectTracker] → [TrackedMotion].
@@ -32,8 +36,9 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
     fun onMotion(r: MotionResult): TrackedMotion {
         // Phase 6 task 3 (D-049): a lens switch hands over a bridge from our last frame; anything else starts again.
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
+        var restarted = false
         if (r.segment != segment) {
-            if (bridge == null) { tracker.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE } else { bridged++; sinceBridge = 0 }
+            if (bridge == null) { tracker.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0 }
             segment = r.segment; lastMap = emptyMap()
         } else if (sinceBridge < Int.MAX_VALUE) sinceBridge++
         // Phase 2's own motion is px per frame pair: px/s over that pair's interval.
@@ -64,7 +69,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
         for (b in r.blobs) if (b.missed > 0) lastMap[b.id]?.takeIf { it in alive && used.add(it) }?.let { out += b.copy(id = it) }
         val blobIds = r.blobs.map { it.id }.toHashSet()
         lastMap = (lastMap.filterKeys { it in blobIds } + tf.blobToTrack)
-        return TrackedMotion(r, tf, out).also { latest = it }
+        return TrackedMotion(r, tf, out, if (restarted) null else h, restarted).also { latest = it }
     }
 
     fun summary(): TrackSummary = tracker.stats.summary()

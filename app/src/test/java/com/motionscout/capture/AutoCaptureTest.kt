@@ -65,12 +65,13 @@ class AutoCaptureTest {
      * Phase 2 id per zoom step, reported once Phase 2 has seen it 3 frames (it restarts its tracks on a lens switch).
      */
     private fun run(objs: List<Obj>, frames: Int, cfg: AutoCaptureConfig = AutoCaptureConfig(), label: Boolean = true, vanishOnZoom: Boolean = false,
-                    shrinkAfterZoom: Double = 0.0, setup: (FakeCamera) -> Unit = {}): Run {
+                    shrinkAfterZoom: Double = 0.0, dedup: com.motionscout.gallery.DedupCheck? = null, setup: (FakeCamera) -> Unit = {}): Run {
         val cam = FakeCamera(survey).also(setup)
         val jobs = ArrayList<CaptureJob>()
         val states = arrayListOf(CaptureState.SURVEY)
         val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, cfg = cfg, onTransition = { _, to -> states += to }) { jobs += it }
         auto.setEnabled(true)
+        auto.dedup = dedup
         val tracker = ObjectTracker()
         val rnd = java.util.Random(49)
         var lastZoom = survey
@@ -169,6 +170,34 @@ class AutoCaptureTest {
         assertTrue(s.aborts.toString(), (s.aborts["size changed after zooming"] ?: 0) >= 1 && s.aborts.keys == setOf("size changed after zooming"))
         // the same run without the shrink captures (happyPath): the guard is what stopped it
         assertEquals(1, run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150).jobs.size)
+    }
+
+    /** Phase 7 (D-050): a track the gallery knows as captured before is never attempted. */
+    @Test fun trackCapturedBeforeIsNotAttempted() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, dedup = { com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE })
+        assertTrue(r.jobs.isEmpty())
+        assertEquals(0, r.auto.summary().attempts)
+        assertTrue(r.cam.zoomCalls.isEmpty())
+    }
+
+    /** While the gallery has no answer CANDIDATE waits (dedupWaitNs), then goes on and counts the attempt unchecked. */
+    @Test fun pendingGalleryWaitsThenCapturesUnchecked() {
+        val base = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150).jobs.single()
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, dedup = { com.motionscout.gallery.DedupStatus.PENDING })
+        val job = r.jobs.single()
+        println("candidate ms: no gallery ${base.stateMs["CANDIDATE"]}, pending ${job.stateMs["CANDIDATE"]}")
+        assertTrue(job.stateMs.getValue("CANDIDATE") >= AutoCaptureConfig().dedupWaitNs / 1e6 - 40)
+        assertEquals(1, r.auto.summary().dedupUnchecked)
+    }
+
+    /** The gallery answers after a few frames: the capture goes on, checked. */
+    @Test fun galleryAnswerInTimeIsChecked() {
+        var calls = 0
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, dedup = {
+            calls++; if (calls < 10) com.motionscout.gallery.DedupStatus.PENDING else com.motionscout.gallery.DedupStatus.NEW
+        })
+        assertEquals(1, r.jobs.size)
+        assertEquals(0, r.auto.summary().dedupUnchecked)
     }
 
     /** B heads for the right edge (gone within the exit horizon), A stays near the centre: B first, then A; both captured. */

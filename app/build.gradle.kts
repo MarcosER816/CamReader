@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 val gitSha: String = providers.exec { commandLine("git", "rev-parse", "--short=12", "HEAD"); isIgnoreExitValue = true }
@@ -17,8 +18,8 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.6.1-phase6"
+        versionCode = 17
+        versionName = "0.7.0-phase7"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
@@ -47,6 +48,9 @@ android {
 
 val opencvTestNatives = configurations.create("opencvTestNatives")
 
+// Room writes its schema here (committed: a later schema change needs a migration, D-050).
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -63,6 +67,9 @@ dependencies {
     implementation(libs.litert.gpu)
     implementation(libs.opencv)
     implementation(libs.kotlinx.serialization.json)
+    // Phase 7 (D-050): the SeenGallery's store.
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
     testImplementation(libs.metadata.extractor)

@@ -56,6 +56,23 @@
       },
       "sha256": "af761972c9172dbf1dcb356a7b80f824220e3cb181e2ee3bd9c7501ca0cca162",
       "bytes": 6380912
+    },
+    "mobilenet_v3_small_embedder.tflite": {
+      "source": "https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite",
+      "kind": "embedder",
+      "licence": "Apache-2.0 (stated in the file's TFLITE_METADATA; D-050)",
+      "input": [
+        1,
+        224,
+        224,
+        3
+      ],
+      "output": [
+        1,
+        1024
+      ],
+      "sha256": "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40",
+      "bytes": 4117670
     }
   }
 }

@@ -1,0 +1,120 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "6b5189bd55aaecc693f1d09f183cde20",
+    "entities": [
+      {
+        "tableName": "seen",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `session` INTEGER NOT NULL, `trackId` INTEGER NOT NULL, `family` TEXT NOT NULL, `cls` TEXT NOT NULL, `embedding` BLOB NOT NULL, `samples` INTEGER NOT NULL, `cx` REAL NOT NULL, `cy` REAL NOT NULL, `w` REAL NOT NULL, `h` REAL NOT NULL, `vx` REAL NOT NULL, `vy` REAL NOT NULL, `lastTimeNs` INTEGER NOT NULL, `capturedFile` TEXT, `capturedWallMs` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "session",
+            "columnName": "session",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackId",
+            "columnName": "trackId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "family",
+            "columnName": "family",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cls",
+            "columnName": "cls",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "embedding",
+            "columnName": "embedding",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "samples",
+            "columnName": "samples",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cx",
+            "columnName": "cx",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cy",
+            "columnName": "cy",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "w",
+            "columnName": "w",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "h",
+            "columnName": "h",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vx",
+            "columnName": "vx",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vy",
+            "columnName": "vy",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastTimeNs",
+            "columnName": "lastTimeNs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "capturedFile",
+            "columnName": "capturedFile",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "capturedWallMs",
+            "columnName": "capturedWallMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6b5189bd55aaecc693f1d09f183cde20')"
+    ]
+  }
+}

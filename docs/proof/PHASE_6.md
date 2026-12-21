@@ -195,13 +195,13 @@ What it shows:
   (a replay artefact, but the sidecar should keep the class the attempt started with: review pass).
 
 ## Review pass (D-047: bugs, optimizations, errors, misconceptions)
-- Code: commit `<review commit>` (the next one after `2b8c5cc`), version `0.6.1-phase6` (versionCode 16).
+- Code: commit `4353ad0`, version `0.6.1-phase6` (versionCode 16).
 - Local run 2026-12-20 with every task re-run (`--rerun-tasks`), `MOTIONSCOUT_REQUIRE_GPU_TEST=1`:
   - `./gradlew assembleDebug testDebugUnitTest lintDebug` BUILD SUCCESSFUL in 14 m 27 s;
   - **235 tests, 0 failures, 0 errors, 3 skipped (the local-only private-clip tests)**;
   - Kotlin warnings 22 → 2 on that full recompile, both in `PrivateClipLocalTest` (a `!!` removed from the wrong line); fixed and recompiled: 0;
   - lint 0 errors, 11 warnings (was 13).
-- CI: recorded with the Phase 7 commit.
+- CI: run 50640882564 on `4353ad0` green: Android build + unit tests BUILD SUCCESSFUL in 14 m 25 s, 235 tests, 0 failures, 0 errors, 3 skipped (from the `unit-test-results` artifact); Python model validation green.
 
 ### 1. The zoomed path on real footage (the first item)
 A trace of every frame of an attempt (`MOTIONSCOUT_CAPTURE_TRACE=clip/variant`, e.g. `red_light_cyclist/noise8`) prints:

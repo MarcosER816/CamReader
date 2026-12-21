@@ -116,7 +116,8 @@ serialization plugins put KGP 2.5.0 on the classpath (AGP 9.5's own default KGP 
 - **Candidate:** MediaPipe Image Embedder `mobilenet_v3_small.tflite` (MobileNet-V3 small, ImageNet, 224×224, float32,
   1024-D; Pixel 6 benchmark 3.94 ms CPU). URL reachable:
   https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite —
-  docs https://ai.google.dev/edge/mediapipe/solutions/vision/image_embedder . **Licence: UNVERIFIED** (the page does not state it).
+  docs https://ai.google.dev/edge/mediapipe/solutions/vision/image_embedder . Licence first UNVERIFIED (the page does not
+  state it); **verified 2026-12-21: Apache-2.0** (Phase 7, below). Shipped since Phase 7 (D-050).
 - **Alternative:** OSNet (torchreid, MIT) — persons only; or the YOLO26n-cls backbone features (AGPL, same as detector).
 - **How we'll use it:** one embedding per track crop; cosine similarity + class + spatio-temporal gate for "already captured?".
 
@@ -470,3 +471,21 @@ tool's summary of a page it shortened, so their wording is not checked against t
 - Ultralytics `coco8.zip` (https://github.com/ultralytics/assets/releases/download/v0.0.0/coco8.zip, SHA-256
   `54c67fe9…28c9`): 8 COCO images + YOLO labels. Bundled sample `000000000036.jpg` (person + umbrella) comes from it;
   the zip ships a GPL-3.0 LICENSE; COCO images carry their own Flickr licences. Personal use only.
+
+## Phase 7 appearance embedder and gallery store (checked 2026-12-21, D-050)
+- **Embedder file:** https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite
+  (HTTP Last-Modified 26 Apr 2023), 4,117,670 bytes, SHA-256 `bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40`;
+  shipped as `app/src/main/assets/models/mobilenet_v3_small_embedder.tflite` (entry in `models/manifest.json`).
+  - **Licence: Apache-2.0**, from two sources: the file's own TFLITE_METADATA reads "Apache License. Version 2.0
+    http://www.apache.org/licenses/LICENSE-2.0." (`strings` on the file), and the byte-identical copy on Hugging Face,
+    https://huggingface.co/litert-community/MediaPipe-ImageEmbedder-MobileNet-V3-Small (model card `license: apache-2.0`).
+  - Input `[1,224,224,3]` float32 RGB in 0…1 (checked with ai-edge-litert 2.4.1 in `models/validate_models.py`);
+    output `[1,1024]`. Sanity check in CI: an image and its mirror image cosine 0.9071, two unrelated images 0.075.
+- **Room** `androidx.room:room-runtime` / `room-compiler` **2.8.5**, the latest 2.x in Google Maven:
+  https://dl.google.com/android/maven2/androidx/room/room-runtime/maven-metadata.xml . Room 3 (`androidx.room3`, 3.1.0-rc01
+  at that time) is a new package name with a new API; 2.8.5 is the stable line the docs still describe
+  (https://developer.android.com/training/data-storage/room). Schema exported to `app/schemas/`.
+- **KSP** `com.google.devtools.ksp` **2.3.16** (latest and release in Maven Central:
+  https://repo1.maven.org/maven2/com/google/devtools/ksp/symbol-processing-gradle-plugin/maven-metadata.xml). Checked
+  by building: the Room compiler runs under it with AGP 9.5.3's built-in Kotlin 2.5.0 (full run in PHASE_7.md).
+

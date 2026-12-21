@@ -80,8 +80,12 @@ jobs:
       - run: pip install -r models/requirements-validate.txt
       - name: Run models on COCO images and assert classes
         run: python -I models/validate_models.py --report build/model_validation.json
+      - name: Phase 7 embedder study on the public clips; check the committed replay embeddings (D-050)
+        run: python -I models/embed_study.py --report build/embed_study.json --check-replay
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: model-validation-report
-          path: build/model_validation.json
+          path: |
+            build/model_validation.json
+            build/embed_study.json

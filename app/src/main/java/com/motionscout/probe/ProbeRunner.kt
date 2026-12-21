@@ -22,7 +22,7 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
     var report: ProbeReport = newReport()
         private set
 
-    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER, DISTANCE, CAPTURE }
+    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER, DISTANCE, CAPTURE, GALLERY }
 
     suspend fun runAll(preview: SurfaceTexture?) {
         report = newReport()
@@ -59,6 +59,8 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
                 })
                 // Phase 6 (D-049): the app's EXIF read back by the platform's ExifInterface; region decoding.
                 Section.CAPTURE -> report = report.copy(capture = withContext(Dispatchers.IO) { com.motionscout.camera.CaptureSelfTest.run(context) })
+                // Phase 7 (D-050): the gallery's Room store and the embedder against the Python reference.
+                Section.GALLERY -> report = report.copy(gallery = withContext(Dispatchers.IO) { com.motionscout.gallery.GallerySelfTest.run(context) })
             }
             log("ok: $section")
         } catch (e: Throwable) {

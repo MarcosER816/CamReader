@@ -17,6 +17,10 @@ serialization = "1.13.0"
 junit = "4.13.2"
 # Test-only EXIF reader for the Phase 6 saved-file proof (D-049); Maven Central, released 2026-10-21.
 metadataExtractor = "2.22.0"
+# Phase 7 SeenGallery (D-050): Room 2.8.5 (Google Maven, latest 2.x, 2026-09-09) with its compiler on KSP 2.3.16
+# (Maven Central, 2026-12-16). Room 3.x (androidx.room3, KMP, coroutines only) exists; 2.8 keeps the plain Android API.
+room = "2.8.5"
+ksp = "2.3.16"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -40,9 +44,12 @@ lwjgl-opengles = { module = "org.lwjgl:lwjgl-opengles", version.ref = "lwjgl" }
 lwjgl-egl = { module = "org.lwjgl:lwjgl-egl", version.ref = "lwjgl" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 junit = { module = "junit:junit", version.ref = "junit" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadataExtractor" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
