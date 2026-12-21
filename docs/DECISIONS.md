@@ -1888,3 +1888,5 @@ counts as seen; a new object is taken as soon as it is ready (shown by the D-055
 **Not changed:** something that never moved is still not found (motion only, D-035), so it is not photographed; a
 parked car stays ignored (MASTER_PROMPT Phase 3 fusion rule). An object about to leave near the centre now waits for
 the farther ones; Mark's order is followed as given.
+
+**Build:** 0.9.4-phase9, `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL in 17m 7s", 330 tests, 0 failures).

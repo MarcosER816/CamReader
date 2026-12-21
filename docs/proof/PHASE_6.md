@@ -428,3 +428,5 @@ D-056. `AutoCaptureTest` (29): `farthestFromTheCentreFirstEachOnce` (order D, A,
 all: 20 captures in 12 runs; same object 19; IoU median 1.00; crop covers ≥ 95 % in 13; zooms that reached the frames 4, captures after a zoom 1 (same object and IoU ≥ 0.5: 0)
 exposure off: 7 captures (same object 7); on: 5 captures (same object 5); plans {MANUAL motion=3, AUTO leaving the frame=2}; manual shutters [4.1, 4.9, 7.0] ms; blur [10.96, 3.70, 2.92] → [1.37, 0.55, 0.62] px
 ```
+
+Code and CI: `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL in 17m 7s", 330 tests, 0 failures).
