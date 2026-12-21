@@ -20,7 +20,12 @@ enum class CaptureState { SURVEY, CANDIDATE, ZOOMING, CAPTURING, COOLDOWN }
 data class AutoCaptureConfig(
     /** A track must have been seen this many times (Phase 4 hits) before it is captured. */
     val minHits: Int = 5,
-    /** Only tracks the detector has given a class (not UNKNOWN): motion alone also moves leaves and shadows. */
+    /**
+     * Only tracks with a class verdict: a detector class or UNKNOWN. UNKNOWN is a verdict (ClassFusion: no detection
+     * matched in 12 frames and 2 detection passes) and is captured: MASTER_PROMPT §0.5 and Phase 3 ("still tracked &
+     * capturable", "the unknown-mover path must still capture them"). A track with no verdict yet (null) waits; the
+     * "unknown" class switch in the settings (on by default) turns unknown movers off (review, D-053).
+     */
     val requireLabel: Boolean = true,
     /** Attempts per track (aborted ones count) before it is left alone. */
     val maxAttempts: Int = 2,
@@ -493,10 +498,12 @@ class AutoCapture(
         val minSide = fl.minObjectPx.toDouble() * w / CaptureFilter.REFERENCE_WIDTH
         return f.tracks.shown.filter { t ->
             t.state == TrackState.CONFIRMED && t.seen && t.hits >= cfg.minHits && t.id !in captured && (attemptsBy[t.id] ?: 0) < cfg.maxAttempts &&
-                (!cfg.requireLabel || f.labels[t.id]?.cls.let { it != null && it != AppClass.UNKNOWN }) &&
+                (!cfg.requireLabel || f.labels[t.id]?.cls != null) &&
                 min(t.w, t.h) >= minSide && f.labels[t.id].let { l -> fl.allow(l?.cls, l?.region) } &&
                 dedup?.status(t.id) != com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE
-        }.minWithOrNull(compareBy<TrackOut>({ exitTime(it, w, h) }, { hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
+        // Review D-053: unknown movers after every labelled candidate (on the public clips all 5 unknown captures were
+        // false motion: the bike's own wheel, a road stripe, a pole's parallax), so they never take a labelled object's turn.
+        }.minWithOrNull(compareBy<TrackOut>({ f.labels[it.id]?.cls == AppClass.UNKNOWN }, { exitTime(it, w, h) }, { hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
     }
 
     /** Seconds until the box centre reaches the frame's edge at its own velocity; ∞ beyond the horizon. */

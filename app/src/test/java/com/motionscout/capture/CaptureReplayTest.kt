@@ -108,7 +108,9 @@ class CaptureReplayTest {
     private fun box(t: TrackOut) = RectD(t.x, t.y, t.x + t.w, t.y + t.h)
     private fun iou(a: RectD, b: RectD): Double { val i = a.intersect(b).area(); return i / max(a.area() + b.area() - i, 1e-9) }
 
-    class Capture(val trackId: Int, val cls: String, val zoom: Double, val limit: String?, val iou: Double, val sameObject: Boolean, val cropCover: Double, val stateMs: Map<String, Double>)
+    class Capture(val trackId: Int, val cls: String, val zoom: Double, val limit: String?, val iou: Double, val sameObject: Boolean, val cropCover: Double, val stateMs: Map<String, Double>,
+                  /** Clip time of the still (ms) and the box in the unzoomed frame (work px), to look the capture up in the clip. */
+                  val tMs: Double = 0.0, val box: RectD? = null)
     class Out(val frames: Int, val zoomedResults: Int, val captures: List<Capture>, val summary: CaptureSummary, val bridged: Int, val zooms: List<Double>)
 
     private fun replay(id: String, variant: String, augment: (List<Frame>) -> List<Frame>, csv: StringBuilder): Out {
@@ -159,7 +161,7 @@ class CaptureReplayTest {
             val cover = best?.let { box(it).intersect(cropS).area() / max(box(it).area(), 1e-9) } ?: 0.0
             val same = best != null && labelAtPick[job.trackId] == best.id
             val cls = job.label?.cls?.name ?: "?"
-            captures += Capture(job.trackId, cls, z, job.plan?.limit, bi, same, cover, job.stateMs)
+            captures += Capture(job.trackId, cls, z, job.plan?.limit, bi, same, cover, job.stateMs, (job.still.timestampNs - frames.first().timestampNs) / 1e6, boxS)
             csv.append(String.format(Locale.US, "%s,%s,%d,%s,%.2f,%s,%.3f,%b,%.3f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", id, variant, job.trackId, cls, z, job.plan?.limit ?: "",
                 bi, same, cover, boxS.left, boxS.top, boxS.right, boxS.bottom, job.stateMs["ZOOMING"] ?: 0.0, job.predictedMs))
         }
@@ -210,8 +212,9 @@ class CaptureReplayTest {
         println(String.format(Locale.US, "%-22s %-6s frames %3d (results %3d), attempts %d, captures %d, aborts %s, aimed %d, re-plans %d, zooms %s, bridged %d, plans %s",
             id, variant, frames.size, results, s.attempts, s.captures, s.aborts, s.aimed, s.replans, zooms.joinToString("→") { "%.2f".format(Locale.US, it) }, tracking.bridged,
             s.recentPlans.joinToString { "%.2f (%s)".format(Locale.US, it.zoom, it.limit) }))
-        for (c in captures) println(String.format(Locale.US, "    captured #%d %-8s at %.2f× (%s): IoU with the unzoomed track %.2f, same object %s, crop covers %.0f %% of it; ms %s",
-            c.trackId, c.cls, c.zoom, c.limit ?: "-", c.iou, if (c.sameObject) "yes" else "no", c.cropCover * 100, c.stateMs.mapValues { "%.0f".format(Locale.US, it.value) }))
+        for (c in captures) println(String.format(Locale.US, "    captured #%d %-8s at %.2f× (%s): IoU with the unzoomed track %.2f, same object %s, crop covers %.0f %% of it; ms %s; t %.0f ms box %s",
+            c.trackId, c.cls, c.zoom, c.limit ?: "-", c.iou, if (c.sameObject) "yes" else "no", c.cropCover * 100, c.stateMs.mapValues { "%.0f".format(Locale.US, it.value) },
+            c.tMs, c.box?.let { "%.0f,%.0f,%.0f,%.0f".format(Locale.US, it.left, it.top, it.right, it.bottom) } ?: "-"))
         return Out(frames.size, results, captures, s, tracking.bridged, zooms)
     }
 

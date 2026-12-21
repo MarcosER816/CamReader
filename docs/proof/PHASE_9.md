@@ -127,7 +127,8 @@ Done after the code was written, before the final run. Found and fixed:
    `exported="true"` (read from its 1.13.1 AAR). As a debug dependency it would have shipped in the APK on the
    phone. Removed: the tests declare the activity in Robolectric's package manager (`ui/ComposeTestActivity`).
 2. **No-op setting:** the class lists had an "unknown" switch, but auto-capture never takes an object without a
-   class (`requireLabel`). Removed rather than shown doing nothing.
+   class (`requireLabel`). Removed rather than shown doing nothing. **Wrong fix, reverted in section 7 (D-053):** the
+   rule that made it a no-op contradicted MASTER_PROMPT; the switch is back and on by default.
 3. **Misconception in the labels:** Sensitivity Low was labelled "fewer false boxes". The replay (section 3) shows
    fewer motion pixels but not always fewer boxes. The labels now promise only the threshold; D-052 records it.
 4. **Thread leak:** the permission check built a `LiveLocation`, which starts an executor thread, on every call.
@@ -160,6 +161,86 @@ Done after the code was written, before the final run. Found and fixed:
 12. **Checked, no change:** the scaled `changeNoiseK` reaches the GPU change stage too (the shader bakes the
     engine's config); the settings are read once per survey screen and applied on return (documented on the
     Settings screen and in U2).
+
+## 7. Review of Phases 0–9 against MASTER_PROMPT (D-053, 2026-12-21, build 0.9.1-phase9)
+Mark asked for a search for bugs, wrong decisions and misinterpretations. What was found and fixed (details and
+reasons in D-053):
+1. **Wrong decision (D-049, never put to Mark):** auto-capture skipped unknown movers, against MASTER_PROMPT §0.5 and
+   Phase 3 ("still tracked & capturable"; "the unknown-mover path must still capture them"). Now captured, after
+   the labelled candidates; an "unknown" switch per region (on by default); gallery family UNKNOWN; `unknown` in the
+   file name and sidecar.
+2. **Rule 5 gap:** no on-device check for Phase 9. Added Probe → `ui` (settings round trip in a scratch file, gallery
+   listing and thumbnail, GPS EXIF read back by `android.media.ExifInterface`, no network permission).
+3. **Phase 6 "class + confidence":** the sidecar's `classEvidence` is not a confidence. Added `detectorScore` (the
+   detector's own 0–1 score of the last matched detection).
+4. **Interpretations written down (no change):** "min object size" and "classes per region" filter what auto-capture
+   takes, not what is detected; Phase 8's "lower flow resolution" is the change stage's width.
+
+Public-clip capture replay after the changes (`CaptureReplayTest`; the test now prints each capture's clip time and
+box, unknown captures shown):
+```
+crosswalk_close_call   clean  frames 120 (results 119), attempts 5, captures 3, aborts {not seen while planning=1}, aimed 3, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position), 1.00 (position)
+    captured #8 UNKNOWN  at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it ; t 1433 ms box 158,158,177,208
+crosswalk_close_call   noise8 frames 120 (results 119), attempts 5, captures 0, aborts {lost at the still=5}, aimed 5, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position), 1.00 (position), 1.00 (position), 1.00 (position)
+crosswalk_close_call   drop10 frames 106 (results 104), attempts 4, captures 1, aborts {lost at the still=1, lost before zooming=1}, aimed 2, re-plans 0, zooms 1.00→1.20, bridged 1, plans 1.00 (position), 1.00 (position), 1.20 (position)
+alewife_intersection   clean  frames 120 (results 117), attempts 5, captures 2, aborts {not seen while planning=2}, aimed 0, re-plans 0, zooms 1.00→1.95→1.00, bridged 2, plans 1.95 (position), 1.00 (size), 2.40 (optical max)
+alewife_intersection   noise8 frames 120 (results 117), attempts 3, captures 1, aborts {not seen again after zooming=1, left the frame=1}, aimed 1, re-plans 0, zooms 1.00→2.40→1.00, bridged 2, plans 2.40 (optical max), 1.00 (size), 1.00 (position)
+alewife_intersection   drop10 frames 106 (results 103), attempts 5, captures 2, aborts {lost at the still=2}, aimed 2, re-plans 2, zooms 1.00→1.35→1.00, bridged 2, plans 1.00 (position), 1.00 (position), 2.40 (optical max), 2.00 (position), 1.35 (position), 1.00 (size), 2.40 (optical max)
+red_light_cyclist      clean  frames 120 (results 119), attempts 5, captures 3, aborts {not seen while planning=1, lost at the still=1}, aimed 3, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (size), 1.00 (position), 1.00 (position), 1.00 (position)
+red_light_cyclist      noise8 frames 120 (results 115), attempts 3, captures 1, aborts {not seen again after zooming=1, size changed after zooming=1}, aimed 1, re-plans 0, zooms 1.00→2.40→1.00→1.85→1.00, bridged 4, plans 2.40 (optical max), 1.00 (position), 1.85 (position)
+red_light_cyclist      drop10 frames 106 (results 105), attempts 4, captures 4, aborts {}, aimed 3, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position), 1.00 (position), 1.00 (size), 1.00 (position)
+appleton_mass_ave      clean  frames 120 (results 119), attempts 3, captures 0, aborts {lost at the still=1, not seen while planning=1}, aimed 1, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position)
+appleton_mass_ave      noise8 frames 120 (results 119), attempts 1, captures 1, aborts {}, aimed 1, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position)
+    captured #3 UNKNOWN  at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it ; t 1967 ms box 292,80,298,100
+appleton_mass_ave      drop10 frames 106 (results 105), attempts 2, captures 1, aborts {not seen while planning=1}, aimed 1, re-plans 0, zooms 1.00, bridged 0, plans 1.00 (position)
+    captured #4 UNKNOWN  at 1.00× (position): IoU with the unzoomed track 1.00, same object yes, crop covers 100 % of it ; t 2165 ms box 275,119,278,126
+all: 19 captures in 12 runs; same object 18; IoU median 1.00; crop covers ≥ 95 % in 14; zooms that reached the frames 6, captures after a zoom 1 (same object and IoU ≥ 0.5: 0)
+```
+Drawn on the clips' frames (not committed; public clips, `testdata/public/color`), the unknown captures are false
+motion: the bike's own front wheel (crosswalk clean #8), a roadside pole's edge (appleton noise8 #3) and a house
+edge beside it (appleton drop10 #4), both seen with the moving car's parallax. With the old priority (unknown not
+last), 5 unknown captures: also the wheel again (crosswalk drop10) and an empty crosswalk stripe (red light drop10),
+which took a car's turn there.
+
+| Public-clip replay (12 runs) | Before the review | Unknown captured, old order | Unknown after labelled |
+|---|---|---|---|
+| Captures | 16 | 19 | 19 |
+| Labelled (car / person / other) | 13 / 1 / 2 | 12 / 0 / 2 | 13 / 0 / 3 |
+| Unknown | 0 | 5 | 3 |
+| Unknown on a real moving object | – | 0 of 5 | 0 of 3 |
+
+The crosswalk "person" of before was on the wrong object ("same object no", IoU 0.37 in the review pass of PHASE_6.md).
+
+Dedup replay (`DedupReplayTest`), the Phase 7 assertions unchanged and passing:
+```
+crosswalk_close_call   without gallery: 11 captures of objects [null, null, null, null, null, null, null, null, null, null, null], re-entry duplicates 0, split-track repeats 0, aborts {left the frame=2, lost at the still=1}
+crosswalk_close_call   with gallery:    7 captures of objects [null, null, null, null, null, null, null], re-entry duplicates 0, split-track repeats 0, unchecked 1, aborts {left the frame=2, not seen while planning=1}
+alewife_intersection   without gallery: 10 captures of objects [null, 2, 15, 13, null, 13, 2, 2, 1, 1], re-entry duplicates 2, split-track repeats 2, aborts {}
+alewife_intersection   with gallery:    5 captures of objects [null, 2, 15, 13, 2], re-entry duplicates 1, split-track repeats 0, unchecked 2, aborts {not seen while planning=1}
+all: re-entry duplicates without gallery 2, with 1; split-track repeats without 2, with 0; distinct objects captured without 4, with 3
+```
+(crosswalk with gallery 5 → 7 captures: the two new ones, #8 and #48, are the bike's own front wheel when drawn on
+the frames; identities there are null because the recorded detections do not cover them.)
+
+`AutoCaptureTest.unknownMoverGoesAfterLabelledObjects` printed `labelled first: [PERSON, UNKNOWN]` (the unknown one
+leaves the frame first and still goes second).
+
+`UiSelfTestTest` (Robolectric, the merged manifest):
+```
+ui self-test: Result(settingsRoundTrip=true, settingsError=null, currentSettings=AppSettings(overlay=OverlayLayers(mask=true, flow=true, boxes=true, ids=true, vectors=true, predictions=true, distance=true), disabled=[], sensitivity=NORMAL, minObjectPx=64, maxZoom=null, saveFullStill=true, recaptureAfterMin=null, gpsInExif=false), captures=1, sidecarErrors=1, listMs=9.69E-4, thumbnailOk=true, galleryError=null, gpsRead=[-33.85678482055664, 151.21530151367188, 58.3], gpsMismatches=[], gpsError=null, requestedPermissions=[android.permission.CAMERA, android.permission.HIGH_SAMPLING_RATE_SENSORS, android.permission.ACCESS_FINE_LOCATION, android.permission.ACCESS_COARSE_LOCATION, com.motionscout.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION], networkPermissions=[], locationGranted=false, allPass=true)
+```
+Targeted runs while fixing: the 8 affected classes 59 tests, 0 failures; `UiSelfTestTest` 2 and `CaptureReplayTest`
+1, 0 failures; `AutoCaptureTest` 18, `CaptureReplayTest`, `DedupReplayTest`, 0 failures.
+
+- Full local run 2026-12-21 on version `0.9.1-phase9` (versionCode 20), `--rerun-tasks`,
+  `MOTIONSCOUT_REQUIRE_GPU_TEST=1`: `./gradlew assembleDebug testDebugUnitTest lintDebug` BUILD SUCCESSFUL in
+  15 m 41 s, **298 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests) in 64 classes: the
+  293 of v0.9.0 and 5 new (`UiSelfTestTest` 2, `AutoCaptureTest` +2, `SeenGalleryTest` +1).
+- `aapt2 dump permissions` on that APK: CAMERA, HIGH_SAMPLING_RATE_SENSORS, ACCESS_FINE_LOCATION,
+  ACCESS_COARSE_LOCATION and androidx.core's DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (no network permission).
+- That run showed 1 Kotlin warning and 4 new lint warnings, all in `UiSelfTest` (an unused `runCatching`,
+  `commit()`, two KTX helpers); fixed after it. The one left is lint's `ExifInterface` on the import: the
+  platform's reader is deliberate, as in the Phase 6 self-test (D-049), so lint reports 12 (Phase 8's 11 + this).
 
 ## Device walkthrough
 Pending (U1–U7, D-045).

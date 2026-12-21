@@ -45,9 +45,12 @@ class AppSettingsTest {
         assertTrue("no class yet: not filtered", s.captureAllowed(null, Region.SKY))
         assertFalse("no region: the UNSURE list", AppSettings().withClass(Region.UNSURE, AppClass.CAR, false).captureAllowed(AppClass.CAR, null))
         assertEquals(AppSettings(), s.withClass(Region.SKY, AppClass.BIRD, true))
-        // the screen lists each region's own classes (§0.5); not "unknown", which auto-capture never takes anyway
-        assertEquals(listOf(AppClass.BIRD, AppClass.AIRPLANE, AppClass.HELICOPTER, AppClass.DRONE, AppClass.OTHER), AppSettings.classesOf(Region.SKY))
-        assertEquals(AppClass.entries - AppClass.UNKNOWN, AppSettings.classesOf(Region.UNSURE))
+        // the screen lists each region's own classes (§0.5) and "unknown" (auto-capture takes unknown movers, D-053)
+        assertEquals(listOf(AppClass.BIRD, AppClass.AIRPLANE, AppClass.HELICOPTER, AppClass.DRONE, AppClass.OTHER, AppClass.UNKNOWN), AppSettings.classesOf(Region.SKY))
+        assertEquals(AppClass.entries.toList(), AppSettings.classesOf(Region.UNSURE))
+        for (r in Region.entries) assertTrue(r.name, AppClass.UNKNOWN in AppSettings.classesOf(r))
+        assertTrue("unknown on by default", AppSettings().captureAllowed(AppClass.UNKNOWN, Region.GROUND))
+        assertFalse(AppSettings().withClass(Region.GROUND, AppClass.UNKNOWN, false).captureAllowed(AppClass.UNKNOWN, Region.GROUND))
     }
 
     @Test fun sensitivityScalesBothNoiseMultiples() {

@@ -8,6 +8,7 @@ import com.motionscout.track.Observation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -64,7 +65,9 @@ class AutoCaptureTest {
      * Runs [frames] frames. Observations: each visible object's box at the frame's zoom (centre inside the frame), a
      * Phase 2 id per zoom step, reported once Phase 2 has seen it 3 frames (it restarts its tracks on a lens switch).
      */
-    private fun run(objs: List<Obj>, frames: Int, cfg: AutoCaptureConfig = AutoCaptureConfig(), label: Boolean = true, vanishOnZoom: Boolean = false,
+    private fun run(objs: List<Obj>, frames: Int, cfg: AutoCaptureConfig = AutoCaptureConfig(), label: Boolean = true, labelCls: AppClass = AppClass.PERSON,
+                    /** The class of each object by its index (the track's nearest object); null: [labelCls] for all. */
+                    labelOf: ((Int) -> AppClass)? = null, vanishOnZoom: Boolean = false,
                     shrinkAfterZoom: Double = 0.0, dedup: com.motionscout.gallery.DedupCheck? = null, filter: CaptureFilter = CaptureFilter(),
                     setup: (FakeCamera) -> Unit = {}): Run {
         val cam = FakeCamera(survey).also(setup)
@@ -116,7 +119,10 @@ class AutoCaptureTest {
                 obs += Observation(l, tp, r - l, bt - tp, hint = 1000 * epoch + k, priorHits = seenIn[k], vx = o.vx * z / survey, vy = o.vy * z / survey)
             }
             val tf = tracker.update(obs, hm, ts, w, h, null, hm)
-            val labels = if (label) tf.tracks.associate { it.id to TrackLabel(AppClass.PERSON, 3.0, Region.GROUND, "person", 0) } else emptyMap()
+            fun clsOf(tr: com.motionscout.track.TrackOut): AppClass = labelOf?.let { f ->
+                f(objs.indices.minBy { k -> val b = boxAt(objs[k], t, z); hypot(b.cx - tr.cx, b.cy - tr.cy) })
+            } ?: labelCls
+            val labels = if (label) tf.tracks.associate { tr -> val c = clsOf(tr); tr.id to TrackLabel(c, if (c == AppClass.UNKNOWN) 0.0 else 3.0, Region.GROUND, c.label, 0) } else emptyMap()
             auto.onFrame(CaptureFrame(tf, z, if (z >= tele) "4" else if (z >= 1.0) "2" else "3", 9.0, 90, labels))
             cam.endFrame(ts)
         }
@@ -251,6 +257,21 @@ class AutoCaptureTest {
         assertTrue(first.trackId != second.trackId)
     }
 
+    /**
+     * Review D-053: an unknown mover waits for the labelled candidates. The same two objects as above, the leaving one
+     * (B) unknown: the person (A) goes first now, although B leaves first.
+     */
+    @Test fun unknownMoverGoesAfterLabelledObjects() {
+        val a = Obj(150.0, 125.0, 4.0, 0.0, 10.0, 24.0)
+        val b = Obj(200.0, 110.0, 45.0, 0.0, 10.0, 24.0)
+        val r = run(listOf(a, b), 240, labelOf = { k -> if (k == 1) AppClass.UNKNOWN else AppClass.PERSON })
+        println("labelled first: ${r.jobs.map { it.label?.cls }}")
+        val first = r.jobs.first()
+        assertEquals(AppClass.PERSON, first.label?.cls)
+        assertTrue("A first: ${first.boxInStill}", iou(first.boxInStill, r.truthAt(first.still.timestampNs, 0)!!) > 0.6)
+        r.jobs.getOrNull(1)?.let { assertEquals(AppClass.UNKNOWN, it.label?.cls) }
+    }
+
     @Test fun zoomThatNeverArrivesTimesOut() {
         val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150) { it.answersZoom = false }
         assertTrue(r.jobs.isEmpty())
@@ -296,7 +317,25 @@ class AutoCaptureTest {
         }
         assertTrue(cam.zoomCalls.isEmpty() && cam.stillCalls == 0)
         val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 90, label = false)
-        assertTrue("motion-only tracks are not captured", r.jobs.isEmpty() && r.cam.stillCalls == 0)
+        assertTrue("tracks without a class verdict yet are not captured", r.jobs.isEmpty() && r.cam.stillCalls == 0)
+    }
+
+    /**
+     * Review (D-053): an unknown mover (no detection matched it: ClassFusion's UNKNOWN verdict) is captured, as
+     * MASTER_PROMPT §0.5 and Phase 3 ask ("still tracked & capturable"); the "unknown" switch of its region turns it off.
+     */
+    @Test fun unknownMoverIsCapturedUnlessItsSwitchIsOff() {
+        val mover = Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)
+        val r = run(listOf(mover), 150, labelCls = AppClass.UNKNOWN)
+        assertEquals(1, r.jobs.size)
+        assertEquals(AppClass.UNKNOWN, r.jobs[0].label?.cls)
+        val off = com.motionscout.settings.AppSettings().withClass(Region.GROUND, AppClass.UNKNOWN, false)
+        val r2 = run(listOf(mover), 150, labelCls = AppClass.UNKNOWN, filter = CaptureFilter(allow = off::captureAllowed))
+        assertTrue(r2.jobs.isEmpty())
+        assertEquals(0, r2.auto.summary().attempts)
+        // the switch is per region: unknown off in the sky leaves unknown movers on the ground on
+        val sky = com.motionscout.settings.AppSettings().withClass(Region.SKY, AppClass.UNKNOWN, false)
+        assertEquals(1, run(listOf(mover), 150, labelCls = AppClass.UNKNOWN, filter = CaptureFilter(allow = sky::captureAllowed)).jobs.size)
     }
 
     @Test fun exitTimePriority() {

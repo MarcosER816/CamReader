@@ -47,6 +47,7 @@ class SettingsScreenTest {
         compose.onNodeWithTag("overlay-5").performScrollTo().performClick() // predicted paths off
         compose.onNodeWithTag("class-SKY-BIRD").performScrollTo().performClick()
         compose.onNodeWithTag("class-GROUND-CAR").performScrollTo().performClick()
+        compose.onNodeWithTag("class-WATER-UNKNOWN").performScrollTo().performClick() // review D-053: the unknown switch
         compose.onNodeWithTag("sensitivity-0").performScrollTo().performClick() // LOW
         compose.onNodeWithTag("minsize-3").performScrollTo().performClick() // 32 px
         compose.onNodeWithTag("maxzoom-2").performScrollTo().performClick() // 1.5×
@@ -57,7 +58,7 @@ class SettingsScreenTest {
 
         val expected = AppSettings(
             overlay = OverlayLayers(mask = false, predictions = false),
-            disabled = setOf(AppSettings.key(Region.SKY, AppClass.BIRD), AppSettings.key(Region.GROUND, AppClass.CAR)),
+            disabled = setOf(AppSettings.key(Region.SKY, AppClass.BIRD), AppSettings.key(Region.GROUND, AppClass.CAR), AppSettings.key(Region.WATER, AppClass.UNKNOWN)),
             sensitivity = Sensitivity.LOW, minObjectPx = 32, maxZoom = 1.5, saveFullStill = false, recaptureAfterMin = 5, gpsInExif = true,
         )
         val stored = PrefsSettingsStore(ctx)
@@ -71,6 +72,8 @@ class SettingsScreenTest {
         compose.onNodeWithTag("overlay-1").assertIsOn()
         compose.onNodeWithTag("class-SKY-BIRD").performScrollTo().assertIsNotSelected()
         compose.onNodeWithTag("class-GROUND-BIRD").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("class-WATER-UNKNOWN").performScrollTo().assertIsNotSelected()
+        compose.onNodeWithTag("class-GROUND-UNKNOWN").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("sensitivity-0").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("minsize-3").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("maxzoom-2").performScrollTo().assertIsSelected()

@@ -40,7 +40,8 @@ class CaptureOutputs(
             val crop = CropPlanner.plan(job.boxInStill, s.width, s.height, s.rotationDegrees, margin)
             val label = job.label
             val dist = job.distance
-            val cls = dist?.cls ?: label?.cls?.takeIf { it.label != "unknown" }?.label
+            // an unknown mover is "unknown" in the file name and the sidecar (MASTER_PROMPT §0.5; review D-053)
+            val cls = dist?.cls ?: label?.cls?.label
             val base = CaptureNames.base(time, cls, job.trackId)
             // focal length of the still in its own px: the analysis frame's (work px) × the analysis → still scale
             val fxStill = fr.tracks.intrinsics?.fx?.let { it * StillMapping.unitsPerPx(analysis, upright) / StillMapping.unitsPerPx(still, upright) }
@@ -62,7 +63,7 @@ class CaptureOutputs(
             val sidecar = CaptureSidecar(
                 appVersion = appVersion, appGitSha = gitSha, createdAtLocal = time.toOffsetDateTime().toString(),
                 cropFile = CaptureNames.crop(base), fullFile = if (saveFull) CaptureNames.full(base) else null, trackId = job.trackId,
-                cls = cls, classEvidence = label?.evidence, detectorLabel = label?.rawLabel, region = label?.region?.name,
+                cls = cls, classEvidence = label?.evidence, detectorLabel = label?.rawLabel, detectorScore = label?.detScore, region = label?.region?.name,
                 distanceM = dist?.rangeM, distanceSigmaM = dist?.rangeSigmaM, depthM = dist?.depthM, distanceShown = dist?.shown ?: false,
                 velocityMS = dist?.velocityMS, radial = job.track.motion.radial.name, radialRatePerS = dist?.radialRate, ttcS = job.track.motion.ttcS,
                 zoomPlanned = job.plan?.zoom, zoomUsed = fr.zoom, zoomLimit = job.plan?.limit, physicalCameraId = fr.lensId ?: lens.id,

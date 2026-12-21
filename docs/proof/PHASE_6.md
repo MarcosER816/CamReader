@@ -297,6 +297,9 @@ Also seen:
   and `ReacquireTest` says so.
 - **Considered, not changed:** OTHER-class tracks are captured, because `requireLabel` only excludes UNKNOWN. The
   classes setting of Phase 9 decides that.
+- **Corrected later (D-053, 2026-12-21):** excluding UNKNOWN went against MASTER_PROMPT §0.5 and Phase 3 ("still
+  tracked & capturable"). Unknown movers are now captured, after the labelled candidates; the replay above then
+  gives 19 captures (13 car, 3 other, 3 unknown, all three false motion). See PHASE_9.md section 7.
 
 ### 3. Tests added
 - `AutoCaptureTest.targetThatShrinksAfterTheZoomSavesNothing`: the target's blob shrinks by 12 % a frame after the

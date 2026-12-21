@@ -1180,7 +1180,10 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   arrives after its attempt ended (a timeout) is counted as late and ignored.
   - **SURVEY.** The next new object is a track that is all of these:
     - confirmed, seen in this frame, with ≥ 5 hits;
-    - labelled by the detector (class ≠ UNKNOWN: motion alone also moves leaves and shadows);
+    - labelled by the detector (class ≠ UNKNOWN: motion alone also moves leaves and shadows). **Corrected by D-053:**
+      this contradicted MASTER_PROMPT §0.5 and Phase 3 (unknown movers "still tracked & capturable") and was never
+      put to Mark. UNKNOWN movers are now captured, after the labelled candidates; only a track with no verdict yet
+      waits;
     - not captured yet;
     - under 2 attempts.
 
@@ -1538,8 +1541,8 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     bitmap is not even built when the mask is off. The `Overlay on/off` button still hides everything.
   - **Classes per region:** a switch per class of each region's list (§0.5, `Taxonomy.REGION_CLASSES`), stored as
     the disabled "REGION:CLASS" keys. An unticked class is tracked and shown but auto-capture never takes it
-    (`CaptureFilter.allow` in `AutoCapture.pick`). There is no "unknown" switch: auto-capture never takes an object
-    without a class anyway (`requireLabel`).
+    (`CaptureFilter.allow` in `AutoCapture.pick`). Each region also lists **unknown** (on by default), since D-053
+    (this build first had no unknown switch, because of the D-049 rule that D-053 corrects).
   - **Motion sensitivity** Low / Normal / High multiplies MotionConfig `noiseK` and `changeNoiseK` by 1.3 / 1.0 /
     0.8 (`withSensitivity`). Measured on the two still-camera public clips, clean and with σ8 noise
     (`MotionPublicClipsTest.sensitivityChangesHowMuchMotionCounts`): Low marks 4–26 % fewer motion pixels and High
@@ -1598,3 +1601,69 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - The overlay layers are not tested automatically (Canvas drawing): device check U1.
   - Thumbnails, MediaStore queries, share and the location permission dialog are Android-side: device checks U2, U4–U6.
   - No GPS for the clip bundles or sidecars, only the photos' EXIF.
+
+
+## D-053 Review of Phases 0–9 against MASTER_PROMPT: unknown movers captured, Phase 9 self-test, detector confidence in the sidecar (Mark's request of 2026-12-21)
+Mark asked for a search for "bugs, errors of decisions, and misinterpretations". The code and the decisions were read
+against MASTER_PROMPT. Found, and what was done:
+- **Decision error (D-049): unknown movers were never captured.** `AutoCaptureConfig.requireLabel` took only tracks
+  with a detector class (not UNKNOWN), "because motion alone also moves leaves and shadows". MASTER_PROMPT says the
+  opposite, three times: §0.5 "kept as unknown moving object — never silently dropped", Phase 3 task 5 "class
+  `unknown` (still tracked & capturable)", and Phase 3's Don't: "the unknown-mover path must still capture them"
+  (drones, fish the models miss). D-049 did not flag the conflict, and Mark was never asked (rule 6). Phase 9 then
+  removed the "unknown" class switch because it "did nothing".
+  - **Now:** a track with ClassFusion's UNKNOWN verdict (no detection matched it in 12 frames and 2 detection passes)
+    is captured. A track with no verdict yet (null) still waits, as before. Each region's class list has an
+    **unknown** switch again, on by default. The file name and the sidecar say `unknown` (the sidecar's `cls` was
+    null for one before; it never happened, since none was captured).
+  - **Unknown movers go after the labelled candidates** (`AutoCapture.pick` sorts by unknown, then exit time, then
+    centre distance). The public-clip replay showed why: every unknown capture there is false motion.
+    `CaptureReplayTest`, 4 clips × 3 variants, unknown captured with the old priority: 19 captures, 5 unknown. Drawn
+    on the clips' frames (time and box now printed by the test), the 5 are the bike's own front wheel (crosswalk,
+    twice), an empty crosswalk stripe (red light), and the edge of a roadside pole and a house seen with parallax
+    from the moving car (appleton). One of them took a car's turn (red light drop10: a car not captured). With the
+    unknown-last order: 19 captures, the 13 car captures of before all back, 3 unknown (wheel, pole, house).
+
+    | Public-clip replay (12 runs) | Before the review | Unknown captured, old order | Unknown after labelled |
+    |---|---|---|---|
+    | Captures | 16 | 19 | 19 |
+    | Labelled (car / person / other) | 13 / 1 / 2 | 12 / 0 / 2 | 13 / 0 / 3 |
+    | Unknown | 0 | 5 | 3 |
+    | Unknown on a real moving object | – | 0 of 5 | 0 of 3 |
+
+    The clips are from cameras on a bike and in a car: the rig in view and the forward motion's parallax are what
+    the unknown captures caught. A handheld phone standing still has neither, so the clips say little about the
+    phone. Device check U9 asks Mark what his unknown captures show.
+  - **Gallery:** an unknown capture gets the class family UNKNOWN (`ClassFamily.UNKNOWN`). Unknown movers are
+    matched against each other only; a track that had a known family keeps it when its label turns unknown.
+  - **Tests:** `AutoCaptureTest.unknownMoverIsCapturedUnlessItsSwitchIsOff`, `unknownMoverGoesAfterLabelledObjects`;
+    `SeenGalleryTest.unknownMoversAreDeduplicatedAmongThemselves`; `AppSettingsTest.classesPerRegion` and
+    `SettingsScreenTest` (the unknown chip); `CaptureFilesTest.outputsOfOneCapture` (file name and sidecar).
+  - **Not done:** nothing makes unknown captures less likely to be false motion than the motion stage already does.
+    If they turn out to be mostly junk on the phone, untick "unknown" per region in Settings.
+- **Rule 5 gap: Phase 9 had no on-device self-test.** Every phase must ship a Diagnostics check that runs on the phone
+  and exports JSON. **Now:** Probe → `ui` (`settings/UiSelfTest`), in the probe report's `ui` block:
+  - settings: non-default values through a scratch SharedPreferences file, read back by a new store (the user's
+    settings are reported, never written);
+  - gallery: the MediaStore listing (count, sidecars that don't parse, ms) and one thumbnail;
+  - GPS in EXIF: a GPS IFD written by `ExifWriter`, read back by the platform's `android.media.ExifInterface`
+    (`getLatLong(float[])`: the double form is AndroidX's, not the platform's);
+  - permissions: the installed package asks for no network permission; location granted or not.
+  - `UiSelfTestTest` runs it on Robolectric: it passes, reads the GPS back within 1e-4°, leaves the user's settings
+    alone, and a failing gallery fails it.
+- **Misreading of Phase 6 task 6, "class + confidence":** the sidecar had `classEvidence`, ClassFusion's decaying
+  sum of detector scores (up to ~3–5), which is not a confidence. **Now:** `detectorScore`, the detector's own score
+  (0–1) of the last detection matched to the object, of class `detectorLabel` (`TrackLabel.detScore`). Null for a
+  mover no detection ever matched. New field with a default, so older sidecars still parse.
+- **Interpretations recorded (no change):**
+  - Phase 9 "min object size" is a filter on what auto-capture takes (shorter box side in px of a 1280-wide frame).
+    It does not change what counts as a moving object: the Phase 2 blob minimum (40 px² at 320×240) and the change
+    stage's sizes stay fixed, since Mark asked for smaller objects to be found (D-035).
+  - Phase 9 "enabled classes per region" decides what auto-capture takes; every class is still detected, tracked
+    and shown.
+  - Phase 8 "lower flow resolution" under heat is met by lowering the change stage's width (D-051); the DIS dense
+    flow stays at 320×240.
+- **Checked, no change:** the focus-distance gate uses LENS_FOCUS_DISTANCE only when FOCUS_DISTANCE_CALIBRATION is
+  APPROXIMATE or CALIBRATED (Phase 5 task 3); the still uses the largest JPEG size the probe found, in
+  MINIMIZE_LATENCY mode (Phase 6 task 4); the camera runs at a fixed 30 fps, so the Phase 8 speed rule that reads
+  the motion stage's fps is not fooled by a camera slowing down in the dark.

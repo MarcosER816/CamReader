@@ -210,6 +210,32 @@ class SeenGalleryTest {
         assertEquals(DedupStatus.CAPTURED_BEFORE, g.status(2))
     }
 
+    /**
+     * Review (D-053): unknown movers are captured, so they are deduplicated too: an unknown mover that leaves and comes
+     * back is matched with its entry (family UNKNOWN); a known class is not matched with an unknown entry, and a track
+     * that had a known family keeps it when its label turns unknown.
+     */
+    @Test fun unknownMoversAreDeduplicatedAmongThemselves() {
+        val g = SeenGallery(GalleryConfig())
+        val a = unit()
+        val t = captureAndLeave(g, track(1, AppClass.UNKNOWN, 300.0, 120.0, vx = 40.0), a, 0L)
+        assertEquals(ClassFamily.UNKNOWN, g.entries().single().family)
+        assertEquals(AppClass.UNKNOWN, g.entries().single().cls)
+        val t2 = show(g, track(2, AppClass.UNKNOWN, 305.0, 122.0, vx = -40.0), a, t + sec / 30)
+        assertEquals(DedupStatus.CAPTURED_BEFORE, g.status(2))
+        // the same appearance called a person: another family, not the unknown entry
+        show(g, track(3, AppClass.PERSON, 160.0, 120.0), a, t2 + 60 * sec / 30)
+        assertEquals(DedupStatus.NEW, g.status(3))
+        // a car whose label turns unknown (detections lost) stays a vehicle
+        val g2 = SeenGallery(GalleryConfig())
+        val c = unit()
+        val t3 = captureAndLeave(g2, track(1, AppClass.CAR, 300.0, 120.0, vx = 40.0), c, 0L)
+        val t4 = show(g2, track(2, AppClass.CAR, 305.0, 122.0, vx = -40.0), unit(), t3 + sec / 30, frames = 2)
+        show(g2, track(2, AppClass.UNKNOWN, 305.0, 122.0, vx = -40.0), c, t4 + sec / 30)
+        g2.onCaptured(track(2, AppClass.UNKNOWN, 305.0, 122.0), w, t4 + sec)
+        assertEquals(ClassFamily.VEHICLE, g2.entries().last().family)
+    }
+
     /** Review pass: an entry of another embedding size (another model) is skipped, not a crash on the embed thread. */
     @Test fun anEntryOfAnotherSizeIsSkipped() {
         val store = MemoryStore()

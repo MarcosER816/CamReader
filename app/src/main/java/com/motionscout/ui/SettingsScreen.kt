@@ -69,7 +69,8 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit, askLocation: (onRes
             }
 
             Section("Auto-capture: classes per region")
-            Text("Unticked classes are tracked and shown but never zoomed on or saved.", style = MaterialTheme.typography.bodySmall)
+            Text("Unticked classes are tracked and shown but never zoomed on or saved. \"unknown\" is a mover no detection " +
+                "matched (it may be an object the models do not know, or leaves and shadows).", style = MaterialTheme.typography.bodySmall)
             for (region in Region.entries) {
                 Text(regionName(region), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

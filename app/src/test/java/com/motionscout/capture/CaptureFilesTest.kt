@@ -18,6 +18,7 @@ import com.motionscout.track.TrackState
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.awt.image.BufferedImage
@@ -157,7 +158,7 @@ class CaptureFilesTest {
         val m = Motion3d(0.01, 0.0, 0.6, -0.02, 0.01, 0.02, null, Radial.LATERAL, listOf(0.1, 0.0, 0.02))
         val t = TrackOut(12, TrackState.CONFIRMED, true, 140.0, 60.0, 40.0, 96.0, 3.0, 0.0, 0.0, 0.0, 30, 30, 0, 7, m)
         val tf = TrackFrame(5_000_000_000L, 320, 240, Intrinsics(549.3164, 549.3164, 159.5, 119.5), listOf(t), emptyMap(), emptyMap(), emptyList(), 0.0)
-        val label = TrackLabel(AppClass.PERSON, 2.5, Region.GROUND, "person", 1)
+        val label = TrackLabel(AppClass.PERSON, 2.5, Region.GROUND, "person", 1, detCls = AppClass.PERSON, detScore = 0.83)
         val dist = TrackDistance(12, "person", 10.2, 0.7, 10.3, 0.72, true, 20, 1, 1.0, null, null, null, listOf(1.0, 0.0, 0.2), emptyList(), 0.02, 0.01)
         val frame = CaptureFrame(tf, 2.4, "4", 9.0, 90, mapOf(12 to label), mapOf(12 to dist))
         val still = Still(ByteArray(0), 4096, 3072, 90, 5_010_000_000L)
@@ -181,6 +182,14 @@ class CaptureFilesTest {
         assertEquals("GROUND", sc.region); assertEquals("LATERAL", sc.radial); assertEquals("4", sc.physicalCameraId)
         assertEquals(2.4, sc.zoomUsed!!, 0.0); assertEquals("20261220_140307_045_person_12_full.jpg", sc.fullFile)
         assertTrue(o.fullExif.description!!.startsWith("MotionScout person #12 10.3+-0.7 m zoom 2.40x lens 4"))
+        // review D-053: "class + confidence": the detector's own score of its last matching detection
+        assertEquals(0.83, sc.detectorScore!!, 0.0); assertEquals(2.5, sc.classEvidence!!, 0.0)
+        // an unknown mover is saved as "unknown" (file name and sidecar), with no distance from a size prior
+        val unkFrame = CaptureFrame(tf, 2.4, "4", 9.0, 90, mapOf(12 to TrackLabel(AppClass.UNKNOWN, 0.0, Region.GROUND, null, null)))
+        val unkJob = CaptureJob(still, 12, unkFrame, t, box, 10.0, 25.0, false, plan, mapOf("ZOOMING" to 400.0), false)
+        val unk = CaptureOutputs.of(unkJob, 4.0 / 3, StillLens("4", 9.0, 2.42), time, "M", "P", "S", "0.6.0", "abc", saveFull = false)
+        assertEquals("20261220_140307_045_unknown_12", unk.base)
+        assertEquals("unknown", unk.sidecar.cls); assertNull(unk.sidecar.detectorScore); assertNull(unk.sidecar.fullFile)
     }
 
     /**

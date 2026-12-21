@@ -18,7 +18,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
 | 8 | 0.8.0-phase8 (D-051) | P1 15-minute street soak (export JSON), P2 heat level in the HUD, P3 NPU in the probe, P4 Home / screen off / another camera app / permission, P5 export logs | "Phase 8" below |
-| 9 | 0.9.0-phase9 (D-052) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About | "Phase 9" below |
+| 9 | 0.9.1-phase9 (D-052, review D-053) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About, U8 UI self-test on the phone, U9 unknown movers captured (what do those photos show?) | "Phase 9" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -425,12 +425,12 @@ What is new on the screen:
 | P4 (a) Home / (b) screen off / (c) other camera app / (d) permission | |
 | P5 log shows the events? | |
 
-## Phase 9 — UI, settings, gallery (build 0.9.0-phase9, D-052; also runs the Phase 2–8 checks)
+## Phase 9 — UI, settings, gallery (build 0.9.1-phase9, D-052 and the review D-053; also runs the Phase 2–8 checks)
 What is new on the screen: the survey screen has **`Settings`**, **`Gallery`** and **`About`** buttons. A new HUD
 line shows the settings in force: `settings: sensitivity normal  min 0 px  zoom cap optical  full still on  gps off`.
 Settings take effect when you come back to the survey screen (the camera restarts then).
 
-1. Install the build named in [STATUS.md](STATUS.md) (0.9.0-phase9 or later).
+1. Install the build named in [STATUS.md](STATUS.md) (0.9.1-phase9 or later).
 2. **U1 — Overlay layers.** Settings → Overlay, switch off one layer at a time and go back to Survey with something
    moving in view: Motion mask (red tint), Flow arrows (cyan), Boxes, IDs and classes, Velocity vectors (red line
    from the centre), Predicted paths (white dots), Distance. Does exactly that part disappear each time, and the
@@ -454,8 +454,14 @@ Settings take effect when you come back to the survey screen (the camera restart
    and time? Tap one: are its files listed? **Share** → is the share sheet shown with the photos and the `.json`?
    (Close it without sending if you like.) **Delete** one you don't need → it asks first, then it is gone from the
    list and from the phone's Gallery app.
-8. **U7 — About.** Does it show `0.9.0-phase9`, the libraries and the five model files with their licences?
-9. Phases 2–8 checks as listed above.
+8. **U7 — About.** Does it show `0.9.1-phase9`, the libraries and the five model files with their licences?
+9. **U8 — UI self-test.** `Probe` → run the **ui** section → export. Is `ui.allPass` true? If not, paste the `ui`
+   block (it lists what failed: settings, gallery, GPS or a network permission).
+10. **U9 — Unknown movers (new in 0.9.1, D-053).** Auto-capture now also takes moving things no detector names
+    (label `unknown`), after any labelled object waiting. Outdoors with `Auto ON` for a few minutes, open `Gallery`:
+    how many `unknown` photos, and what do they show (a real moving thing the models don't know, or leaves, shadows,
+    reflections, nothing)? If they are mostly junk, Settings → untick **unknown** in that region and say so.
+11. Phases 2–8 checks as listed above.
 
 **Paste back:**
 
@@ -468,4 +474,6 @@ Settings take effect when you come back to the survey screen (the camera restart
 | U5 permission asked? / place in the photo / none when off | |
 | U6 list + pictures / share sheet / delete | |
 | U7 About correct? | |
+| U8 `ui.allPass` (or the `ui` block) | |
+| U9 unknown photos: how many / what they show | |
 

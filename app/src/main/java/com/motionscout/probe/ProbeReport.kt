@@ -40,6 +40,8 @@ data class ProbeReport(
     val capture: com.motionscout.camera.CaptureSelfTest.Result? = null,
     /** Phase 7 (D-050): SeenGallery entry through Room; the embedder's output against the Python reference. */
     val gallery: com.motionscout.gallery.GallerySelfTest.Result? = null,
+    /** Phase 9 (review D-053): settings round trip, gallery listing, GPS EXIF via android.media.ExifInterface, permissions. */
+    val ui: com.motionscout.settings.UiSelfTest.Result? = null,
     val errors: List<String> = emptyList(),
 )
 

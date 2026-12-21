@@ -22,7 +22,7 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
     var report: ProbeReport = newReport()
         private set
 
-    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER, DISTANCE, CAPTURE, GALLERY }
+    enum class Section { CHARACTERISTICS, CAMERAX, ZOOM_SWEEP, PHYSICAL_STREAMS, GYRO, OPENCV, LITERT, GPU_CHANGE, TRACKER, DISTANCE, CAPTURE, GALLERY, UI }
 
     suspend fun runAll(preview: SurfaceTexture?) {
         report = newReport()
@@ -61,6 +61,8 @@ class ProbeRunner(private val context: Context, private val owner: LifecycleOwne
                 Section.CAPTURE -> report = report.copy(capture = withContext(Dispatchers.IO) { com.motionscout.camera.CaptureSelfTest.run(context) })
                 // Phase 7 (D-050): the gallery's Room store and the embedder against the Python reference.
                 Section.GALLERY -> report = report.copy(gallery = withContext(Dispatchers.IO) { com.motionscout.gallery.GallerySelfTest.run(context) })
+                // Phase 9 (review D-053): settings store, gallery listing, GPS EXIF read back, no network permission.
+                Section.UI -> report = report.copy(ui = withContext(Dispatchers.IO) { com.motionscout.settings.UiSelfTest.run(context) })
             }
             log("ok: $section")
         } catch (e: Throwable) {

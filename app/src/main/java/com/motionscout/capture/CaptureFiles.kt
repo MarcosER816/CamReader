@@ -48,10 +48,15 @@ data class CaptureSidecar(
     val cropFile: String?,
     val fullFile: String?,
     val trackId: Int,
-    /** App class (Phase 3 taxonomy) and the evidence behind it (detector scores summed by ClassFusion, not a probability). */
+    /**
+     * App class (Phase 3 taxonomy; "unknown" for a mover no detection matched) and the evidence behind it (detector
+     * scores summed and decayed by ClassFusion, not a probability).
+     */
     val cls: String?,
     val classEvidence: Double?,
     val detectorLabel: String?,
+    /** The confidence: the score (0–1) the detector gave [detectorLabel] in the last detection matched to it (review D-053). */
+    val detectorScore: Double? = null,
     /** Scene region of the object (Phase 3): GROUND, SKY, WATER or UNSURE. */
     val region: String?,
     /** Straight-line distance from the phone (m) ± σ, and depth along the optical axis; null when no estimate yet. */

@@ -73,6 +73,7 @@ class ClassFusionTest {
         f.onDetections(listOf(b), listOf(det("car", 0.8f, 98.0, 102.0, 142.0, 128.0), det("person", 0.9f, 10.0, 10.0, 30.0, 60.0)), all)
         val l = f.label(2)!!
         assertEquals(AppClass.CAR, l.cls); assertEquals("car", l.rawLabel); assertEquals(0, l.framesSinceMatch)
+        assertEquals("the detector's confidence of the match (review D-053)", 0.8, l.detScore!!, 1e-6)
         // A moving arm inside a person's box is that person; noise much smaller than a parked car's box is not the car.
         val arm = blob(5, 20.0, 30.0, 6.0, 10.0)
         val g = ClassFusion()

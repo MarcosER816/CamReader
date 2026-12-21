@@ -9,10 +9,12 @@ import kotlin.math.sqrt
 
 /**
  * Phase 7 (D-050): the families a match must share. The detector may call one object by neighbouring names over time
- * (a car, then a truck); a family groups the names it swaps between. UNKNOWN has none (never matched).
+ * (a car, then a truck); a family groups the names it swaps between. [of] gives UNKNOWN no family, so a known
+ * family seen earlier on the track is kept; [UNKNOWN] is for a track that never had one (review D-053: unknown movers
+ * are captured, so they must be deduplicated too, among themselves).
  */
 enum class ClassFamily {
-    PERSON, VEHICLE, ANIMAL, BIRD, AIRCRAFT, WATERCRAFT, OTHER;
+    PERSON, VEHICLE, ANIMAL, BIRD, AIRCRAFT, WATERCRAFT, OTHER, UNKNOWN;
 
     companion object {
         fun of(c: AppClass?): ClassFamily? = when (c) {
@@ -292,7 +294,10 @@ class SeenGallery(
     @Synchronized fun onFrame(tracks: List<GalleryTrack>, camera: DoubleArray?, restarted: Boolean, frameW: Int, frameH: Int, timeNs: Long, frameNo: Long): List<GalleryTrack> {
         val alive = tracks.map { it.id }.toHashSet()
         lastTracks = tracks.associateBy { it.id }; lastFrameW = frameW.toDouble(); lastTimeNs = timeNs
-        for (t in tracks) ClassFamily.of(t.cls)?.let { families[t.id] = it }
+        for (t in tracks) {
+            val f = ClassFamily.of(t.cls) ?: if (t.cls == AppClass.UNKNOWN && t.id !in families) ClassFamily.UNKNOWN else null
+            f?.let { families[t.id] = it }
+        }
         families.keys.retainAll(alive); decided.keys.retainAll(alive); checkedAt.keys.retainAll(alive)
         bank.retain(alive)
         val byId = tracks.associateBy { it.id }
@@ -339,10 +344,14 @@ class SeenGallery(
             checkedAt[t.id] = n
     }
 
+    /** [t]'s family: its class's, else the one its track had earlier, else UNKNOWN for an unknown mover; null: no class yet. */
+    private fun familyOf(t: GalleryTrack): ClassFamily? =
+        ClassFamily.of(t.cls) ?: families[t.id] ?: if (t.cls == AppClass.UNKNOWN) ClassFamily.UNKNOWN else null
+
     /** One comparison of track [t] (enough crops) with the entries; links it on a match. False: not possible yet. */
     private fun check(t: GalleryTrack, frameW: Int, timeNs: Long): Boolean {
         val emb = bank.embedding(t.id) ?: return false
-        val fam = ClassFamily.of(t.cls) ?: families[t.id] ?: return false
+        val fam = familyOf(t) ?: return false
         checks++
         val q = Query(fam, emb, (t.x + t.w / 2) / frameW, (t.y + t.h / 2) / frameW, timeNs)
         val r = match(q)
@@ -404,7 +413,7 @@ class SeenGallery(
      * an entry whose re-capture time had come, that entry renewed).
      */
     @Synchronized fun onCaptured(t: GalleryTrack, frameW: Int, timeNs: Long, file: String? = null): Seen {
-        val fam = ClassFamily.of(t.cls) ?: families[t.id] ?: ClassFamily.OTHER
+        val fam = familyOf(t) ?: ClassFamily.OTHER
         entries.firstOrNull { it.liveTrack == t.id }?.let { old -> entries.remove(old) }
         val e = Seen("$session-${t.id}-$timeNs", session, t.id, fam, t.cls ?: AppClass.OTHER, bank.embedding(t.id), bank.samples(t.id),
             (t.x + t.w / 2) / frameW, (t.y + t.h / 2) / frameW, t.w / frameW, t.h / frameW, t.vx / frameW, t.vy / frameW,

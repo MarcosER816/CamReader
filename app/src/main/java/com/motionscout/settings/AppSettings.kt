@@ -75,10 +75,11 @@ data class AppSettings(
         fun key(region: Region, cls: AppClass) = "${region.name}:${cls.name}"
 
         /**
-         * The classes the settings screen lists per region: the region's own list (§0.5). Not "unknown": auto-capture
-         * never takes an object without a class (AutoCaptureConfig.requireLabel), so a switch for it would do nothing.
+         * The classes the settings screen lists per region: the region's own list (§0.5) and "unknown" (a mover no
+         * detection matched: auto-capture takes it, MASTER_PROMPT §0.5 / Phase 3; review D-053).
          */
-        fun classesOf(region: Region): List<AppClass> = AppClass.entries.filter { it in Taxonomy.REGION_CLASSES.getValue(region) }
+        fun classesOf(region: Region): List<AppClass> =
+            AppClass.entries.filter { it in Taxonomy.REGION_CLASSES.getValue(region) || it == AppClass.UNKNOWN }
 
         val ZOOM_CAPS: List<Double?> = listOf(null, 1.0, 1.5, 2.0)
         val MIN_SIZES: List<Int> = listOf(0, 8, 16, 32, 64)
@@ -107,9 +108,9 @@ class MemorySettingsStore(private var s: AppSettings = AppSettings()) : Settings
     @Synchronized override fun save(s: AppSettings) { this.s = s; saves++ }
 }
 
-/** The app's settings in SharedPreferences "settings" (written at once: the next screen reads them). */
-class PrefsSettingsStore(context: Context) : SettingsStore {
-    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+/** The app's settings in SharedPreferences "settings" (written at once: the next screen reads them). [file]: another file (self-test). */
+class PrefsSettingsStore(context: Context, file: String = FILE) : SettingsStore {
+    private val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
     override fun load() = AppSettings.decode(prefs.getString(KEY, null))
     override fun save(s: AppSettings) { prefs.edit(commit = true) { putString(KEY, AppSettings.encode(s)) } }
     fun hasSaved(): Boolean = prefs.contains(KEY)
