@@ -52,10 +52,30 @@ class LiteRtProbe(
             // The scene model (D-044) takes 320 px and outputs region probabilities: timed, not decoded.
             val scene = model == com.motionscout.detect.DetectModel.SCENE.asset
             val (input, letterbox) = inputs.getOrPut(if (scene) com.motionscout.detect.DetectModel.SCENE.inputSize else 640) { loadSample(expected.image, if (scene) 320 else 640) }
-            runs += runOne(env, model, acc, input, letterbox, labels.models.getValue(model), if (scene) null else expected.detections[model], scene)
+            runs += runOne(env, model, acc, input, letterbox, labels.models.getValue(model), if (scene) null else expected.detections[model], scene).also(::logRun)
         }
         env.close()
-        return LiteRtReport(accels, runs)
+        // Phase 8 (D-051): the NPU last, in its own environment (LiteRT's built-in Qualcomm provider). Review: Qualcomm's
+        // native code could crash the process. Every run's result is also written to the crash-safe log (below), and
+        // the line before each NPU attempt names the model, so after a crash the log still holds the answer.
+        var npu = NpuInfo()
+        val npuEnv = try {
+            val p = com.google.ai.edge.litert.BuiltinNpuAcceleratorProvider(context)
+            npu = NpuInfo(p.isDeviceSupported(), p.isLibraryReady(), p.getLibraryDir())
+            if (p.isDeviceSupported()) Environment.create(context, p) else null
+        } catch (e: Throwable) { npu = npu.copy(error = "${e.javaClass.simpleName}: ${e.message}"); null }
+        if (npuEnv != null) {
+            npu = npu.copy(accelerators = runCatching { npuEnv.getAvailableAccelerators().map { it.name } }.getOrElse { listOf("error: ${it.message}") })
+            for (model in labels.models.keys) {
+                onProgress("LiteRT $model on NPU")
+                com.motionscout.perf.AppLog.i("PROBE", "LiteRT $model on NPU: compiling")
+                val scene = model == com.motionscout.detect.DetectModel.SCENE.asset
+                val (input, letterbox) = inputs.getOrPut(if (scene) com.motionscout.detect.DetectModel.SCENE.inputSize else 640) { loadSample(expected.image, if (scene) 320 else 640) }
+                runs += runOne(npuEnv, model, Accelerator.NPU, input, letterbox, labels.models.getValue(model), if (scene) null else expected.detections[model], scene).also(::logRun)
+            }
+            npuEnv.close()
+        }
+        return LiteRtReport(accels, runs, npu = npu)
     }
 
     // disableAutoFallbackToCpu() is marked "tests only" in LiteRT 2.5.0. The probe is a measurement harness and must
@@ -67,7 +87,7 @@ class LiteRtProbe(
     ): LiteRtRun {
         var cm: CompiledModel? = null
         return try {
-            val opts = CompiledModel.Options(acc).let { if (acc == Accelerator.GPU) it.disableAutoFallbackToCpu() else it }
+            val opts = CompiledModel.Options(acc).let { if (acc != Accelerator.CPU) it.disableAutoFallbackToCpu() else it }
             val t0 = SystemClock.elapsedRealtimeNanos()
             cm = CompiledModel.create(context.assets, "models/$model", opts, env)
             val initMs = ms(t0)
@@ -130,6 +150,9 @@ class LiteRtProbe(
         dst.getPixels(px, 0, lb.size, 0, 0, lb.size, lb.size)
         return Yolo.argbToNchw(px, lb.size) to lb
     }
+
+    private fun logRun(r: LiteRtRun) = com.motionscout.perf.AppLog.i("PROBE", "LiteRT ${r.model} on ${r.accelerator}: " +
+        if (r.ok) "ok, median ${r.medianRunMs} ms, matches ${r.matchesExpected}" else "failed: ${r.error}")
 
     private fun asset(path: String) = context.assets.open(path).bufferedReader().use { it.readText() }
     private fun ms(t0: Long) = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6

@@ -15,6 +15,12 @@ import com.google.ai.edge.litert.TensorBuffer
  * misses objects the full model finds, D-044) and [backend] says why. Use from one thread (the detection thread): models are created there on first use.
  */
 class LiteRtRunner(private val context: Context, private var useGpu: Boolean = true) : ModelRunner {
+    /**
+     * Phase 8 (D-051): try the Qualcomm NPU first (LiteRT's NPU path, JIT-compiled on the phone), then the GPU, then the
+     * CPU. Off by default until the probe shows on the phone that the NPU runs these models and finds the same objects
+     * (device check P3): the app ships LiteRT's Qualcomm dispatch library, not Qualcomm's own runtime (D-051).
+     */
+    private var useNpu = false
     private class Loaded(val cm: CompiledModel, val ins: List<TensorBuffer>, val outs: List<TensorBuffer>, val backend: String) {
         /** Index of the output the app reads (the detection rows / the scene map), found on the first run. */
         var outIndex = -1
@@ -22,14 +28,22 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
     }
 
     private var envOrNull: Environment? = null
-    private val env: Environment get() = envOrNull ?: Environment.create().also { envOrNull = it }
+    /** Why the NPU is not in use (null: in use, or not asked for). */
+    var npuNote: String? = null; private set
+    private val env: Environment get() = envOrNull ?: ((if (useNpu) npuEnvironment() else null) ?: Environment.create()).also { envOrNull = it }
+
+    private fun npuEnvironment(): Environment? = try {
+        val p = com.google.ai.edge.litert.BuiltinNpuAcceleratorProvider(context)
+        if (!p.isDeviceSupported()) { npuNote = "LiteRT: this SoC is not supported for the NPU"; null }
+        else Environment.create(context, p)
+    } catch (e: Throwable) { npuNote = "NPU environment: ${e.javaClass.simpleName}: ${e.message}"; null }
     private val loaded = HashMap<DetectModel, Loaded?>()
     private val gpuErrors = HashMap<DetectModel, String>()
     private val ms = HashMap<DetectModel, Double>()
 
     override fun backend(model: DetectModel): String {
         val l = loaded[model] ?: return if (model in loaded) "failed" else "not loaded"
-        return gpuErrors[model]?.let { "${l.backend} (GPU failed: $it)" } ?: l.backend
+        return gpuErrors[model]?.let { "${l.backend} (failed: $it)" } ?: l.backend
     }
 
     override fun lastMs(model: DetectModel): Double = ms[model] ?: Double.NaN
@@ -38,10 +52,14 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
      * GPU (with the CPU as fallback) or CPU only, for the device check's GPU-vs-CPU latency (D-044). Closes the loaded
      * models; they load again on the chosen accelerator at the next run. Call on the detection thread.
      */
-    fun setUseGpu(gpu: Boolean) {
-        if (gpu == useGpu) return
-        useGpu = gpu
+    fun setUseGpu(gpu: Boolean) = setAccelerators(npu = false, gpu = gpu)
+
+    /** NPU → GPU → CPU (each only if asked for; the CPU is always last). Reloads the models. Detection thread. */
+    fun setAccelerators(npu: Boolean, gpu: Boolean) {
+        if (gpu == useGpu && npu == useNpu) return
+        useGpu = gpu; useNpu = npu; npuNote = null
         loaded.values.forEach { it?.close() }; loaded.clear(); gpuErrors.clear(); ms.clear()
+        envOrNull?.let { ignoreFailure { it.close() } }; envOrNull = null // the NPU needs an environment with its provider
     }
 
     /** Loads every model now (first GPU compile takes ~2 s each, D-006); call on the detection thread at start. */
@@ -52,12 +70,13 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
         return try {
             runLoaded(model, l, input)
         } catch (e: Throwable) {
-            if (l.backend != GPU) throw e
-            // A GPU failure on a frame: this model continues on the CPU.
-            gpuErrors[model] = "run: ${e.javaClass.simpleName}: ${e.message}"
+            if (l.backend == "CPU") throw e
+            // An NPU or GPU failure on a frame: this model continues on the next accelerator.
+            gpuErrors[model] = "run on ${l.backend}: ${e.javaClass.simpleName}: ${e.message}"
             l.close()
-            val cpu = loadOn(model, Accelerator.CPU).also { loaded[model] = it } ?: return null
-            runLoaded(model, cpu, input)
+            val next = (if (l.backend == NPU && useGpu) loadOn(model, Accelerator.GPU) else null) ?: loadOn(model, Accelerator.CPU)
+            loaded[model] = next
+            runLoaded(model, next ?: return null, input)
         }
     }
 
@@ -81,7 +100,7 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
 
     private fun load(model: DetectModel): Loaded? {
         if (model in loaded) return loaded[model]
-        val l = (if (useGpu) loadOn(model, Accelerator.GPU) else null) ?: loadOn(model, Accelerator.CPU)
+        val l = (if (useNpu) loadOn(model, Accelerator.NPU) else null) ?: (if (useGpu) loadOn(model, Accelerator.GPU) else null) ?: loadOn(model, Accelerator.CPU)
         loaded[model] = l
         return l
     }
@@ -93,12 +112,13 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
         val asset = model.asset
         var cm: CompiledModel? = null
         return try {
-            val opts = CompiledModel.Options(acc).let { if (acc == Accelerator.GPU) it.disableAutoFallbackToCpu() else it }
+            // NPU and GPU without LiteRT's silent CPU fallback: the label must say what really runs.
+            val opts = CompiledModel.Options(acc).let { if (acc != Accelerator.CPU) it.disableAutoFallbackToCpu() else it }
             cm = CompiledModel.create(context.assets, "models/$asset", opts, env)
-            Loaded(cm, cm.createInputBuffers(), cm.createOutputBuffers(), if (acc == Accelerator.GPU) GPU else "CPU")
+            Loaded(cm, cm.createInputBuffers(), cm.createOutputBuffers(), when (acc) { Accelerator.GPU -> GPU; Accelerator.NPU -> NPU; else -> "CPU" })
         } catch (e: Throwable) {
             ignoreFailure { cm?.close() }
-            if (acc == Accelerator.GPU) gpuErrors[model] = "${e.javaClass.simpleName}: ${e.message}"
+            if (acc != Accelerator.CPU) gpuErrors[model] = "${acc.name}: ${e.javaClass.simpleName}: ${e.message}"
             null
         }
     }
@@ -108,5 +128,5 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
         envOrNull?.let { ignoreFailure { it.close() } }; envOrNull = null
     }
 
-    private companion object { const val GPU = "GPU" }
+    private companion object { const val GPU = "GPU"; const val NPU = "NPU" }
 }

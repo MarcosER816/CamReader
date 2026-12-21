@@ -489,3 +489,33 @@ tool's summary of a page it shortened, so their wording is not checked against t
   https://repo1.maven.org/maven2/com/google/devtools/ksp/symbol-processing-gradle-plugin/maven-metadata.xml). Checked
   by building: the Room compiler runs under it with AGP 9.5.3's built-in Kotlin 2.5.0 (full run in PHASE_7.md).
 
+## Phase 8 NPU, thermal and lifecycle (checked 2026-12-21, D-051)
+- **LiteRT on the Qualcomm NPU** (https://ai.google.dev/edge/litert/next/npu, which redirects to
+  https://developers.google.com/edge/litert/next/npu, and …/next/qualcomm; read 2026-12-21):
+  - "Support AOT and on-device compilation execution through the CompiledModel API" for Qualcomm. On-device (JIT):
+    "add the original .tflite model file directly into your app's assets/ directory".
+  - The supported SoCs list includes **Snapdragon 8 Elite (SM8750)**, this phone's chip.
+  - "API level 31+ is required for NPU support"; "NPU only supports arm64-v8a" (this app: minSdk 34, arm64 only).
+  - Fallback: "you can specify CPU, GPU, or both as options, and LiteRT will automatically use them if the NPU is
+    unavailable".
+  - "Starting from release 2.3.0, NPU libraries are available in Maven packages." The page names only the Google
+    Tensor artifact. Google Maven's group index
+    (https://dl.google.com/android/maven2/com/google/ai/edge/litert/group-index.xml) lists
+    **`litert-npu-runtime-qualcomm`** (2.3.0 … 2.5.0). 2.5.0's POM states Apache-2.0. Its AAR (625,000 bytes) holds
+    LICENSE (Apache-2.0), THIRD_PARTY_NOTICE.txt, `libLiteRtCompilerPlugin_Qualcomm.so` and
+    `libLiteRtDispatch_Qualcomm.so`, and declares `uses-native-library libcdsprpc.so` (required=false).
+  - **Qualcomm's own runtime (QNN / QAIRT: `libQnnHtp.so`, `libQnnHtpPrepare.so`, `libQnnHtpV79Skel.so` in the C++
+    example) is not in that AAR.** The docs' sample fetches it with `fetch_qualcomm_library.sh`. Its licence is not
+    stated on the pages read; not verified. Not shipped.
+  - Kotlin API in litert-api 2.5.0 (read with `javap`): `BuiltinNpuAcceleratorProvider(Context)` with
+    `isDeviceSupported()`, `isLibraryReady()`, `getLibraryDir()`; `Environment.create(Context, NpuAcceleratorProvider)`;
+    `Accelerator.NPU`; `NpuCompatibilityChecker.Qualcomm`.
+  - Not found on the pages: whether float32 models run on the Qualcomm NPU or need quantization.
+- **Thermal:** PowerManager `getCurrentThermalStatus` / `addThermalStatusListener` (THERMAL_STATUS_NONE 0 … SHUTDOWN
+  6) and `getThermalHeadroom(forecastSeconds)` (1.0 = severe throttling), already used since Phase 1 (`ThermalMonitor`):
+  https://developer.android.com/reference/android/os/PowerManager .
+- **CameraX camera-state errors** (camera-core 1.7.0, read with `javap -constants`): ERROR_MAX_CAMERAS_IN_USE 1,
+  ERROR_CAMERA_IN_USE 2, ERROR_OTHER_RECOVERABLE_ERROR 3, ERROR_STREAM_CONFIG 4, ERROR_CAMERA_DISABLED 5,
+  ERROR_CAMERA_FATAL_ERROR 6, ERROR_DO_NOT_DISTURB_MODE_ENABLED 7, ERROR_CAMERA_REMOVED 8.
+  https://developer.android.com/reference/androidx/camera/core/CameraState
+

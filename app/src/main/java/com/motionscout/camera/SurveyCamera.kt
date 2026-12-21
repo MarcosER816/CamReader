@@ -220,6 +220,13 @@ class SurveyCamera(
                         zoomGuard.onCameraOpened(SystemClock.elapsedRealtimeNanos())
                         applySurveyZoom()
                     }
+                    // Phase 8 (D-051): camera in use by another app, disabled, failed: shown in the HUD and logged.
+                    val err = st.error?.let { CameraErrors.describe(it.code) }
+                    if (err != cameraError || st.type != lastStateType) {
+                        com.motionscout.perf.AppLog.i("CAMERA", "state ${st.type}" + (err?.let { " error ${it.name}: ${it.message}" } ?: ""))
+                    }
+                    if (err != null && err != cameraError) errorsSeen += err.name
+                    cameraError = err; lastStateType = st.type
                 }
                 lastError = null
             } catch (e: Exception) {
@@ -227,6 +234,11 @@ class SurveyCamera(
             }
         }, ContextCompat.getMainExecutor(context))
     }
+
+    /** Phase 8 (D-051): the camera's current error (null: none), and every kind seen since start. */
+    @Volatile var cameraError: CameraErrors.Info? = null; private set
+    val errorsSeen: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private var lastStateType: CameraState.Type? = null
 
     fun unbind() {
         provider?.unbindAll()

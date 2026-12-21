@@ -219,6 +219,11 @@ class AutoCapture(
     private var planFromNs: Long? = null
     /** Phase 7 (D-050): the SeenGallery; tracks it knows as captured before are not attempted. */
     @Volatile var dedup: com.motionscout.gallery.DedupCheck? = null
+    /**
+     * Phase 8 (D-051): why no new attempt may start (for example "storage full"); null: none. An attempt under way
+     * finishes (its photo is small next to the stop margin).
+     */
+    @Volatile var hold: String? = null
     /** The target's √(w·h) at [planZoom], refreshed while the frames are at the plan's zoom. */
     private var planSize: Double? = null
     private var planZoom: Double? = null
@@ -256,7 +261,7 @@ class AutoCapture(
         while (history.size > cfg.historyFrames) history.removeFirst()
         target?.let { id -> f.labels[id]?.let { lastLabel = it }; f.distances[id]?.let { lastDistance = it } }
         when (state) {
-            CaptureState.SURVEY -> if (enabled) pick(f)?.let { t ->
+            CaptureState.SURVEY -> if (enabled && hold == null) pick(f)?.let { t ->
                 token++; target = t.id; plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false; replans = 0; planSize = null; planZoom = null; uncheckedCounted = false; planFromNs = null
                 lastLabel = f.labels[t.id]; lastDistance = f.distances[t.id]
                 focusing = false; stillAsked = false; aimed = false; stateMs.clear(); note = "new #${t.id}"

@@ -18,8 +18,8 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.7.0-phase7"
+        versionCode = 18
+        versionName = "0.8.0-phase8"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.litert)
     implementation(libs.litert.gpu)
+    implementation(libs.litert.npu.qualcomm)
     implementation(libs.opencv)
     implementation(libs.kotlinx.serialization.json)
     // Phase 7 (D-050): the SeenGallery's store.

@@ -17,6 +17,8 @@ import com.motionscout.ui.SurveyScreen
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Phase 8 (D-051): the crash-safe log, once per process (also installs the crash handler).
+        com.motionscout.perf.AppLog.init(applicationContext, "start ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA}) on ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} Android ${android.os.Build.VERSION.RELEASE}")
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {

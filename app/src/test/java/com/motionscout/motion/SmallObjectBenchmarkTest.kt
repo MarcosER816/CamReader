@@ -55,7 +55,9 @@ class SmallObjectBenchmarkTest {
     private val textures = HashMap<Pair<Long, Int>, Mat>()
 
     /** [gpu]: run the change stage on the GPU (LWJGL + Mesa, D-037); the test fails if the GPU stage isn't the one used. */
-    internal fun run(cfg: MotionConfig, side: Int, speed: Double, frames: Int = 80, seed: Long = 21, width: Int = 640, gpu: Boolean = false): Score {
+    internal fun run(cfg: MotionConfig, side: Int, speed: Double, frames: Int = 80, seed: Long = 21, width: Int = 640, gpu: Boolean = false,
+                     /** Phase 8: frame index → [MotionEngine.changeWidthCap] from that frame on (the thermal policy's knob). */
+                     capAt: Map<Int, Int> = emptyMap()): Score {
         val hs = homographies()
         val height = width * 3 / 4
         val tex = textures.getOrPut(seed to width) {
@@ -92,6 +94,7 @@ class SmallObjectBenchmarkTest {
             val data = ByteArray(width * height); img.get(0, 0, data)
             val ts = 1_000_000_000L + i * 33_333_333L
             val f = FrameAugment.gaussian(Frame(ts, width, height, PixelFormat.GRAY8, data, 90, null, ts), 3.0, seed = i + seed.toInt() * 1000)
+            capAt[i]?.let { engine.changeWidthCap = it }
             val r = engine.process(f) ?: continue
             ms += r.stageMs["total"] ?: 0.0
             if (i < 12) continue
@@ -166,6 +169,25 @@ class SmallObjectBenchmarkTest {
         assertTrue(meanHi > meanLo)
         for (v in speeds) assertTrue("2 px at $v px/f: ${hi[2 to v]!!.recall}", hi[2 to v]!!.recall >= 0.85)
         assertTrue("camera-only false blobs ${camHi.fpPerFrame}", camHi.fpPerFrame <= 0.02)
+    }
+
+    /**
+     * Phase 8 (D-051): the thermal policy's change-stage knob, switched while running (1280 → 640 at frame 30, back at
+     * 55). The change stage restarts at each switch; nothing breaks, small objects are still found, and the 640 cap
+     * costs less (desktop JVM time: a ranking, not the phone's numbers).
+     */
+    @Test fun changeWidthCapSwitchesWhileRunning() {
+        if (System.getenv("MOTIONSCOUT_TIMING_ONLY") != null || System.getenv("MOTIONSCOUT_FLOW_EXPERIMENT") != null || System.getenv("MOTIONSCOUT_SPLIT_EXPERIMENT") != null) return
+        val cfg = MotionConfig(changeMaxWidth = 1280)
+        val full = run(cfg, 4, 2.0, width = 1280)
+        val capped = run(cfg, 4, 2.0, width = 1280, capAt = mapOf(0 to 640))
+        val switching = run(cfg, 4, 2.0, width = 1280, capAt = mapOf(30 to 640, 55 to Int.MAX_VALUE))
+        val camOnly = run(cfg, 0, 0.0, width = 1280, capAt = mapOf(30 to 640, 55 to Int.MAX_VALUE))
+        println("4 px object at 2 px/frame, 1280×960: recall 1280 %.3f, capped 640 %.3f, switching %.3f; total ms median %.1f / %.1f / %.1f; camera-only false blobs while switching %.3f"
+            .format(full.recall, capped.recall, switching.recall, full.msMedian, capped.msMedian, switching.msMedian, camOnly.fpPerFrame))
+        assertTrue("the cap saves time: ${capped.msMedian} vs ${full.msMedian}", capped.msMedian < full.msMedian)
+        assertTrue("switching still finds the object: ${switching.recall}", switching.recall >= 0.6)
+        assertTrue("no false blobs from the restarts: ${camOnly.fpPerFrame}", camOnly.fpPerFrame <= 0.05)
     }
 
     @Test fun splitVariants() {

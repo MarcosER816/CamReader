@@ -64,6 +64,18 @@ fun SurveyScreen(activity: ComponentActivity, onOpenProbe: () -> Unit) {
     }
     var asked by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; asked = true }
+    // Phase 8 (D-051): the permission can be revoked in Settings while the app is in the background; check on every
+    // resume (Android usually restarts the process then, but not always for a one-time grant that expired).
+    androidx.compose.runtime.DisposableEffect(activity) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val now = ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                if (now != granted) { com.motionscout.perf.AppLog.i("LIFE", "camera permission ${if (now) "granted" else "revoked"}"); granted = now }
+            }
+        }
+        activity.lifecycle.addObserver(o)
+        onDispose { activity.lifecycle.removeObserver(o) }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (granted) {
@@ -108,6 +120,7 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
     var captureStatus by remember { mutableStateOf<com.motionscout.capture.CaptureStatus?>(null) }
     var detectOn by remember { mutableStateOf(session.detectEnabled) }
     var detectGpu by remember { mutableStateOf(session.detectGpu) }
+    var detectNpu by remember { mutableStateOf(session.detectNpu) }
     var recapture by remember { mutableStateOf(session.recaptureAfterMin) }
     fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
 
@@ -116,8 +129,18 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
         val ctl = WindowCompat.getInsetsController(activity.window, view)
         ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         ctl.hide(WindowInsetsCompat.Type.systemBars())
-        session.start()
+        // Phase 8 (D-051): sensors follow the screen's lifecycle (ON_START / ON_STOP: Home, screen off, another app).
+        // A newly added observer gets the current state's events, so this also starts the session the first time.
+        val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> session.start()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> session.stop()
+                else -> {}
+            }
+        }
+        activity.lifecycle.addObserver(lifecycleObserver)
         onDispose {
+            activity.lifecycle.removeObserver(lifecycleObserver)
             session.stop()
             session.camera.shutdown()
             session.shutdown()
@@ -187,13 +210,26 @@ private fun SurveyContent(activity: ComponentActivity, onOpenProbe: () -> Unit) 
                         .onSuccess { note("stats saved Download/MotionScout/$it") }
                         .onFailure { note("stats export failed: ${it.message}") }
                 }) { Text("Export stats") }
+                // Phase 8 (D-051): the app log (crash-safe, rotating) to Download/MotionScout/logs.
+                OutlinedButton(onClick = {
+                    runCatching { session.exportLogs() }
+                        .onSuccess { note("log saved Download/MotionScout/logs/$it") }
+                        .onFailure { note("log export failed: ${it.message}") }
+                }) { Text("Export logs") }
                 OutlinedButton(onClick = { overlay = !overlay }) { Text(if (overlay) "Overlay on" else "Overlay off") }
                 OutlinedButton(enabled = session.detection != null, onClick = {
                     detectOn = !detectOn; session.detectEnabled = detectOn
                 }) { Text(if (detectOn) "Detect on" else "Detect off") }
+                // Phase 8 (D-051): GPU (default) → NPU (then GPU, then CPU) → CPU only.
                 OutlinedButton(enabled = session.detection != null && detectOn, onClick = {
-                    detectGpu = !detectGpu; session.detectGpu = detectGpu
-                }) { Text(if (detectGpu) "Det GPU" else "Det CPU") }
+                    when {
+                        detectNpu -> { detectNpu = false; detectGpu = false }
+                        detectGpu -> detectNpu = true
+                        else -> detectGpu = true
+                    }
+                    session.detectNpu = detectNpu; session.detectGpu = detectGpu
+                    note(when { detectNpu -> "detectors: NPU first, then GPU, then CPU"; detectGpu -> "detectors: GPU, then CPU"; else -> "detectors: CPU only" })
+                }) { Text(when { detectNpu -> "Det NPU"; detectGpu -> "Det GPU"; else -> "Det CPU" }) }
                 // Phase 6 (D-049): auto-zoom and capture of each new object (off by default: it takes over the zoom).
                 FilledTonalButton(enabled = !recording, onClick = {
                     session.toggleAutoCapture(); autoCapture = session.autoCaptureOn; zoomTest = session.zoomTest
@@ -255,6 +291,10 @@ private fun hudLines(s: SurveySession): List<String> {
         s.lastCapture?.let { c -> if (c.error != null) "⚠ save failed: ${c.error}" else "saved ${c.base}" + (c.distanceM?.let { d -> String.format(Locale.US, " %.1f±%.1f m", d, c.distanceSigmaM ?: Double.NaN) } ?: "") + String.format(Locale.US, " %.0f ms", c.saveMs) },
         "analysis ${size?.let { "${it.width}x${it.height}" } ?: "–"}  meta hit ${summary.metaHitRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "–"}  gyro ${s.gyro.buffer.count()}",
         "thermal ${s.thermal.statusName()}  headroom ${if (headroom.isNaN()) "n/a" else String.format(Locale.US, "%.2f", headroom)}",
+        // Phase 8 (D-051): the level in force and why; storage; the camera's error, if any.
+        s.perf.policy.let { p -> "perf ${p.level}" + (if (p.level != com.motionscout.perf.PerfLevel.FULL) " (${p.reason})" else "") } +
+            "  storage ${s.perf.storageState}" + (s.perf.freeBytes?.let { " ${it / com.motionscout.perf.StorageGuard.MB / 1024} GB free" } ?: "") +
+            (s.camera.cameraError?.let { "  ⚠ camera: ${it.message}" } ?: ""),
         "zoom re-applied ${s.camera.zoomGuard.reapplies}x",
         s.motion?.let { m ->
             val r = m.latest

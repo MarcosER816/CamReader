@@ -1447,3 +1447,85 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
   - the self-test timed the model load;
   - 3 lint hints.
 
+## D-051 Phase 8 performance, heat and robustness: a degradation policy, soak record, NPU path with fallback, lifecycle, crash-safe log (MASTER_PROMPT Phase 8)
+- **Profile first** (`perf/StageProfileTest`, 476 frames of the 4 public clips at 320×240, desktop JVM; a ranking, not
+  the phone):
+  - the motion engine is the cost: median 18.8 ms, p95 34.7 ms per frame;
+  - inside it: change stage 8.2, epipole optical flow 7.1, dense flow 4.2, change warp 3.9, LK 3.4, threshold 3.3 ms
+    (medians);
+  - tracking 0.22 ms; detection's host side (schedule, preprocess, decode, fuse) 1.85 ms, p95 7.6; gallery 0.04 ms.
+  - The phone's own numbers: round 9 (D-042), 28.3 fps, motion median 25.7 ms, walking p95 105 ms. The model times
+    come from the probe and from the soak export.
+- **No C++/NDK.** MASTER_PROMPT: only what profiling proves is hot. The hot stages are already OpenCV's native code
+  (or the GPU, D-037), and the Kotlin around them is below 1 ms. Moving that glue to C++ would gain nothing
+  measurable. To revisit only if the soak (P1) shows a stage hot on the phone that is Kotlin, not OpenCV.
+- **Degradation policy** (`perf/DegradePolicy`, pure, unit-tested).
+  - Levels and what they set (`PerfKnobs`). Detection runs every n frames (n = 3 is 10 Hz at 30 fps); the change
+    stage has a width cap; appearance crops run every n frames for at most k tracks per frame:
+
+    | Level | Detection | Scene model | Open-vocab passes | Change cap | Crops |
+    |---|---|---|---|---|---|
+    | FULL | every 3 | every 15 | every 2nd | 1280 | every 2, 2 per frame |
+    | REDUCED | every 3 | every 30 | every 4th | 1280 | every 4, 1 per frame |
+    | LOW | every 4 | every 45 | every 6th | 640 | every 6, 1 per frame |
+    | MINIMAL | every 6 | every 90 | every 12th | 640 | every 10, 1 per frame |
+
+    Motion and tracking always run on every frame: they find the objects. REDUCED keeps detection at 10 Hz
+    (MASTER_PROMPT: ≥ 8–10 Hz).
+  - **Heat** (PowerManager): MODERATE → REDUCED, SEVERE → LOW, CRITICAL and above → MINIMAL. The headroom forecast
+    acts earlier: ≥ 0.85 → REDUCED, ≥ 1.0 → LOW.
+  - **Speed:** motion FPS under 20 for 5 s → one step down, at most to LOW; ≥ 25 for 30 s → one step back.
+  - Heat and speed: the lower of the two levels wins.
+  - Going down is immediate. Coming back goes one level at a time, after the lower need has held 30 s, so a status
+    flapping at a threshold changes the level once (test).
+  - Runtime knobs: `DetectScheduler.cfg` became a `@Volatile var` (`DetectionPipeline.rates`);
+    `MotionEngine.changeWidthCap` restarts the change stage when the width changes; `AppearanceBank` reads the
+    gallery's current config.
+  - Measured: the 640 cap halves the motion time per frame at 1280×960 (desktop, full run: 47.4 → 24.3 ms; a first run 49.7 → 23.3). Switching
+    1280 → 640 → 1280 while running still finds a 4 px object in 94 % of frames, with 0 false blobs
+    (`SmallObjectBenchmarkTest.changeWidthCapSwitchesWhileRunning`).
+  - Shown in the HUD (`perf LEVEL (reason)`). The export's `perf.policy` holds the level changes and the time spent
+    at each level.
+- **Soak record** (`perf/SoakRecorder`, `PerfMonitor`): a row every 5 s (bounded to 1 h). Each row holds the motion
+  FPS, motion ms median and p95, detection Hz, thermal status and headroom, battery temperature and %, the level,
+  the Java and native heap, captures, gallery entries and free storage. The export's `perf.soak` sums it up: FPS
+  min and median, the share of rows at ≥ 20 FPS, the heap at start and end, and the native-heap slope in MiB per
+  minute (a leak shows as a climb). This is what PHASE_8.md's 15-minute soak (P1) records.
+- **NPU path** (MASTER_PROMPT: "try the Qualcomm NPU … verify its status first"). Verified (RESEARCH.md, Phase 8):
+  LiteRT supports the Snapdragon 8 Elite NPU through the CompiledModel API, with on-device compilation from the
+  same .tflite.
+  - Shipped: `litert-npu-runtime-qualcomm` 2.5.0 (Apache-2.0; LiteRT's dispatch and compiler-plugin libraries).
+  - **Not shipped: Qualcomm's QNN/QAIRT runtime.** It is not in that package, and its licence is not verified. So
+    whether the NPU runs on this phone is a device question. The phone may or may not let the app reach a QNN
+    runtime of its own; the probe finds out.
+  - `LiteRtRunner` now tries NPU → GPU → CPU. Each is compiled without LiteRT's silent CPU fallback, so the label
+    says what runs. A failure on a frame moves the model to the next accelerator.
+  - **The NPU is off by default:** `Det GPU` → `Det NPU` → `Det CPU` button. It becomes the default only after
+    device check P3 shows it compiles, finds the same objects as the GPU (`matchesExpected`) and is faster.
+  - The probe's LiteRT section now also runs every model on the NPU. It reports the provider's `deviceSupported`,
+    `libraryReady`, `libraryDir` and the NPU environment's accelerators (`liteRt.npu`).
+- **Lifecycle:**
+  - **Background and foreground** (Home, another app, screen off: the screen's ON_STOP / ON_START). The sensors stop
+    and start, a clip stops, the gallery is stored, and the event is logged. CameraX closes and reopens the camera
+    with the lifecycle, and the zoom is re-applied on reopen (D-030).
+  - **Permission revoked:** checked on every resume; the screen falls back to the permission request. Android also
+    restarts the process when a runtime permission is revoked in Settings.
+  - **Camera in use by another app,** disabled, or failed: CameraX's camera-state error is shown in the HUD
+    (`⚠ camera: …`), logged, and listed in the export (`cameraError`, `cameraErrorsSeen`). CameraX retries the
+    recoverable ones itself.
+  - **Low storage** (`StorageGuard`): below 1 GB free the HUD shows LOW. Below 300 MB auto-capture starts no new
+    attempt (`AutoCapture.hold`) and clip recording is refused. Checked every 10 s.
+- **Crash-safe log** (`perf/RotatingLog`, `AppLog`): `files/logs/motionscout.log`, 512 KB × 3 files, rotating. Each
+  line is written, flushed and synced at once. An uncaught exception writes its stack trace, then the previous
+  handler runs (Android's crash dialog). Logged: start (version, device), foreground and background, permission,
+  camera state and errors, level changes, detector accelerators, every capture and save failure. **Export logs**
+  writes all files, oldest first, to `Download/MotionScout/logs/`.
+- **Proof:** `DegradePolicyTest` 8, `RobustnessTest` 7 (log rotation and order, survives a new instance, the crash
+  handler writes the stack and hands on, a log that cannot write does not throw, soak bounds and summary, storage
+  guard, camera error words), `SmallObjectBenchmarkTest.changeWidthCapSwitchesWhileRunning`, `StageProfileTest`.
+  Device: the 15-minute soak P1, with the export's `perf` block recorded in PHASE_8.md.
+- **Not done:**
+  - No measured phone numbers yet (P1–P3).
+  - The level does not change the camera's frame rate or the analysis resolution (the camera would restart).
+  - Battery % and temperature are recorded, not acted on.
+

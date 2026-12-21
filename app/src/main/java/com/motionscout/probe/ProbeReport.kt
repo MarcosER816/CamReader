@@ -239,6 +239,18 @@ data class LiteRtReport(
     val availableAccelerators: List<String>,
     val runs: List<LiteRtRun>,
     val error: String? = null,
+    /** Phase 8 (D-051): LiteRT's built-in Qualcomm NPU provider on this phone. */
+    val npu: NpuInfo? = null,
+)
+
+@Serializable
+data class NpuInfo(
+    val deviceSupported: Boolean? = null,
+    val libraryReady: Boolean? = null,
+    val libraryDir: String? = null,
+    /** Accelerators of the environment made with the NPU provider. */
+    val accelerators: List<String> = emptyList(),
+    val error: String? = null,
 )
 
 @Serializable

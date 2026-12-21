@@ -136,7 +136,9 @@ class MemoryStore : GalleryStore {
 /**
  * Per-track appearance: the [GalleryConfig.bestSamples] largest crops' embeddings and their mean (L2-normalised).
  */
-class AppearanceBank(private val cfg: GalleryConfig = GalleryConfig()) {
+class AppearanceBank(private val cfgOf: () -> GalleryConfig) {
+    constructor(cfg: GalleryConfig = GalleryConfig()) : this({ cfg })
+    private val cfg get() = cfgOf()
     private class Sample(val area: Double, val v: FloatArray)
     private class Bank { val samples = ArrayList<Sample>(); var lastFrame = Long.MIN_VALUE; var mean: FloatArray? = null; var added = 0 }
     private val banks = HashMap<Int, Bank>()
@@ -208,7 +210,7 @@ class SeenGallery(
     session: Long = wallMs(),
 ) : DedupCheck {
     var session: Long = session; private set
-    val bank = AppearanceBank(cfg)
+    val bank = AppearanceBank { cfg } // follows cfg (Phase 8: the thermal policy slows the crops)
     private val entries = ArrayList<Seen>()
     /** Track id → decided status (NEW after a check without a match; CAPTURED_BEFORE when linked). */
     private val decided = HashMap<Int, DedupStatus>()

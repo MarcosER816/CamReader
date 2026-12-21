@@ -36,6 +36,8 @@ camerax-view = { module = "androidx.camera:camera-view", version.ref = "camerax"
 camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
+# Phase 8 (D-051): LiteRT's Qualcomm NPU dispatch + compiler plugin (Apache-2.0 in its POM and AAR; Qualcomm's own QNN runtime is not in it).
+litert-npu-qualcomm = { module = "com.google.ai.edge.litert:litert-npu-runtime-qualcomm", version.ref = "litert" }
 opencv = { module = "org.opencv:opencv", version.ref = "opencv" }
 bytedeco-opencv-linux = { module = "org.bytedeco:opencv", version.ref = "bytedecoOpencv" }
 bytedeco-openblas-linux = { module = "org.bytedeco:openblas", version.ref = "bytedecoOpenblas" }

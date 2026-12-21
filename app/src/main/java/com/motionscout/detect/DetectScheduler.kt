@@ -37,7 +37,9 @@ class DetectJob(
  * Order: a new small blob → a crop around it (both detectors); a new blob, or a full pass due → full frame; an unlabelled
  * small track not looked at closely for a while → a crop; else the scene model alone if it is due.
  */
-class DetectScheduler(val cfg: SchedulerConfig = SchedulerConfig()) {
+class DetectScheduler(cfg: SchedulerConfig = SchedulerConfig()) {
+    /** Phase 8 (D-051): the thermal policy changes the rates while the app runs (motion thread, like [next]). */
+    @Volatile var cfg: SchedulerConfig = cfg
     private val seen = HashSet<Int>()
     private val lastCrop = HashMap<Int, Int>()
     private var lastFull = Int.MIN_VALUE / 2

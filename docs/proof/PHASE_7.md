@@ -4,7 +4,7 @@ Status: **AWAITING DEVICE VERIFICATION**. Device checks G1–G5 in [DEVICE_CHECK
 deferred with the Phase 2–6 checks (D-045). **One automated acceptance item is not met** (the replay below, 1 of 2
 re-entries is captured twice). It is open for Mark and not marked passed (D-050).
 
-- Code: commit `<phase 7 commit>`, version `0.7.0-phase7` (versionCode 17).
+- Code: commit `8c60917` (Phase 7 and its review pass), version `0.7.0-phase7` (versionCode 17).
 - Full local run 2026-12-21 (`--rerun-tasks`, `MOTIONSCOUT_REQUIRE_GPU_TEST=1`), on the code before the review pass:
   `./gradlew assembleDebug testDebugUnitTest lintDebug` BUILD SUCCESSFUL in 21 m 33 s (slower than usual: the Python
   study ran beside it). **253 tests, 0 failures, 0 errors, 3 skipped** (the local-only private-clip tests): the 235 of
@@ -14,7 +14,7 @@ re-entries is captured twice). It is open for Mark and not marked passed (D-050)
   tests all passed (`CaptureReplayTest` included). Two gallery tests failed, review items 9 and 12. After those
   fixes, `--tests 'com.motionscout.gallery.*' --tests '…AutoCaptureTest'`: 31 tests, 0 failures (`SeenGalleryTest` 17,
   3 of them new in the review). The whole suite on the committed code runs in CI.
-- CI: recorded with the Phase 8 commit (the run on this commit is the full suite on the final code).
+- CI: run 50747232699 on `8c60917` green. Android build + unit tests: BUILD SUCCESSFUL in 10 m 21 s, **256 tests, 0 failures, 0 errors, 3 skipped** (the 253 above + the 3 review tests; from the `unit-test-results` artifact; the replay printed `re-entry duplicates without gallery 2, with 1`). Python job green (embedder study and replay check).
 - Design, numbers and limits: D-050. Sources: RESEARCH.md, "Phase 7 appearance embedder and gallery store". D-009's
   licence blocker is resolved (Apache-2.0).
 

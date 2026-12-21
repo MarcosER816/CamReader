@@ -28,6 +28,11 @@ class DetectionPipeline(
     private val lock = Any()
     private val fusion = ClassFusion(fusionCfg)
     private val scheduler = DetectScheduler(schedCfg)
+
+    /** Phase 8 (D-051): the detection rates in force (the thermal policy lowers them from [schedCfg]). */
+    var rates: SchedulerConfig
+        get() = scheduler.cfg
+        set(v) { scheduler.cfg = v }
     private val pre = DetectPreprocess()
     private val frames = ArrayDeque<Frame>()
     private val busy = AtomicBoolean(false)

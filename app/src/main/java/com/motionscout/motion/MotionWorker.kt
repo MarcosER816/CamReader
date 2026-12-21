@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicReference
  * over (no waiting), and frames that arrive while the engine is busy are skipped (counted). So motion analysis can never
  * slow the camera pipeline, and its own rate ([fps]) is what the "analysis ≥ 20 FPS" device check reads.
  */
-class MotionWorker(private val engine: MotionEngine, private val onResult: (MotionResult) -> Unit = {}) {
+class MotionWorker(val engine: MotionEngine, private val onResult: (MotionResult) -> Unit = {}) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "motion").apply { priority = Thread.NORM_PRIORITY + 1 } }
     private val pending = AtomicReference<Frame?>(null)
     private val scheduled = AtomicBoolean(false)

@@ -74,7 +74,23 @@ class SurveySession(private val context: Context) {
     @Volatile var detectEnabled = true
     /** Detectors on the GPU (CPU as fallback) or on the CPU only: the device check compares their latency (D-044). */
     @Volatile var detectGpu = true
-        set(v) { field = v; detectExec.execute { ignoreFailure { runner.setUseGpu(v); runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } } }
+        set(v) { field = v; reloadDetectors() }
+    /** Phase 8 (D-051): NPU first (then GPU, then CPU); off until device check P3 shows it works. */
+    @Volatile var detectNpu = false
+        set(v) { field = v; reloadDetectors() }
+    @Volatile var npuNote: String? = null; private set
+    private fun reloadDetectors() {
+        val npu = detectNpu; val gpu = detectGpu
+        detectExec.execute {
+            ignoreFailure {
+                // Review (D-051): logged first, so a native crash while compiling for the NPU leaves its trace in the log.
+                com.motionscout.perf.AppLog.i("DETECT", "loading the detectors: npu=$npu gpu=$gpu")
+                runner.setAccelerators(npu, gpu); runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE))
+                npuNote = runner.npuNote
+                com.motionscout.perf.AppLog.i("DETECT", "accelerators npu=$npu gpu=$gpu: " + DetectModel.entries.joinToString { "${it.name} ${runner.backend(it)}" })
+            }
+        }
+    }
 
     /** Phase 4 (D-046): stable track ids, 3D motion vector and prediction, fed by the motion thread. */
     val tracking = com.motionscout.track.TrackingStage()
@@ -149,7 +165,7 @@ class SurveySession(private val context: Context) {
     /** "Allow re-capture after N minutes" (null: never in this session, the default). */
     var recaptureAfterMin: Int?
         get() = gallery.cfg.recaptureAfterMin
-        set(v) { prefs.edit { putInt(PREF_RECAPTURE_MIN, v ?: 0) }; gallery.cfg = gallery.cfg.copy(recaptureAfterMin = v) }
+        set(v) { prefs.edit { putInt(PREF_RECAPTURE_MIN, v ?: 0) }; synchronized(gallery) { gallery.cfg = gallery.cfg.copy(recaptureAfterMin = v) } }
 
     /** Session reset (Mark's button): a new session; the old one's gallery rows are deleted. */
     fun resetSession() {
@@ -171,6 +187,7 @@ class SurveySession(private val context: Context) {
         synchronized(captures) { captures += rec; while (captures.size > MAX_CAPTURE_RECORDS) captures.removeAt(0) }
         lastCapture = rec
         if (rec.error == null) gallery.onSaved(rec.trackId, rec.base)
+        if (rec.error == null) com.motionscout.perf.AppLog.i("CAPTURE", "saved ${rec.base} #${rec.trackId}") else com.motionscout.perf.AppLog.e("CAPTURE", "save failed #${rec.trackId}: ${rec.error}")
     }
 
     /**
@@ -218,6 +235,24 @@ class SurveySession(private val context: Context) {
         }
     }
 
+    /**
+     * Phase 8 (D-051): lowers the rates of detection, scene, open vocabulary, change stage and appearance crops when
+     * the phone heats up or frames come too slowly; records the soak rows; watches free storage.
+     */
+    val perf = com.motionscout.perf.PerfMonitor(
+        context, thermalStatus = { thermal.status }, headroom = { thermal.headroom() }, fps = { motion?.fps()?.takeIf { it > 0 } },
+        // Detector passes only (full frame and crops); scene-only passes run the small scene model.
+        detectPasses = { detection?.summary()?.passes?.filterKeys { it != "SCENE" }?.values?.sum() },
+        captures = { synchronized(captures) { captures.size } }, galleryEntries = { gallery.entries().size },
+        apply = { k -> applyKnobs(k) },
+    )
+
+    private fun applyKnobs(k: com.motionscout.perf.PerfKnobs) {
+        detection?.let { d -> d.rates = d.schedCfg.copy(everyFrames = k.detectEveryFrames, sceneEveryFrames = k.sceneEveryFrames, openVocabEveryPasses = k.openVocabEveryPasses) }
+        motion?.engine?.changeWidthCap = k.changeMaxWidth
+        synchronized(gallery) { gallery.cfg = gallery.cfg.copy(everyFrames = k.embedEveryFrames, perFrame = k.embedPerFrame) }
+    }
+
     /** Phase 2: ego-motion-compensated motion segmentation, on its own thread (null if OpenCV failed to load). */
     val motion: MotionWorker? = if (openCvLoaded) MotionWorker(
         MotionEngine(
@@ -259,6 +294,9 @@ class SurveySession(private val context: Context) {
             galleryStage.onTracks(t, labels)
             autoCapture.onFrame(com.motionscout.capture.CaptureFrame(t.tracks, meta?.zoomRatio?.toDouble(), meta?.physicalCameraId,
                 meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks))
+            // Phase 8 (D-051): heat and speed policy, soak record, storage guard.
+            perf.onFrame(r.stageMs["total"])
+            autoCapture.hold = if (perf.storageState == com.motionscout.perf.StorageGuard.State.FULL) "storage full" else null
         },
     ) else null
     val motionLoadError: String? = if (motion == null) "OpenCVLoader.initLocal() returned false" else null
@@ -282,8 +320,23 @@ class SurveySession(private val context: Context) {
         dbExec.execute { gallery.load() }
     }
 
-    fun start() { gyro.start(); accel.start(); thermal.start() }
-    fun stop() { recorder.stop(); gyro.stop(); accel.stop(); thermal.stop() }
+    private var running = false
+    /**
+     * Phase 8 (D-051): foreground. Called on the screen's ON_START (also after screen off, Home, another app); safe to
+     * call twice. The camera follows the lifecycle by itself (CameraX).
+     */
+    @Synchronized fun start() {
+        if (running) return
+        running = true; gyro.start(); accel.start(); thermal.start()
+        com.motionscout.perf.AppLog.i("LIFE", "foreground")
+    }
+    /** Background (ON_STOP: Home, screen off, another app on top): sensors off, a clip stops, the gallery is stored. */
+    @Synchronized fun stop() {
+        if (!running) return
+        running = false; recorder.stop(); gyro.stop(); accel.stop(); thermal.stop()
+        gallery.flush()
+        com.motionscout.perf.AppLog.i("LIFE", "background (captures ${synchronized(captures) { captures.size }}, level ${perf.policy.level})")
+    }
     fun shutdown() {
         motion?.shutdown()
         saver.shutdown()
@@ -299,6 +352,8 @@ class SurveySession(private val context: Context) {
     /** Records [seconds] of frames; [onDone] gets a line for the log. */
     fun record(seconds: Int, preset: ClipPreset, onDone: (String) -> Unit): Boolean {
         val src = camera.analysisSize ?: return false
+        // Phase 8 (D-051): no clip below the storage stop line (a FULL clip is ≈ 460 KB per frame).
+        if (perf.storageState == com.motionscout.perf.StorageGuard.State.FULL) { onDone("clip refused: storage almost full"); return false }
         val (w, h, fmt) = when (preset) {
             ClipPreset.SMALL -> Triple(src.width / 4, src.height / 4, PixelFormat.GRAY8)
             ClipPreset.COMPACT -> Triple(src.width / 2, src.height / 2, PixelFormat.GRAY8)
@@ -365,12 +420,26 @@ class SurveySession(private val context: Context) {
             galleryBusyFrames = galleryStage.busyFrames,
             detectEnabled = detectEnabled,
             detectGpu = detectGpu,
+            detectNpu = detectNpu,
+            npuNote = npuNote,
+            perf = perf.report(),
+            cameraError = camera.cameraError?.let { "${it.name}: ${it.message}" },
+            cameraErrorsSeen = camera.errorsSeen.toList(),
         )
         val json = ProbeJson.encodeToString(Phase1Report.serializer(), report)
         val name = "motionscout_report_${stamp()}.json"
         val tmp = File(context.cacheDir, name).apply { writeText(json) }
         publish(tmp, name, "application/json", "")
         tmp.delete()
+        return name
+    }
+
+    /** Phase 8 (D-051): the app log (all rotated files, oldest first) to Download/MotionScout/logs. */
+    fun exportLogs(): String {
+        val text = com.motionscout.perf.AppLog.file?.readAll() ?: error("no log file")
+        val name = "motionscout_log_${stamp()}.txt"
+        val tmp = File(context.cacheDir, name).apply { writeText(text) }
+        try { publish(tmp, name, "text/plain", "logs") } finally { tmp.delete() }
         return name
     }
 
@@ -434,6 +503,12 @@ data class Phase1Report(
     val detectEnabled: Boolean = false,
     /** The HUD switch: GPU (with CPU fallback) or CPU only. */
     val detectGpu: Boolean = true,
+    val detectNpu: Boolean = false,
+    val npuNote: String? = null,
+    /** Phase 8 (D-051): heat and speed policy, soak rows, storage. */
+    val perf: com.motionscout.perf.PerfReport? = null,
+    val cameraError: String? = null,
+    val cameraErrorsSeen: List<String> = emptyList(),
     /** Phase 4 tracking (D-046); null without OpenCV. */
     val tracking: com.motionscout.track.TrackSummary? = null,
     /** Phase 5 distance (D-048): measurements, focus outcomes, shown distances; null without OpenCV. */

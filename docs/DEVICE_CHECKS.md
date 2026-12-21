@@ -17,6 +17,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
+| 8 | 0.8.0-phase8 (D-051) | P1 15-minute street soak (export JSON), P2 heat level in the HUD, P3 NPU in the probe, P4 Home / screen off / another camera app / permission, P5 export logs | "Phase 8" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
@@ -373,4 +374,53 @@ Plus:
 - G3 `allPass`, `embedCosine`, `embedMs`;
 - G4 setting kept after restart yes / no; second photo after 1 min yes / no;
 - G5 the numbers listed.
+
+## Phase 8 — performance, heat and robustness (build 0.8.0-phase8, D-051; also runs the Phase 2–7 checks)
+What is new on the screen:
+- **HUD line** `perf FULL  storage OK 92 GB free`. When the phone is hot or slow, FULL becomes REDUCED, LOW or
+  MINIMAL with the reason, for example `perf LOW (heat: status 3)` or `perf REDUCED (slow: 17.2 fps)`. At those
+  levels detection, the scene and open-vocabulary models, the small-object stage and the appearance crops run less
+  often; motion and tracking never slow down. When another app holds the camera, the line ends with
+  `⚠ camera: another app is using the camera: waiting for it`.
+- **`Export logs`** saves the app's log to `Download/MotionScout/logs/`.
+- **`Det GPU` → `Det NPU` → `Det CPU`:** `Det NPU` tries the phone's NPU first, then the GPU, then the CPU.
+
+1. Install the build named in [STATUS.md](STATUS.md) (0.8.0-phase8 or later).
+2. **P1 — 15-minute soak** (MASTER_PROMPT Phase 8). Outdoors on a street, the phone on something steady or in your
+   hand, `Detect on`, `Auto ON`, `Det GPU`.
+   - Run 15 minutes or more without touching the app (the screen stays on).
+   - Then `Export stats` and `Export logs`.
+   - Write down: did it crash or freeze? How hot did the phone feel (cool / warm / hot)? The `perf` level the HUD
+     showed at the end.
+   - The stats JSON's `perf.soak` has the rows (FPS, ms, detection Hz, heat, memory, captures over time). That JSON
+     is what goes into PHASE_8.md.
+3. **P2 — Heat:** during P1, did the `perf` level change? If it did, at which minute and to which level (the
+   export's `perf.policy.changes` has the times too)? Did the boxes still follow the moving objects at that level?
+4. **P3 — NPU (1 tap):** Probe → `litert` → Save JSON. In `liteRt.npu`, write down `deviceSupported`,
+   `libraryReady` and `accelerators`. Then look at the runs with `"accelerator": "NPU"`: `ok`, `error`,
+   `medianRunMs` and `matchesExpected`, against the same model's GPU run. Then on the survey screen tap `Det GPU`
+   once (it reads `Det NPU`) and `Export stats`: `detection.backends` says what each model really runs on.
+   **If the app closes during the `litert` step or after `Det NPU`:** open it again and tap `Export logs`. The last
+   `PROBE` or `DETECT` lines say which model it was compiling on the NPU, and the earlier `PROBE` lines hold the GPU
+   and CPU results. Then leave `Det GPU` on.
+5. **P4 — Lifecycle:**
+   - (a) Press Home for 10 s, then come back. Does the preview come back at 0.6×?
+   - (b) Turn the screen off for 10 s, then back on and unlock. Same question.
+   - (c) With MotionScout open, open the phone's own Camera app, then switch back to MotionScout. Does the HUD show
+     `⚠ camera: …` while the other app has the camera, and does MotionScout recover afterwards?
+   - (d) Settings → Apps → MotionScout → Permissions → Camera → Don't allow, then open MotionScout. Does it ask for
+     the camera again? Allow it again.
+6. **P5 — Logs:** `Export logs`. Open the text file: does it list `foreground` / `background`, the camera states from
+   P4 and the `perf` changes?
+7. Phases 2–7 checks as listed above.
+
+**Paste back:** the stats JSON from P1 (it holds `perf`), the log file from P5, the probe JSON from P3, and:
+
+| Check | Result |
+|---|---|
+| P1 crash or freeze? / phone feel / final level | |
+| P2 level changes (minute → level) | |
+| P3 NPU: deviceSupported / libraryReady / NPU runs ok? / NPU vs GPU ms / matchesExpected | |
+| P4 (a) Home / (b) screen off / (c) other camera app / (d) permission | |
+| P5 log shows the events? | |
 

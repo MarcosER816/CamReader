@@ -107,6 +107,13 @@ class MotionEngine(
 
     private fun resetChange() { changeImpl?.reset(); changeFine.reset(); changeCoarse.reset() }
 
+    /**
+     * Phase 8 (D-051): the thermal policy may cap the change stage's width below [MotionConfig.changeMaxWidth] while the
+     * app runs (1280 → 640). A new width restarts the change stage (its baselines are images of the old size).
+     */
+    @Volatile var changeWidthCap: Int = Int.MAX_VALUE
+    private var lastChangeWidth = -1
+
     /** Processes one frame; returns null for the first frame of a sequence (nothing to compare with yet). */
     fun process(f: Frame): MotionResult? {
         if (f.width < MIN_SIDE || f.height < MIN_SIDE) return null // nothing to analyse (e.g. image-free replay bundles)
@@ -161,10 +168,12 @@ class MotionEngine(
             // Small objects: change detection at the frame's own resolution (≤ changeMaxWidth), started now so it runs
             // while the flow stage below works (D-036).
             val changeTimer = StageTimer(); val coarseTimer = StageTimer()
-            val split = cfg.splitLongPairs && (minOf(src.cols(), cfg.changeMaxWidth) > cfg.changeCoarseWidth || cfg.longPairEvery > 1 || cfg.changeCoarseWidth >= cfg.changeMaxWidth) &&
+            val changeMax = minOf(cfg.changeMaxWidth, changeWidthCap)
+            if (changeMax != lastChangeWidth) { if (lastChangeWidth != -1) resetChange(); lastChangeWidth = changeMax }
+            val split = cfg.splitLongPairs && (minOf(src.cols(), changeMax) > cfg.changeCoarseWidth || cfg.longPairEvery > 1 || cfg.changeCoarseWidth >= changeMax) &&
                 changeFine.hasPairs && changeCoarse.hasPairs
             val changeTasks: List<() -> List<RawBlob>> = if (!cfg.smallObjects) emptyList() else {
-                val input = resized(src, cfg.changeMaxWidth, changeIn)
+                val input = resized(src, changeMax, changeIn)
                 val jobs = ArrayList<() -> List<RawBlob>>()
                 val hFine = e.h.clone()
                 if (split) {
