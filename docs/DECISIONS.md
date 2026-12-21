@@ -1761,3 +1761,8 @@ photos are sharper and not too noisy. All are fields of `ExposureConfig`.
 **Not changed:** the JPEG capture mode (MINIMIZE_LATENCY: for a moving object the delay matters more) and the noise
 reduction and edge modes (their template defaults are not documented). Focus is not moved to where the object will
 be: AF locks on the box when CAPTURING starts.
+
+**CI note (same day):** the first CI run on the D-054 commit (run 50826326966) failed before building: on the runner
+image, `apt-get update` exited 100 because packages.microsoft.com answered 403, although the Ubuntu indexes were
+fetched. The Mesa step now carries on after a failed update and still fails if the packages cannot be installed
+(`.github/workflows/ci.yml`). Nothing in the build or tests changed.

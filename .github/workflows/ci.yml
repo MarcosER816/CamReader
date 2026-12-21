@@ -21,7 +21,12 @@ jobs:
           java-version: "21"
           cache: gradle
       - name: Mesa EGL + GLES (software GPU for the GPU change-stage tests, D-037)
-        run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri
+        # The packages come from the Ubuntu archive. A third-party list on the runner image (packages.microsoft.com
+        # answered 403 on 2026-12-21) makes `apt-get update` exit 100 although the Ubuntu indexes were fetched: carry
+        # on; the install below still fails the step if the packages cannot be had.
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update reported errors (third-party repository); installing from the Ubuntu archive"
+          sudo apt-get install -y -q libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri
       - name: Build debug APK and run JVM unit tests
         env:
           MOTIONSCOUT_REQUIRE_GPU_TEST: "1"
