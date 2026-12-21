@@ -13,7 +13,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 1 | — | none (DONE) | — |
 | 2 | 0.2.9-phase2 (D-043) | W1 steps shown, B1 walking false boxes, clip while walking (gray ¼), B2 box stays on a walker | "Phase 2 round 10" below |
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
-| 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone | "Phase 4" below |
+| 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone; H1 a person who stops keeps the box and id, fewer noise boxes (0.9.3, D-055) | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054) | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
@@ -220,6 +220,21 @@ it should be, waiting up to 2 s to be found again. Two new HUD lines:
 
 **Paste back:** the stats JSON (and the probe JSON if you did T3); T1: ▲ yes/partly/no, τ going down yes/no with two
 values, ▼ yes/partly/no, across neither yes/no; T2: same id yes/no for each of the 3 tries, with the numbers.
+
+**H1 — Stopped person and noise (new in 0.9.3, D-055; any build from 0.9.3 on).** Mark's request: "It loses the object
+or person when it stops moving … too much noise … it detects too much".
+1. Phone held still (or resting on something), 3–10 m from a person. They walk across, **stop for 5 s**, then walk on.
+   - While they stand, does their box stay on them (label ends in `(still)`)? yes / for a while (how many s) / no.
+   - Same `#id` before and after the stop? yes / no (both numbers).
+   - Repeat once with them facing the phone while they stand, once with them turning round.
+2. Point the phone at a still scene (a room, a street with nothing moving) for 20 s, then walk slowly with it for 20 s.
+   - Boxes that appear on nothing: none / a few / many (fewer than before?).
+   - HUD track line: write down `unverified N` and `still N` at some moment.
+3. Someone walks in from the side: how long before their box shows (instant / about half a second / longer)?
+4. Probe → `tracker` → the `hold` block must say `"allPass": true` (part of T3).
+
+**Paste back (H1):** stays on the stopped person yes / for a while / no (facing, turning); same id yes / no with the
+numbers; noise boxes none / a few / many while still and while walking; the delay; the stats JSON.
 
 ## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
 What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for

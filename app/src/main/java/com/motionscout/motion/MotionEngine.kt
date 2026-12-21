@@ -258,6 +258,7 @@ class MotionEngine(
         result.hFovDeg = hFov
         result.rotationH = gyroArr
         result.segment = segment
+        result.work = ByteArray(curr.cols() * curr.rows()).also { curr.get(0, 0, it) } // D-055: the tracker's appearance hold
         result.prevTimestampNs = prevTs
         pendingBridge?.let { b -> result.bridge = b; result.bridgeFrom = pendingBridgeFrom; pendingBridge = null }
         stats.add(result)

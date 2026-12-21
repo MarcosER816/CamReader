@@ -1,6 +1,7 @@
 package com.motionscout.track
 
 import com.motionscout.motion.Blob
+import com.motionscout.motion.BlobSource
 import com.motionscout.motion.Intrinsics
 import com.motionscout.motion.MotionEngine
 import com.motionscout.motion.MotionResult
@@ -61,12 +62,15 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
         // Phase 6 review (D-049): after a bridge Phase 2 starts again and confirms nothing for a few frames (up to 13 on
         // the replays); meanwhile its unconfirmed candidates may re-find the carried tracks (never start new ones).
         val reacquire = if (sinceBridge <= REACQUIRE_FRAMES) r.candidates.map { Observation(it.x, it.y, it.w, it.h, -1, 0, it.flowDx / dt, it.flowDy / dt) } else emptyList()
-        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire)
+        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire, r.work, r.mask)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()
         val out = ArrayList<Blob>(r.blobs.size)
         for (b in r.blobs) if (b.missed == 0) tf.blobToTrack[b.id]?.takeIf { it in alive && used.add(it) }?.let { out += b.copy(id = it) }
         for (b in r.blobs) if (b.missed > 0) lastMap[b.id]?.takeIf { it in alive && used.add(it) }?.let { out += b.copy(id = it) }
+        // D-055: a track held by its look has no motion blob: report its box, so its label (and the detector's view of a
+        // stopped person or car) stays with it.
+        for (t in tf.shown) if (t.held && used.add(t.id)) out += Blob(t.id, t.x, t.y, t.w, t.h, t.cx, t.cy, t.w * t.h, 0.0, 0.0, null, t.hits, 0, BlobSource.HELD)
         val blobIds = r.blobs.map { it.id }.toHashSet()
         lastMap = (lastMap.filterKeys { it in blobIds } + tf.blobToTrack)
         return TrackedMotion(r, tf, out, if (restarted) null else h, restarted).also { latest = it }
@@ -82,12 +86,16 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
 
 /** The probe's on-device run of the Phase 4 scenarios (same code as the JVM proof). */
 @Serializable
-data class TrackerSelfTest(val seeds: String, val maxError: Double, val allPass: Boolean, val ms: Double, val scores: List<TrackScenarios.Score>)
+data class TrackerSelfTest(val seeds: String, val maxError: Double, val allPass: Boolean, val ms: Double, val scores: List<TrackScenarios.Score>,
+                           /** D-055: the "has really moved" gate and the appearance hold ([HoldScenarios]). */
+                           val hold: HoldScenarios.Result? = null)
 
 object TrackSelfTest {
     fun run(seeds: IntRange = 1..5): TrackerSelfTest {
         val t0 = System.nanoTime()
         val scores = TrackScenarios.all(seeds)
-        return TrackerSelfTest("${seeds.first}-${seeds.last}", TrackScenarios.MAX_ERROR, scores.all(TrackScenarios::passes), (System.nanoTime() - t0) / 1e6, scores)
+        val hold = HoldScenarios.run()
+        return TrackerSelfTest("${seeds.first}-${seeds.last}", TrackScenarios.MAX_ERROR, scores.all(TrackScenarios::passes) && hold.allPass,
+            (System.nanoTime() - t0) / 1e6, scores, hold)
     }
 }

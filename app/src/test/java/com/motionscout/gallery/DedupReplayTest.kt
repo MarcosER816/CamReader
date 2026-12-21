@@ -19,6 +19,7 @@ import com.motionscout.pipeline.ReplaySource
 import com.motionscout.probe.ModelLabels
 import com.motionscout.testing.TestOpenCv
 import com.motionscout.track.TrackOut
+import com.motionscout.track.TrackerConfig
 import com.motionscout.track.TrackingStage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -143,7 +144,7 @@ class DedupReplayTest {
 
     class Out(val captures: Int, val objects: List<Int?>, val duplicates: Int, val distinct: Int, val gallery: GallerySummary?, val unchecked: Int, val aborts: Map<String, Int>, val split: Int, val trackIds: List<Int> = emptyList(), val where: List<String> = emptyList())
 
-    private fun run(id: String, withGallery: Boolean): Out {
+    private fun run(id: String, withGallery: Boolean, tracker: TrackerConfig = TrackerConfig()): Out {
         val bus = FrameBus(); val clean = ArrayList<Frame>()
         bus.subscribe("collect") { clean += it }
         BundleReader(File(root, "testdata/public/$id.zip")).use { ReplaySource(it, bus).run() }
@@ -166,7 +167,7 @@ class DedupReplayTest {
 
         val pipeline = DetectionPipeline(RecordedModelRunner(rec, index, modelNames), modelNames)
         val engine = MotionEngine(MotionConfig(), { 70.0 }, still)
-        val tracking = TrackingStage()
+        val tracking = TrackingStage(tracker)
         val gallery = SeenGallery(GalleryConfig())
         val stage = GalleryStage(gallery, { f, b ->
             val i = index[f.timestampNs] ?: return@GalleryStage null
@@ -214,11 +215,21 @@ class DedupReplayTest {
         return Out(jobs.size, objects, dup, last.size, if (withGallery) gallery.summary() else null, auto.summary().dedupUnchecked, auto.summary().aborts, split, jobs.map { it.trackId }, jobs.map { j -> val i = index.getValue(j.frame.tracks.timestampNs); "#${j.trackId}@$i ${"%.0f,%.0f,%.0f,%.0f".format(java.util.Locale.US, j.track.x, j.track.y, j.track.x + j.track.w, j.track.y + j.track.h)}" })
     }
 
-    @Test fun leaveAndReEnterIsCapturedOnce() {
+    /**
+     * D-055: the tracker before D-055 ([PRE_D055]: no "has really moved" gate, no appearance hold) produced 2 re-entry
+     * duplicates here, which is what this test needs to show the gallery at work; the shipped tracker keeps more objects
+     * on one track and only the known miss is left (see [shippedTrackerLeavesOnlyTheKnownMiss]).
+     */
+    @Test fun leaveAndReEnterIsCapturedOnce() = leaveAndReEnter(PRE_D055, needReEntries = true)
+
+    /** The shipped tracker: at most the one known miss, and no more split-track repeats with the gallery than without. */
+    @Test fun shippedTrackerLeavesOnlyTheKnownMiss() = leaveAndReEnter(TrackerConfig(), needReEntries = false)
+
+    private fun leaveAndReEnter(tracker: TrackerConfig, needReEntries: Boolean) {
         var dupWithout = 0; var dupWith = 0; var splitWithout = 0; var splitWith = 0; var distinctWithout = 0; var distinctWith = 0
         for (id in ids) {
-            val a = run(id, withGallery = false)
-            val b = run(id, withGallery = true)
+            val a = run(id, withGallery = false, tracker = tracker)
+            val b = run(id, withGallery = true, tracker = tracker)
             println(String.format(java.util.Locale.US, "%-22s without gallery: %d captures of objects %s, re-entry duplicates %d, split-track repeats %d, aborts %s", id, a.captures, a.objects, a.duplicates, a.split, a.aborts))
             println(String.format(java.util.Locale.US, "%-22s with gallery:    %d captures of objects %s, re-entry duplicates %d, split-track repeats %d, unchecked %d, aborts %s", id, b.captures, b.objects, b.duplicates, b.split, b.unchecked, b.aborts))
             println("    gallery: ${b.gallery?.copy(recentChecks = emptyList())}")
@@ -227,13 +238,20 @@ class DedupReplayTest {
             dupWithout += a.duplicates; dupWith += b.duplicates; distinctWithout += a.distinct; distinctWith += b.distinct
             splitWithout += a.split; splitWith += b.split
         }
-        println("all: re-entry duplicates without gallery $dupWithout, with $dupWith; split-track repeats without $splitWithout, with $splitWith; distinct objects captured without $distinctWithout, with $distinctWith")
-        assertTrue("the ping-pong replay must contain re-entries for this test to mean anything", dupWithout > 0)
+        println("all (${if (needReEntries) "tracker before D-055" else "shipped tracker"}): re-entry duplicates without gallery $dupWithout, with $dupWith; split-track repeats without $splitWithout, with $splitWith; distinct objects captured without $distinctWithout, with $distinctWith")
         // MASTER_PROMPT asks for 0 here. Measured: 1 of the 2 re-entries is still captured twice (alewife: a car first
         // captured far away as a 13×20 px fragment, at frame 25, comes back 7× larger). That miss is recorded in
-        // D-050 and PHASE_7.md as an open item for Mark; this assert guards what holds today and must not get worse.
-        assertTrue("the gallery must remove re-entry duplicates ($dupWith with vs $dupWithout without)", dupWith < dupWithout)
+        // D-050 and PHASE_7.md as an open item for Mark; these asserts guard what holds today and must not get worse.
+        if (needReEntries) {
+            assertTrue("the ping-pong replay must contain re-entries for this test to mean anything", dupWithout > 0)
+            assertTrue("the gallery must remove re-entry duplicates ($dupWith with vs $dupWithout without)", dupWith < dupWithout)
+        }
         assertTrue("at most the one known miss ($dupWith)", dupWith <= 1)
         assertTrue("the gallery must not add split-track repeats", splitWith <= splitWithout)
     }
+
+    private companion object {
+        val PRE_D055 = TrackerConfig(verify = false, hold = false)
+    }
+
 }

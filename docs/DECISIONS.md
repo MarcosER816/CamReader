@@ -1767,3 +1767,83 @@ image, `apt-get update` exited 100 because packages.microsoft.com answered 403, 
 fetched. The Mesa step now carries on after a failed update and still fails if the packages cannot be installed
 (`.github/workflows/ci.yml`). Nothing in the build or tests changed. The next run (50826622066, `5e7d986`) fetched
 every index (the fallback was not needed) and passed: 316 tests, 0 failures.
+
+## D-055 Keep the box on a stopped object, show only things that really moved (Mark's request of 2026-12-21)
+Mark, after using the phone: "It loses the object or person when it stops moving, also, there is too much noise and it
+detects too much and don't maintain the box over the tings, if it's necessary chose precision over efficiency, make it
+better at following and maintaining the object".
+
+**Why it happened (before):**
+- Tracks are fed only by Phase 2 motion boxes. A thing that stops makes no motion, so its track got no boxes: it coasted
+  on at its old speed (the box slid off it), turned "lost" and was deleted after 2 s. When it moved again it got a new id.
+- Every motion box that was seen 3 times became a shown track, even if it only flickered or jittered in place (sensor
+  noise, leaves, tremor left-overs). Mark's three phone clips (derived boxes, D-046 fixtures) had 86, 71 and 70 ids
+  in 10 s.
+
+**Now (`track/ObjectTracker`, `track/Appearance`, all in `TrackerConfig`):**
+1. **"Has it really moved?" gate.** A track is reported (shown, labelled, captured) only once it has moved:
+   - the mean of its first 2 boxes and the mean of its last 2 boxes (camera-compensated) are at least 5 px and
+     0.3 × its size apart, after 3 hits;
+   - and its path is at least 0.5 straight (net distance / path length). The path is measured on the averaged centre
+     in chords of at least max(2.5 px, 0.1 size), so box noise does not add up (a slow walker with noisy boxes still
+     passes; a box jittering in place does not);
+   - or, after 6 hits, it comes towards or goes away from the camera: its size changed by 1.6×, or by a quarter of that
+     (in log) with the size filter's scale rate now 2 σ from 0 (the radial flag alone has hysteresis, which a long
+     jittering track reaches by chance);
+   - an unverified track that comes back after a gap more than 1 size away starts again (likely another blob).
+   - Until then it is tracked as before but reported TENTATIVE (not drawn). Once verified, always verified.
+2. **Appearance hold.** Each verified track keeps its look: the gray image inside its box (`Template`, at most 16 × 16
+   cells, bilinear), taken from the motion stage's 320 × 240 work image when at least 20 % of the box is motion. When
+   no motion box matches it, the tracker looks for that look (normalised cross-correlation, NCC ≥ 0.7):
+   - **stopped:** within max(3 px, 0.15 size) of its last box: observed there for as long as it stays; its velocity is
+     scaled by 0.3 each such frame (when it is within max(1 px, 0.05 size) of its last box), so the box stops with it;
+   - **still moving, motion missed:** within 0.5 size of its prediction, for at most 5 frames in a row.
+   - **Only a track whose look moved with its box is held:** after the box has moved 0.5 size, the earlier look must
+     match the image at the new box (NCC ≥ 0.5) and beat the image at the old place by 0.25. A box over background
+     (a flicker, a shadow edge, parallax) fails: its "look" stays where it was.
+   - Held boxes are drawn solid with `(still)`; the HUD track line shows `still N` and `unverified N`. A held track gets
+     a synthetic blob (source HELD) so detection labels and auto-capture follow it.
+3. **Stats** (Export, `tracking`): `verified`, `verifiedByScale`, `heldFrames`, `holdMisses`, `refoundByLook`,
+   `lookPassed`, `lookFailed`.
+4. **Probe → tracker** (rule 5) now also runs the hold scenarios (`HoldScenarios`, same code as the JVM proof) and
+   reports them in its `hold` block; `allPass` covers both.
+5. **Review fix found on the way:** `ExposurePlanner` rounded the shutter to the nearest nanosecond, which could put the
+   planned blur a hair (5e-9 px) over the budget; it now rounds down.
+
+**Cost (precision over recall, as Mark asked):** a new mover is drawn about 5 frames (0.17 s) later than before, and
+short tracks that never move 0.3 of their size are not drawn at all. On the public clips the track-frames on a
+detector box of a moving class fell (alewife 185 → 139, red light 326 → 269, appleton 10 → 4, crosswalk 45 → 31),
+while the share on a detector box rose on three of four clips. Something that never moved (a still person who was
+never seen walking) is still not found by motion; that is Phase 2's limit (D-035).
+
+**Evidence (automated):**
+- `TrackHoldTest` (7, synthetic textured scene, motion boxes only while moving):
+  - a person walks, stands 3 s, walks on: one id, the box on them (IoU ≥ 0.7) in 90 of 90 stop frames; without the
+    hold: 0 of 90 and 2 ids;
+  - the same under a 1 px/frame camera turn: 60 of 60, one id;
+  - the person stops and then is gone: last held at frame 69, gone at 70 (not held on the background);
+  - a box wandering over still background: look check failed 6 times, 0 held frames;
+  - 6 jittering noise spots for 300 frames: 8 ids shown before the gate, 0 after;
+  - a real mover (24 × 48 px at 3 px/frame) is shown from frame 5;
+  - the probe's self-test passes.
+- `TrackPrecisionReplayTest` (informational; before = no gate, no hold):
+  - Mark's phone clips (boxes only, so the gate alone): ids 86 → 26, 71 → 11, 70 → 17; boxes per frame 2.95 → 1.35,
+    2.19 → 0.73, 1.25 → 0.47;
+  - public clips, share of shown, seen track-frames on a recorded detector box of a moving class (person, bicycle,
+    car, motorcycle, bus, truck): alewife 92 → 95 %, red light 83 → 86 % (held frames 87 %), appleton 23 → 40 %,
+    crosswalk 18 → 10 % (held frames 13 %). Crosswalk is filmed from a bicycle: most of its boxes are the
+    handlebar, the rider's hand and the front wheel, which move against the stabilised background; the detector has no
+    class for them, and the hold keeps them. That is the motion stage's limit for a camera fixed to a vehicle (D-034),
+    not the phone in the hand.
+  - a sweep of the averaging window (1–2), the jump restart and the distance (0.3 / 0.5 sizes) is printed by the local
+    `sweep` test (`MOTIONSCOUT_SWEEP=1`); the shipped values are the ones above.
+- Tests changed because they used still or crawling boxes (under 1 px/frame) to test other things: `ObjectTrackerTest`
+  (mechanics), 3 of `AutoCaptureTest`, `TrackThroughZoomTest`'s bridge test: those run with `verify = false`, with the
+  reason in the code. `DedupReplayTest`: with the shipped tracker the ping-pong replay has only the known miss left
+  (1 re-entry duplicate without the gallery, 1 with), so the "gallery removes a duplicate" check runs on the tracker
+  before D-055 (2 → 1, as in D-050) and a new test checks the shipped tracker (at most the known miss, no more
+  split-track repeats).
+- No new library and no web source: NCC template matching and the gate are written here.
+
+**The numbers are judgement, tuned on the synthetic scenes and the replays, not from a source.** Device check H1
+(DEVICE_CHECKS, Phase 4 row) asks whether a person who stops keeps the box and id, and whether the noise boxes are gone.

@@ -226,6 +226,50 @@ Checked, no change needed:
 - A lost track's gate widens while it is unseen. It is still limited by the scale check (sizes within 2×) and by the 2 s age limit; `OCCLUSION_LONG` and the crossing scenario pass with it.
 - Per-frame allocations: the tracker takes 0.07–0.38 ms per frame on the desktop, so there is nothing worth optimizing yet.
 
+## D-055: box kept on a stopped object, only things that really moved shown (0.9.3-phase9, Mark's request of 2026-12-21)
+Mark: "It loses the object or person when it stops moving … too much noise … it detects too much and don't maintain the
+box … chose precision over efficiency". Design and numbers in D-055. New: the "has it really moved?" gate and the
+appearance hold in `ObjectTracker`, `Template` (`track/Appearance.kt`), `HoldScenarios`; the motion stage now passes its
+320 × 240 work image (`MotionResult.work`).
+
+- Code and CI: see STATUS row 4 (filled in when the run is green).
+- `TrackHoldTest` (synthetic textured scene; motion boxes only while the thing moves):
+
+```
+stop-and-go, hold on: StopAndGo(stopFrames=90, pan=0, ids=1, stopFramesOnIt=90, stopFramesShown=90); hold off: StopAndGo(stopFrames=90, pan=0, ids=2, stopFramesOnIt=0, stopFramesShown=0)
+stop-and-go under a 1 px/frame pan: StopAndGo(stopFrames=60, pan=1, ids=1, stopFramesOnIt=60, stopFramesShown=60)
+held until frame 69 (person gone at 70)
+box over background: OverBackground(lookPassed=0, lookFailed=6, heldFrames=0)
+jittering noise: shown ids before the gate 8, after 0
+real mover shown from frame 5
+```
+
+- `TrackPrecisionReplayTest` (informational; before = no gate and no hold; "on a detector box" = share of shown, seen
+  track-frames overlapping a recorded detector box of person, bicycle, car, motorcycle, bus or truck in that frame):
+
+```
+20261218_150938_compact_10s before: ids  86, seen track-frames  885 (2.95/frame) | after: ids  26, track-frames  405 (1.35/frame), held 0, verified 26
+20261218_165951_compact_10s before: ids  71, seen track-frames  657 (2.19/frame) | after: ids  11, track-frames  219 (0.73/frame), held 0, verified 11
+20261218_170307_compact_10s before: ids  70, seen track-frames  374 (1.25/frame) | after: ids  17, track-frames  140 (0.47/frame), held 0, verified 17
+crosswalk_close_call       before: ids  30, seen track-frames  248 (2.08/frame), on a detector box 18 % | after: ids  12, track-frames  309 (2.60/frame), on a detector box 10 %, held 170 (on a detector box 13 %), verified 12 | gate only: track-frames 140, on a detector box 7 %
+alewife_intersection       before: ids  11, seen track-frames  201 (1.69/frame), on a detector box 92 % | after: ids   6, track-frames  146 (1.23/frame), on a detector box 95 %, held 0, verified 6 | gate only: track-frames 146, on a detector box 95 %
+red_light_cyclist          before: ids  19, seen track-frames  393 (3.30/frame), on a detector box 83 % | after: ids  12, track-frames  313 (2.63/frame), on a detector box 86 %, held 15 (on a detector box 87 %), verified 12 | gate only: track-frames 298, on a detector box 87 %
+appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame), on a detector box 23 % | after: ids   4, track-frames   10 (0.08/frame), on a detector box 40 %, held 0, verified 4 | gate only: track-frames 10, on a detector box 40 %
+```
+
+  The phone clips have boxes but no images, so only the gate acts there. Crosswalk is filmed from a bicycle: its boxes
+  are mostly the handlebar, the rider's hand and the wheel (seen in the frames, which are not committed), which move
+  against the stabilised background and have no detector class; the hold keeps those too. Cost: track-frames on a
+  detector box fell (alewife 185 → 139, red light 326 → 269, appleton 10 → 4, crosswalk 45 → 31): new movers are drawn
+  ~5 frames later and short tracks that never move 0.3 of their size are not drawn.
+- How the thresholds were picked: the hold first held background patches on the moving-camera clips (red light 83 →
+  54 %, appleton 23 → 12 % on a detector box), so it got the look check, the stopped / moving split and the 5-frame cap
+  (held frames now as precise as the observed ones). The gate's single-box version (`verifyWindow = 1`) let jittering
+  noise through in the synthetic test; 2-box means, the chord path and the jump restart stopped it. A straight-path
+  measure on raw boxes hid slow walkers with noisy boxes (every `AutoCaptureTest` failed); the chord path fixed that.
+  The local `sweep` test prints the comparison.
+- Probe → `tracker` on the phone now includes the `hold` block (device check T3 covers it).
+
 ## Limitations (also in STATUS and D-046)
 - Real-world flag accuracy is unverified (device check T1).
 - The τ error is about 20–25 % (median, synthetic approach and recede).
@@ -233,5 +277,8 @@ Checked, no change needed:
 - The prediction assumes the camera is still from now on.
 - Sizes come from motion boxes, not detector boxes.
 - m/s waits for Phase 5's distance.
+- D-055: a thing that was never seen moving is still not found (motion only); a held box follows the look it had
+  while moving, so a person who turns round while standing may be lost (NCC below 0.7); the gate draws new movers
+  ~0.17 s later. Real behaviour is device check H1.
 - On the phone, only the self-test (T3) measures the tracker's time; the desktop JVM takes 0.07–0.38 ms per frame
   (median).

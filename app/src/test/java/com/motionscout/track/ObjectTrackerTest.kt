@@ -9,11 +9,17 @@ import kotlin.math.hypot
 
 /** Phase 4 tracker lifecycle, predictor API, camera compensation and the OC-SORT parts (D-046). */
 class ObjectTrackerTest {
+    /**
+     * D-055: these tests check OC-SORT's mechanics with boxes that mostly stand still, so the "has really moved" gate
+     * (which reports such tracks as tentative) is off here; it has its own tests (TrackHoldTest).
+     */
+    private val MECHANICS = TrackerConfig(verify = false)
+
     private val dtNs = 33_333_333L
     private fun box(cx: Double, cy: Double, w: Double = 20.0, h: Double = 40.0, hint: Int = -1, prior: Int = 0) = Observation(cx - w / 2, cy - h / 2, w, h, hint, prior)
 
     @Test fun lifecycleTentativeConfirmedLostDeleted() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         var f = 0
         fun step(vararg o: Observation) = t.update(o.toList(), null, f++ * dtNs, 320, 240)
         assertEquals(TrackState.TENTATIVE, step(box(100.0, 100.0)).tracks.single().state)
@@ -28,19 +34,19 @@ class ObjectTrackerTest {
     }
 
     @Test fun tentativeMissingAFrameIsDropped() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         t.update(listOf(box(100.0, 100.0)), null, 0, 320, 240)
         assertTrue(t.update(emptyList(), null, dtNs, 320, 240).tracks.isEmpty())
         assertEquals(1L, t.stats.tentativeDropped)
     }
 
     @Test fun phase2SightingsConfirmAtOnce() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         assertEquals(TrackState.CONFIRMED, t.update(listOf(box(100.0, 100.0, hint = 7, prior = 5)), null, 0, 320, 240).tracks.single().state)
     }
 
     @Test fun lostTrackLeavingThePictureIsDeleted() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         var f = 0
         for (i in 0 until 20) t.update(listOf(box(150.0 + 6.0 * i, 100.0)), null, f++ * dtNs, 320, 240)
         var frames = 0
@@ -51,7 +57,7 @@ class ObjectTrackerTest {
 
     /** predict(trackId, dtMs): a straight mover's box ahead, with a covariance that grows with the look-ahead. */
     @Test fun predictorApi() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         var tf: TrackFrame? = null
         for (i in 0 until 40) tf = t.update(listOf(box(50.0 + 1.5 * i, 120.0)), null, i * dtNs, 320, 240)
         val id = tf!!.shown.single().id
@@ -68,7 +74,7 @@ class ObjectTrackerTest {
     /** A still object while the camera pans: with the homography its own velocity stays near 0; without it, it doesn't. */
     @Test fun egoMotionWarpBeforeAssociation() {
         fun run(warp: Boolean): Double {
-            val t = ObjectTracker()
+            val t = ObjectTracker(MECHANICS)
             val rnd = java.util.Random(1)
             var prev = TrackScenarios.camera(0, true, rnd)
             var last: TrackFrame? = null
@@ -90,7 +96,7 @@ class ObjectTrackerTest {
 
     /** OC-SORT ORU: after 10 unseen frames the re-found track continues with the same id, re-updated along the gap. */
     @Test fun reUpdateAfterOcclusion() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         var tf: TrackFrame? = null
         var id = -1
         for (i in 0 until 60) {
@@ -109,7 +115,7 @@ class ObjectTrackerTest {
      * frame count, so the re-found speed is the object's own (review pass of Phase 4).
      */
     @Test fun reUpdateFollowsTimeNotFrameCount() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         var tNs = 0L
         var tf: TrackFrame? = null
         for (i in 0..35) {
@@ -125,7 +131,7 @@ class ObjectTrackerTest {
     /** OC-SORT OCR: an object that stops while unseen is found at its last observed place, not where the prediction ran. */
     @Test fun recoveryOnTheLastObservation() {
         fun run(ocr: Boolean): Pair<Int, Int> {
-            val t = ObjectTracker(TrackerConfig(ocr = ocr))
+            val t = ObjectTracker(MECHANICS.copy(ocr = ocr))
             var first = -1; var last = -1
             for (i in 0 until 55) {
                 // 12 px object at 60 px/s (5 sizes/s, a car far away), unseen for 20 frames, then found where it stopped
@@ -148,7 +154,7 @@ class ObjectTrackerTest {
 
     /** A blob that keeps its Phase 2 id stays with its track even when its box jumps (the motion stage linked it). */
     @Test fun phase2IdHint() {
-        val t = ObjectTracker()
+        val t = ObjectTracker(MECHANICS)
         var tf: TrackFrame? = null
         for (i in 0 until 10) tf = t.update(listOf(box(100.0 + i, 100.0, hint = 3, prior = 5), box(200.0 - i, 100.0, hint = 4, prior = 5)), null, i * dtNs, 320, 240)
         val ids = tf!!.shown.associate { it.blobId to it.id }

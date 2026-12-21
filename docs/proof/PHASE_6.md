@@ -400,3 +400,21 @@ C1–C7 in [DEVICE_CHECKS.md](../DEVICE_CHECKS.md), "Phase 6":
 - No GPS in EXIF (Phase 9 setting). The HAL's own EXIF (exposure, ISO) is not kept. (0.9.2, D-054: the still's
   exposure time, f-number and ISO are now carried over.)
 - The sidecar is in `Download/MotionScout/captures/`, not next to the photo (MediaStore rule).
+
+## D-055 follow-up (0.9.3)
+- `ExposurePlanner` rounded the shutter to the nearest nanosecond, which could put the planned blur 5e-9 px over the
+  budget (`AutoCaptureTest.movingObjectGetsAShorterShutterBeforeTheStill` caught it once the tracker's timing changed);
+  it now rounds down.
+- The tracker's "has it really moved?" gate (D-055) hides still and crawling boxes (under ~1 px/frame). Three
+  `AutoCaptureTest` cases that use such boxes to test other things (`objectAtTheEdgeShowsTheArrowAndCapturesAtSurveyZoom`,
+  `slowObjectKeepsTheCamerasExposure`, `unknownMoverGoesAfterLabelledObjects`) and `TrackThroughZoomTest`'s bridge test
+  run with the gate off; every other capture test runs with the shipped tracker and passes unchanged.
+- Public-clip capture replay with the D-055 tracker (`CaptureReplayTest`, 0.9.3 full run):
+
+```
+all: 22 captures in 12 runs; same object 20; IoU median 1.00; crop covers ≥ 95 % in 13; zooms that reached the frames 6, captures after a zoom 2 (same object and IoU ≥ 0.5: 0)
+exposure off: 8 captures (same object 7); on: 7 captures (same object 7); plans {MANUAL motion=3, AUTO leaving the frame=3, AUTO AE shutter sharp enough=1}; manual shutters [4.1, 20.6, 4.9] ms; blur [10.96, 0.53, 3.70] → [1.37, 0.33, 0.55] px
+```
+
+  After the review (0.6.1) it was 16 captures, 14 on the right object; now 22 and 20. The zoomed path is still not
+  proven (0 of 2 captures after a zoom on the right object with IoU ≥ 0.5).

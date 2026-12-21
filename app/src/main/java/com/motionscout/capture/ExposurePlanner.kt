@@ -137,7 +137,7 @@ object ExposurePlanner {
         e = e.coerceIn(limits.exposureMinNs.toDouble(), limits.exposureMaxNs.toDouble())
         val isoInt = ceil(iso - 1e-9).toInt().coerceIn(limits.isoMin, limits.isoMax)
         val under = max(0.0, ln(product / (e * isoInt)) / ln(2.0))
-        val eNs = Math.round(e)
+        val eNs = kotlin.math.floor(e).toLong() // down: rounding up could put the blur a hair over the budget (D-055 review)
         // Manual first: the still can go as soon as the camera has the settings (the still request carries them);
         // shutter priority leaves the ISO to AE, which then needs frames to converge (a longer wait).
         val mode = if (limits.manualSensor) ExposureMode.MANUAL else ExposureMode.SHUTTER_PRIORITY

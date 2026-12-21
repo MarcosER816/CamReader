@@ -48,6 +48,14 @@ class CentreFilter private constructor(
     fun copy() = CentreFilter(imm, p, Array(xs.size) { xs[it].copyOf() }, Array(ps.size) { ps[it].copyOf() }, mu.copyOf())
 
     /**
+     * D-055: the object was found standing still (appearance hold at its last box): its velocity and turn rate are scaled
+     * by [keep] (0..1), so the box stops with it instead of sliding on for the frames the filter needs to learn it.
+     */
+    fun settle(keep: Double) {
+        for (x in xs) { x[2] *= keep; x[3] *= keep; x[4] *= keep }
+    }
+
+    /**
      * Camera compensation: [h] (row-major 3×3, previous → current frame pixels) moves the position; its Jacobian at the
      * position moves the velocity (own motion is carried along with the background) and the covariance.
      */

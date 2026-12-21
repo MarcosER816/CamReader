@@ -193,3 +193,15 @@ Considered, not changed:
   profiles it.
 - Lint also lists newer libraries: Gradle 9.9.4, OpenCV 5.1.0 (Android) and bytedeco OpenCV 4.14.0. The Android and
   JVM OpenCV versions must match for the replays. A major OpenCV update is not a Phase 7 change; Phase 8 checks it.
+
+## D-055 follow-up (0.9.3)
+With the shipped tracker (D-055: a stopped or briefly lost object keeps its track) the leave-and-re-enter replay has
+only the known miss left: 1 re-entry duplicate without the gallery and 1 with (alewife's far-away fragment, D-050).
+`leaveAndReEnterIsCapturedOnce` therefore runs on the tracker before D-055, where the gallery still shows its work
+(2 → 1, as before), and the new `shippedTrackerLeavesOnlyTheKnownMiss` checks the shipped tracker (at most the known
+miss; split-track repeats 1 without the gallery, 0 with). Output:
+
+```
+all (shipped tracker): re-entry duplicates without gallery 1, with 1; split-track repeats without 1, with 0; distinct objects captured without 4, with 3
+all (tracker before D-055): re-entry duplicates without gallery 2, with 1; split-track repeats without 2, with 0; distinct objects captured without 4, with 3
+```

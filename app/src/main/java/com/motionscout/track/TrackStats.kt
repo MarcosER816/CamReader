@@ -24,6 +24,17 @@ class TrackStats(private val keep: Int = 1800) {
     var restarts = 0L; internal set
     /** New tracks confirmed next to a lost or just-deleted one: likely the same object given a new id. */
     var suspectedSwitches = 0L; internal set
+    /** D-055: tracks that have really moved (shown from then on); track-frames found by their look; looks searched and not found. */
+    var verified = 0L; internal set
+    /** Of [verified]: by its size or scale rate alone (coming or going straight at the camera). */
+    var verifiedByScale = 0L; internal set
+    var heldFrames = 0L; internal set
+    var holdMisses = 0L; internal set
+    /** Lost tracks found again by their look. */
+    var refoundByLook = 0L; internal set
+    /** D-055 look check: the look moved with the box (passed) or not (failed). */
+    var lookPassed = 0L; internal set
+    var lookFailed = 0L; internal set
     private val gaps = ArrayDeque<Double>()
     private val lifetimes = ArrayDeque<Double>()
     private val ms = ArrayDeque<Double>()
@@ -65,6 +76,8 @@ class TrackStats(private val keep: Int = 1800) {
             lostPerFrame = SummaryStat.of(lostPerFrame.toList()),
             radialFrames = Radial.entries.associate { it.name to radial[it.ordinal] },
             meanTurnProb = if (turnN > 0) turnSum / turnN else null,
+            verified = verified, heldFrames = heldFrames, holdMisses = holdMisses, refoundByLook = refoundByLook,
+            lookPassed = lookPassed, lookFailed = lookFailed, verifiedByScale = verifiedByScale,
         )
     }
 }
@@ -101,4 +114,12 @@ data class TrackSummary(
     /** Frames × seen tracks per flag. */
     val radialFrames: Map<String, Long>,
     val meanTurnProb: Double?,
+    /** D-055: tracks verified as movers; track-frames held by their look; look searches that failed; lost tracks re-found by look. */
+    val verified: Long = 0,
+    val heldFrames: Long = 0,
+    val holdMisses: Long = 0,
+    val refoundByLook: Long = 0,
+    val lookPassed: Long = 0,
+    val lookFailed: Long = 0,
+    val verifiedByScale: Long = 0,
 )

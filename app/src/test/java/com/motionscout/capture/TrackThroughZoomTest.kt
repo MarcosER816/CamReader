@@ -63,7 +63,7 @@ class TrackThroughZoomTest {
     /** TrackingStage: a bridged segment keeps the track id (and its distance-relevant size); an unbridged one starts again. */
     @Test fun trackingKeepsIdsAcrossTheBridge() {
         fun runOnce(bridged: Boolean): Pair<Int, Int> {
-            val st = TrackingStage()
+            val st = TrackingStage(com.motionscout.track.TrackerConfig(verify = false)) // a still box: the D-055 gate is not what this tests
             var ts = 0L
             var id0 = -1
             // segment 0: a 10 × 24 person at (175, 130) on the ultrawide

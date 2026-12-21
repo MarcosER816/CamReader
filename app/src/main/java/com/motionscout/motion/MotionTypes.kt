@@ -246,7 +246,8 @@ data class EgoMotion(
 )
 
 /** Which detector found a blob: dense residual flow (larger objects) or change detection (small objects). */
-enum class BlobSource { FLOW, CHANGE }
+/** FLOW: residual flow; CHANGE: small-object change stage; HELD (D-055): a stopped tracked object found by its look (tracking stage). */
+enum class BlobSource { FLOW, CHANGE, HELD }
 
 /** A connected component before cross-frame association, in work-resolution pixels (fractional for small objects). */
 class RawBlob(
@@ -328,4 +329,6 @@ class MotionResult(
      */
     var bridge: DoubleArray? = null
     var bridgeFrom: Int = -1
+    /** D-055: the work image of this frame (GRAY8, [width] × [height]), for the tracker's appearance hold; null: none (fixtures). */
+    var work: ByteArray? = null
 }

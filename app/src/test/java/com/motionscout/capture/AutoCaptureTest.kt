@@ -4,6 +4,7 @@ import com.motionscout.detect.AppClass
 import com.motionscout.detect.Region
 import com.motionscout.detect.TrackLabel
 import com.motionscout.track.ObjectTracker
+import com.motionscout.track.TrackerConfig
 import com.motionscout.track.Observation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -96,6 +97,8 @@ class AutoCaptureTest {
                     /** The class of each object by its index (the track's nearest object); null: [labelCls] for all. */
                     labelOf: ((Int) -> AppClass)? = null, vanishOnZoom: Boolean = false,
                     shrinkAfterZoom: Double = 0.0, dedup: com.motionscout.gallery.DedupCheck? = null, filter: CaptureFilter = CaptureFilter(),
+                    /** D-055: the tracker's config; still or crawling objects (under ~1 px/frame) need the gate off to be shown. */
+                    tracker: TrackerConfig = TrackerConfig(),
                     setup: (FakeCamera) -> Unit = {}): Run {
         val cam = FakeCamera(survey).also(setup)
         val jobs = ArrayList<CaptureJob>()
@@ -104,7 +107,7 @@ class AutoCaptureTest {
         auto.setEnabled(true)
         auto.dedup = dedup
         auto.filter = filter
-        val tracker = ObjectTracker()
+        val tracker = ObjectTracker(tracker)
         val rnd = java.util.Random(49)
         var lastZoom = survey
         var epoch = 0
@@ -291,7 +294,8 @@ class AutoCaptureTest {
     @Test fun unknownMoverGoesAfterLabelledObjects() {
         val a = Obj(150.0, 125.0, 4.0, 0.0, 10.0, 24.0)
         val b = Obj(200.0, 110.0, 45.0, 0.0, 10.0, 24.0)
-        val r = run(listOf(a, b), 240, labelOf = { k -> if (k == 1) AppClass.UNKNOWN else AppClass.PERSON })
+        // A crawls at 4 px/s (0.13 px/frame): with the D-055 gate it would be shown only after B, so the gate is off here
+        val r = run(listOf(a, b), 240, labelOf = { k -> if (k == 1) AppClass.UNKNOWN else AppClass.PERSON }, tracker = TrackerConfig(verify = false))
         println("labelled first: ${r.jobs.map { it.label?.cls }}")
         val first = r.jobs.first()
         assertEquals(AppClass.PERSON, first.label?.cls)
@@ -324,7 +328,7 @@ class AutoCaptureTest {
     }
 
     @Test fun objectAtTheEdgeShowsTheArrowAndCapturesAtSurveyZoom() {
-        val r = run(listOf(Obj(305.0, 40.0, 0.0, 0.0, 10.0, 24.0)), 90) { it.hasAf = false }
+        val r = run(listOf(Obj(305.0, 40.0, 0.0, 0.0, 10.0, 24.0)), 90, tracker = TrackerConfig(verify = false)) { it.hasAf = false } // a still box: D-055 gate off
         val job = r.jobs.single()
         println("plan ${job.plan}  states ${r.states}")
         assertEquals(survey, job.plan!!.zoom, 1e-9)
@@ -435,7 +439,7 @@ class AutoCaptureTest {
 
     /** A slow object: AE's shutter is already sharp enough, nothing is changed and the still is not delayed. */
     @Test fun slowObjectKeepsTheCamerasExposure() {
-        val r = run(listOf(Obj(165.0, 118.0, 1.0, 0.0, 10.0, 24.0)), 150, setup = { it.limits = manual })
+        val r = run(listOf(Obj(165.0, 118.0, 1.0, 0.0, 10.0, 24.0)), 150, tracker = TrackerConfig(verify = false), setup = { it.limits = manual }) // 1 px/s: D-055 gate off
         val p = r.jobs.single().exposure!!
         assertEquals(ExposureMode.AUTO, p.mode); assertEquals("AE shutter sharp enough", p.reason)
         assertTrue(r.cam.exposureCalls.isEmpty())

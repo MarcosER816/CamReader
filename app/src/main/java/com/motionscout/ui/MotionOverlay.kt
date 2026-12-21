@@ -132,7 +132,7 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                 // Phase 5 (D-048): distance ± σ (straight line from the phone) once its σ is small enough.
                 val dist = distances[t.id]?.takeIf { it.shown && layers.distance }?.let { String.format(java.util.Locale.US, " %.1f±%.1fm", it.rangeM, it.rangeSigmaM) } ?: ""
                 val shot = if (capture != null && t.id in capture.capturedIds) " ✓" else ""
-                val text = if (layers.ids) "#${t.id}" + (cls?.let { " $it" } ?: "") + dist + radial + shot + if (lost) " (lost)" else "" else dist.trim()
+                val text = if (layers.ids) "#${t.id}" + (cls?.let { " $it" } ?: "") + dist + radial + shot + (if (lost) " (lost)" else if (t.held) " (still)" else "") else dist.trim()
                 if (text.isNotEmpty()) label(t.x, t.y, t.w, t.h, text, if (l?.cls == AppClass.UNKNOWN) UnknownPaint else LabelPaint)
             }
             return@Canvas

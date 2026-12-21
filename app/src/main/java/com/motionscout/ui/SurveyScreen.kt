@@ -331,7 +331,8 @@ private fun hudLines(s: SurveySession): List<String> {
         s.tracking.latest?.tracks?.let { tf ->
             val shown = tf.shown
             val st = s.tracking.tracker.stats
-            "tracks ${shown.count { it.state == com.motionscout.track.TrackState.CONFIRMED }} (lost ${shown.count { it.state == com.motionscout.track.TrackState.LOST }})" +
+            "tracks ${shown.count { it.state == com.motionscout.track.TrackState.CONFIRMED }} (lost ${shown.count { it.state == com.motionscout.track.TrackState.LOST }}, still ${shown.count { it.held }})" +
+                "  unverified ${tf.tracks.size - shown.size}" +
                 "  refound ${st.refound}  new-near-lost ${st.suspectedSwitches}  ${String.format(Locale.US, "%.2f", tf.ms)} ms"
         },
         s.tracking.latest?.tracks?.shown?.filter { it.seen && it.motion.radial == com.motionscout.track.Radial.APPROACHING }
