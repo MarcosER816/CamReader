@@ -232,7 +232,7 @@ box … chose precision over efficiency". Design and numbers in D-055. New: the 
 appearance hold in `ObjectTracker`, `Template` (`track/Appearance.kt`), `HoldScenarios`; the motion stage now passes its
 320 × 240 work image (`MotionResult.work`).
 
-- Code and CI: see STATUS row 4 (filled in when the run is green).
+- Code and CI: commit `4130c3c`, CI run [50852936972](https://github.com/MarcosER816/CamReader/actions/runs/50852936972) green, both jobs ("BUILD SUCCESSFUL in 17m 20s", 328 tests, 0 failures); local full run (assembleDebug, testDebugUnitTest, lintDebug, `--rerun-tasks`, GPU test required) BUILD SUCCESSFUL in 16 m 14 s, 328 tests, 0 failures, 5 skipped (local-only and tuning tests), lint 12 warnings (as before), 0 Kotlin warnings.
 - `TrackHoldTest` (synthetic textured scene; motion boxes only while the thing moves):
 
 ```

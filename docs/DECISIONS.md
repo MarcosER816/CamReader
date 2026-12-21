@@ -1847,3 +1847,5 @@ never seen walking) is still not found by motion; that is Phase 2's limit (D-035
 
 **The numbers are judgement, tuned on the synthetic scenes and the replays, not from a source.** Device check H1
 (DEVICE_CHECKS, Phase 4 row) asks whether a person who stops keeps the box and id, and whether the noise boxes are gone.
+
+**Build:** 0.9.3-phase9, commit `4130c3c`, CI run [50852936972](https://github.com/MarcosER816/CamReader/actions/runs/50852936972) green, both jobs ("BUILD SUCCESSFUL in 17m 20s", 328 tests, 0 failures); local full run (assembleDebug, testDebugUnitTest, lintDebug, `--rerun-tasks`, GPU test required) BUILD SUCCESSFUL in 16 m 14 s, 328 tests, 0 failures, 5 skipped (local-only and tuning tests), lint 12 warnings (as before), 0 Kotlin warnings.
