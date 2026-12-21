@@ -3,7 +3,7 @@
 Status: **AWAITING DEVICE VERIFICATION**. The automated proof is below. The device walkthrough U1–U7 in
 [DEVICE_CHECKS.md](../DEVICE_CHECKS.md) is Mark's, deferred with the Phase 2–8 checks (D-045).
 
-- Code: commit `<phase 9 commit>`, version `0.9.0-phase9` (versionCode 19).
+- Code: commit `56380bb`, version `0.9.0-phase9` (versionCode 19).
 - Full local run 2026-12-21 (`--rerun-tasks`, `MOTIONSCOUT_REQUIRE_GPU_TEST=1`):
   `./gradlew assembleDebug testDebugUnitTest lintDebug` BUILD SUCCESSFUL in 22 m 5 s. **292 tests, 0 failures, 0
   errors, 3 skipped** (the local-only private-clip tests): Phase 8's 273 and 19 new
@@ -16,7 +16,7 @@ Status: **AWAITING DEVICE VERIFICATION**. The automated proof is below. The devi
   - `NoNetworkPermissionTest`: 1, passes.
 
   The whole suite on the committed code (293 tests) runs in CI.
-- CI: CILINE
+- CI: run 50766856236 on `56380bb` green (BUILD SUCCESSFUL in 14 m 46 s; **293 tests, 0 failures, 0 errors, 3 skipped**; Robolectric UI tests and `NoNetworkPermissionTest` included).
 - Design, numbers and limits: D-052. Sources: RESEARCH.md, "Phase 9 settings, gallery, GPS EXIF and UI tests".
 
 ## What was built
