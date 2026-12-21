@@ -15,7 +15,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
 | 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone; H1 a person who stops keeps the box and id, fewer noise boxes (0.9.3, D-055) | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
-| 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054) | "Phase 6" below |
+| 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054); C9 several objects: farthest from the centre first, each photographed once (0.9.4, D-056) | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
 | 8 | 0.8.0-phase8 (D-051) | P1 15-minute street soak (export JSON), P2 heat level in the HUD, P3 NPU in the probe, P4 Home / screen off / another camera app / permission, P5 export logs | "Phase 8" below |
 | 9 | 0.9.1-phase9 (D-052, review D-053) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About, U8 UI self-test on the phone, U9 unknown movers captured (what do those photos show?) | "Phase 9" below |
@@ -339,9 +339,16 @@ What is new on the screen:
    - Probe → `capture` → Save JSON: `exposureLimits`, `aePriorityModes`, `samplePlan` (what the phone allows), and
      `allPass`.
    - For comparison: switch the setting off and let a similar object pass. Sharper with it on?
-10. Phases 2–5 checks as listed above.
+10. **C9 — Each object once, farthest from the centre first (new in 0.9.4, D-056).** `Auto` on. Ask 2–3 people to walk
+    into view at about the same time: one near the edge of the picture, one near the middle, and to stop for a few
+    seconds before walking out.
+    - Which one was photographed first? (Mark's rule: the one farthest from the centre.)
+    - Was each person photographed exactly once (Gallery)? Count the photos per person.
+    - Was a person who had stopped photographed too? yes / no.
+11. Phases 2–5 checks as listed above.
 
-**Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did C6):
+**Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did C6), and for C9: who went first,
+photos per person, the stopped person photographed yes / no:
 
 | Run | What walked by | States seen | Zoom used | Back to survey? | Whole object in the crop? | Centred / shifted (side) |
 |---|---|---|---|---|---|---|

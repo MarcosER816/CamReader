@@ -45,6 +45,11 @@ data class TrackerConfig(
     val exitSizes: Double = 0.5,
     /** ... if it was last seen within this many sizes of the edge. */
     val edgeSizes: Double = 2.0,
+    /**
+     * D-056: while the camera is zoomed in past the survey view (a capture), a lost track outside the picture is out of
+     * view because of the zoom, not gone: it is neither deleted as "left" nor aged, for at most this many frames.
+     */
+    val maxOffViewFrames: Int = 180,
     /** Frames further apart than this (s) restart tracking (the camera may have moved anywhere). */
     val maxGapS: Double = 0.5,
     /** Look-ahead times (ms) of the predicted path drawn by the overlay. */
@@ -264,6 +269,8 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         var lookOk = false
         /** Frames in a row held away from the last box (moving). */
         var heldMoving = 0
+        /** D-056: frames kept out of the zoomed view. */
+        var offView = 0
     }
 
     private var tracks = ArrayList<Track>()
@@ -286,7 +293,9 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
     fun update(obs: List<Observation>, h: DoubleArray?, timestampNs: Long, width: Int, height: Int, k: Intrinsics? = null,
                hSize: DoubleArray? = h, reacquire: List<Observation> = emptyList(),
                /** D-055: the work image (GRAY8, [width] × [height]) and the motion mask (0/255; empty: unknown), for the appearance hold. */
-               image: ByteArray? = null, mask: ByteArray? = null): TrackFrame {
+               image: ByteArray? = null, mask: ByteArray? = null,
+               /** D-056: the camera is zoomed in past the survey view (see [TrackerConfig.maxOffViewFrames]). */
+               zoomedIn: Boolean = false): TrackFrame {
         val t0 = System.nanoTime()
         frame++
         var dt = if (lastT == Long.MIN_VALUE) 0.0 else (timestampNs - lastT) / 1e9
@@ -348,9 +357,11 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
                 TrackState.TENTATIVE -> { gone += tr; stats.tentativeDropped++ }
                 else -> {
                     if (tr.state == TrackState.CONFIRMED) { tr.state = TrackState.LOST; stats.lostEvents++ }
-                    tr.lostFrames++
                     val c = tr.centre.mean(); val s = imageSize(tr)
                     val out = c[0] < -cfg.exitSizes * s || c[1] < -cfg.exitSizes * s || c[0] > width + cfg.exitSizes * s || c[1] > height + cfg.exitSizes * s
+                    // D-056: out of the zoomed view, kept for when the camera is back at survey zoom (still once)
+                    if (zoomedIn && out && tr.everConfirmed && tr.offView < cfg.maxOffViewFrames) { tr.offView++; stats.keptOffView++; continue }
+                    tr.lostFrames++
                     // Left the picture: the prediction is outside and it was last seen near the edge. A track whose
                     // prediction ran out from the middle (the object stopped, and stopped moving objects have no blob)
                     // waits for its age limit instead.

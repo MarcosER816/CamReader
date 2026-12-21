@@ -34,7 +34,8 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
     /** Results since the last bridge (Int.MAX_VALUE: none yet). */
     private var sinceBridge = Int.MAX_VALUE
 
-    fun onMotion(r: MotionResult): TrackedMotion {
+    /** [zoomedIn]: the frame is zoomed in past the survey view for a capture (D-056: tracks out of view are kept). */
+    fun onMotion(r: MotionResult, zoomedIn: Boolean = false): TrackedMotion {
         // Phase 6 task 3 (D-049): a lens switch hands over a bridge from our last frame; anything else starts again.
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
         var restarted = false
@@ -62,7 +63,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
         // Phase 6 review (D-049): after a bridge Phase 2 starts again and confirms nothing for a few frames (up to 13 on
         // the replays); meanwhile its unconfirmed candidates may re-find the carried tracks (never start new ones).
         val reacquire = if (sinceBridge <= REACQUIRE_FRAMES) r.candidates.map { Observation(it.x, it.y, it.w, it.h, -1, 0, it.flowDx / dt, it.flowDy / dt) } else emptyList()
-        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire, r.work, r.mask)
+        val tf = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire, r.work, r.mask, zoomedIn)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()
         val out = ArrayList<Blob>(r.blobs.size)

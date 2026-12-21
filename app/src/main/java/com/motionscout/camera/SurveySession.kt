@@ -306,10 +306,12 @@ class SurveySession(private val context: Context) {
         ),
         // Phase 4 (D-046): tracks over the motion blobs on the motion thread; detection labels follow the track ids.
         onResult = { r ->
-            val t = tracking.onMotion(r)
+            val meta = camera.metaCache.get(r.timestampNs)
+            // D-056: zoomed in past the survey view (a capture): tracks out of the narrower view are kept, not deleted
+            val zoomedIn = meta?.zoomRatio?.let { it > camera.surveyZoom * 1.03f } ?: false
+            val t = tracking.onMotion(r, zoomedIn)
             if (detectEnabled) detection?.onMotion(r, t.blobs)
             // Phase 5 (D-048): distances from this frame's labels and camera metadata.
-            val meta = camera.metaCache.get(r.timestampNs)
             // Review pass (D-048): the world's vertical from gravity; the app is locked to portrait, the phone may not be.
             val vertical = com.motionscout.distance.Upright.cameraVertical(
                 accel.buffer.range(r.timestampNs - distance.cfg.gravityWindowNs, r.timestampNs), MotionEngine.DEFAULT_GYRO_AXES)

@@ -35,6 +35,8 @@ class TrackStats(private val keep: Int = 1800) {
     /** D-055 look check: the look moved with the box (passed) or not (failed). */
     var lookPassed = 0L; internal set
     var lookFailed = 0L; internal set
+    /** D-056: track-frames kept out of the zoomed view during a capture. */
+    var keptOffView = 0L; internal set
     private val gaps = ArrayDeque<Double>()
     private val lifetimes = ArrayDeque<Double>()
     private val ms = ArrayDeque<Double>()
@@ -77,7 +79,7 @@ class TrackStats(private val keep: Int = 1800) {
             radialFrames = Radial.entries.associate { it.name to radial[it.ordinal] },
             meanTurnProb = if (turnN > 0) turnSum / turnN else null,
             verified = verified, heldFrames = heldFrames, holdMisses = holdMisses, refoundByLook = refoundByLook,
-            lookPassed = lookPassed, lookFailed = lookFailed, verifiedByScale = verifiedByScale,
+            lookPassed = lookPassed, lookFailed = lookFailed, keptOffView = keptOffView, verifiedByScale = verifiedByScale,
         )
     }
 }
@@ -121,5 +123,6 @@ data class TrackSummary(
     val refoundByLook: Long = 0,
     val lookPassed: Long = 0,
     val lookFailed: Long = 0,
+    val keptOffView: Long = 0,
     val verifiedByScale: Long = 0,
 )

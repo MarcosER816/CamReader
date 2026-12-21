@@ -87,7 +87,7 @@ class AutoCaptureTest {
         }
     }
 
-    private class Run(val auto: AutoCapture, val cam: FakeCamera, val jobs: List<CaptureJob>, val states: List<CaptureState>, val truthAt: (Long, Int) -> RectD?)
+    private class Run(val auto: AutoCapture, val cam: FakeCamera, val jobs: List<CaptureJob>, val states: List<CaptureState>, val truthAt: (Long, Int) -> RectD?, val keptOffView: Long = 0)
 
     /**
      * Runs [frames] frames. Observations: each visible object's box at the frame's zoom (centre inside the frame), a
@@ -148,7 +148,7 @@ class AutoCaptureTest {
                 // with the blob's own motion, px/s at this zoom, as Phase 2's residual flow gives it
                 obs += Observation(l, tp, r - l, bt - tp, hint = 1000 * epoch + k, priorHits = seenIn[k], vx = o.vx * z / survey, vy = o.vy * z / survey)
             }
-            val tf = tracker.update(obs, hm, ts, w, h, null, hm)
+            val tf = tracker.update(obs, hm, ts, w, h, null, hm, zoomedIn = z > survey * 1.03)
             fun clsOf(tr: com.motionscout.track.TrackOut): AppClass = labelOf?.let { f ->
                 f(objs.indices.minBy { k -> val b = boxAt(objs[k], t, z); hypot(b.cx - tr.cx, b.cy - tr.cy) })
             } ?: labelCls
@@ -158,7 +158,7 @@ class AutoCaptureTest {
         }
         // true box of object k at the frame time ts, in the still (× 12.8)
         val truth = { ts: Long, k: Int -> zoomAt[ts]?.let { z -> boxAt(objs[k], ts / 1e9, z) }?.let { b -> RectD(b.left * 12.8, b.top * 12.8, b.right * 12.8, b.bottom * 12.8) } }
-        return Run(auto, cam, jobs, states, truth)
+        return Run(auto, cam, jobs, states, truth, tracker.stats.keptOffView)
     }
 
     private fun iou(a: RectD, b: RectD) = a.intersect(b).area() / (a.area() + b.area() - a.intersect(b).area())
@@ -285,6 +285,40 @@ class AutoCaptureTest {
         assertTrue("then A: ${second.boxInStill}", iou(second.boxInStill, r.truthAt(second.still.timestampNs, 0)!!) > 0.6)
         assertTrue("B leaving: less zoom (${first.plan!!.zoom}) than A (${second.plan!!.zoom})", first.plan.zoom < second.plan.zoom)
         assertTrue(first.trackId != second.trackId)
+    }
+
+    /**
+     * D-056 (Mark: "Every object should be photographed once at the start when it appears", "Farthest to the center
+     * first"): D is alone at the start and is taken at once. A (near the left edge), B (at the centre) and C (in
+     * between) appear 0.3 s later and wait for D's photo; then A, C, B. Each object is photographed once, although
+     * each zoom puts the others out of view (their tracks are kept, not started again).
+     */
+    @Test fun farthestFromTheCentreFirstEachOnce() {
+        val d = Obj(110.0, 60.0, 12.0, 0.0, 10.0, 24.0)
+        val a = Obj(20.0, 175.0, 12.0, 0.0, 10.0, 24.0, from = 0.3) // ~130 px from the centre when D is done
+        val b = Obj(165.0, 125.0, 12.0, 0.0, 10.0, 24.0, from = 0.3) // ~25 px
+        val c = Obj(240.0, 95.0, 12.0, 0.0, 10.0, 24.0, from = 0.3) // ~100 px
+        val r = run(listOf(d, a, b, c), 480)
+        fun objOf(j: CaptureJob) = (0..3).maxBy { k -> r.truthAt(j.still.timestampNs, k)?.let { iou(j.boxInStill, it) } ?: -1.0 }
+        val order = r.jobs.map { objOf(it) }
+        println("capture order (0 = D alone first, 1 = A at the edge, 2 = B at the centre, 3 = C between): $order, track ids ${r.jobs.map { it.trackId }}, kept off view ${r.keptOffView}")
+        println("  states ${r.states}  aborts ${r.auto.summary().aborts}  attempts ${r.auto.summary().attempts}")
+        assertEquals("D, then A, C, B, each once", listOf(0, 1, 3, 2), order)
+        assertEquals(4, r.jobs.map { it.trackId }.toSet().size)
+    }
+
+    /** D-056: 3 objects, 3 photos; without keeping the tracks a zoom puts out of view, one gets a new track and a second photo. */
+    @Test fun keepingOffViewTracksTakesEachObjectOnce() {
+        // three objects from the start: the first zoom puts the other two out of view
+        val a = Obj(40.0, 170.0, 12.0, 0.0, 10.0, 24.0)
+        val b = Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)
+        val c = Obj(250.0, 80.0, 12.0, 0.0, 10.0, 24.0)
+        val kept = run(listOf(a, b, c), 420)
+        println("keeping: ${kept.jobs.size} captures, track ids ${kept.jobs.map { it.trackId }}")
+        assertEquals(3, kept.jobs.size)
+        val r = run(listOf(a, b, c), 420, tracker = TrackerConfig(maxOffViewFrames = 0))
+        println("without keeping: ${r.jobs.size} captures, track ids ${r.jobs.map { it.trackId }}")
+        assertTrue("${r.jobs.size}", r.jobs.size > 3)
     }
 
     /**

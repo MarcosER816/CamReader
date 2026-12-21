@@ -418,3 +418,13 @@ exposure off: 8 captures (same object 7); on: 7 captures (same object 7); plans 
 
   After the review (0.6.1) it was 16 captures, 14 on the right object; now 22 and 20. The zoomed path is still not
   proven (0 of 2 captures after a zoom on the right object with IoU ≥ 0.5).
+
+## D-056 (0.9.4): farthest from the centre first, each object once through a zoom
+Mark: "Every object should be photographed once at the start when it appears", "Farthest to the center first". Design in
+D-056. `AutoCaptureTest` (29): `farthestFromTheCentreFirstEachOnce` (order D, A, C, B; 4 photos, 4 tracks) and
+`keepingOffViewTracksTakesEachObjectOnce` (3 objects: 3 photos; without keeping off-view tracks 4). Replays:
+
+```
+all: 20 captures in 12 runs; same object 19; IoU median 1.00; crop covers ≥ 95 % in 13; zooms that reached the frames 4, captures after a zoom 1 (same object and IoU ≥ 0.5: 0)
+exposure off: 7 captures (same object 7); on: 5 captures (same object 5); plans {MANUAL motion=3, AUTO leaving the frame=2}; manual shutters [4.1, 4.9, 7.0] ms; blur [10.96, 3.70, 2.92] → [1.37, 0.55, 0.62] px
+```

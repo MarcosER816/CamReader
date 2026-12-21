@@ -1187,7 +1187,7 @@ Format: decision · why · rejected alternatives · status. Camera facts come fr
     - not captured yet;
     - under 2 attempts.
 
-    **Priority (chosen):** the one that leaves the frame first. Its exit time is the time for the box centre to reach an
+    **Priority (chosen; replaced by D-056: farthest from the centre first, Mark's rule):** the one that leaves the frame first. Its exit time is the time for the box centre to reach an
     edge at its own velocity. Objects not leaving within 3 s go after it, closest to the centre first. Reason: a
     leaving object has one chance, a staying one can wait.
   - **CANDIDATE.** Solves the zoom on the predicted boxes. While the plan is below the optical maximum and the object
@@ -1849,3 +1849,42 @@ never seen walking) is still not found by motion; that is Phase 2's limit (D-035
 (DEVICE_CHECKS, Phase 4 row) asks whether a person who stops keeps the box and id, and whether the noise boxes are gone.
 
 **Build:** 0.9.3-phase9, commit `4130c3c`, CI run [50852936972](https://github.com/MarcosER816/CamReader/actions/runs/50852936972) green, both jobs ("BUILD SUCCESSFUL in 17m 20s", 328 tests, 0 failures); local full run (assembleDebug, testDebugUnitTest, lintDebug, `--rerun-tasks`, GPU test required) BUILD SUCCESSFUL in 16 m 14 s, 328 tests, 0 failures, 5 skipped (local-only and tuning tests), lint 12 warnings (as before), 0 Kotlin warnings.
+
+## D-056 Every object photographed once, as soon as it appears, farthest from the centre first (Mark, 2026-12-21)
+Asked whether a person standing still should be photographed automatically, Mark answered: "Every object should be
+photographed once at the start when it appears", and then, on the order: "Farthest to the center first".
+
+**What already held:** once per session (the Phase 7 gallery; `Re-capture` off by default); unknown movers are
+photographed (D-053, the "unknown" switch on by default); a stopped object is photographed, since a held track (D-055)
+counts as seen; a new object is taken as soon as it is ready (shown by the D-055 gate, 5 hits, a class verdict).
+
+**Changed:**
+1. **Order** (`AutoCapture.pick`): when several objects wait, the one **farthest from the centre** of the frame goes
+   first (Mark's rule; it is also the one nearest to leaving the view). Labelled objects still go before unknown
+   movers (D-053: on the public clips the unknown ones were mostly false motion). Before: the one leaving the frame
+   first (its exit time at its own speed, within 3 s), then the closest to the centre (D-049). The exit time is now used
+   only by the exposure plan ("leaving the frame": no wait for new settings).
+2. **Once, also through a zoom** (`ObjectTracker`, `zoomedIn`): building the order test showed a second photo of the
+   same object. While the camera zoomed in on one object, the others fell outside the narrower view, their tracks were
+   deleted as "left the picture", and back at survey zoom they got new tracks and were photographed again (the
+   gallery could only catch that by appearance). Now, while the frame's zoom is above the survey zoom, a confirmed lost
+   track outside the view is kept, neither deleted nor aged, for at most 180 frames (6 s; `maxOffViewFrames`), and is
+   found again when the camera is back. `SurveySession` passes the frame's zoom; stats `keptOffView`.
+
+**Evidence (`AutoCaptureTest`, 29 tests):**
+- `farthestFromTheCentreFirstEachOnce`: D is alone and taken at once; A (~130 px from the centre), B (~25 px) and
+  C (~100 px) appear 0.3 s later and wait. Order D, A, C, B; 4 photos of 4 different tracks.
+- `keepingOffViewTracksTakesEachObjectOnce`: 3 objects from the start, 3 photos (track ids 2, 1, 3); with
+  `maxOffViewFrames = 0` (the old behaviour) 4 photos (track ids 2, 5, 4, 6): one object taken twice.
+- `twoNewObjectsBothCapturedInOrder` (the leaving one is also the farther one) passes unchanged.
+- Device check C9.
+- Public-clip replays with the new order (informational): `CaptureReplayTest` 20 captures in 12 runs, 19 on the right
+  object (0.9.3: 22 and 20); with per-object exposure 5 captures, all on the right object (0.9.3: 7). `DedupReplayTest`:
+  shipped tracker 1 re-entry duplicate without the gallery and 1 with (the known miss); on the tracker before D-055
+  3 → 1 (was 2 → 1).
+- Full local run (assembleDebug, testDebugUnitTest, lintDebug, `--rerun-tasks`): BUILD SUCCESSFUL in 16 m 14 s, 330
+  tests, 0 failures, 5 skipped; lint 12 warnings (as before); 0 Kotlin warnings.
+
+**Not changed:** something that never moved is still not found (motion only, D-035), so it is not photographed; a
+parked car stays ignored (MASTER_PROMPT Phase 3 fusion rule). An object about to leave near the centre now waits for
+the farther ones; Mark's order is followed as given.
