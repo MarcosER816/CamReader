@@ -29,6 +29,7 @@ object About {
     /** The model files in assets/models, with the checkpoint each was made from (models/manifest.json). */
     val models: List<Credit> = listOf(
         Credit("yolo26n.tflite (COCO detector)", "yolo26n.pt, Ultralytics $ULTRALYTICS_VERSION", "AGPL-3.0", "https://docs.ultralytics.com/integrations/litert"),
+        Credit("yolo26n_960x1280.tflite (COCO detector, whole picture)", "yolo26n.pt, Ultralytics $ULTRALYTICS_VERSION", "AGPL-3.0", "https://docs.ultralytics.com/integrations/litert"),
         Credit("yolo26n_w8a32.tflite (COCO detector, 8-bit weights)", "yolo26n.pt, Ultralytics $ULTRALYTICS_VERSION", "AGPL-3.0", "https://docs.ultralytics.com/integrations/litert"),
         Credit("yoloe26n_seg_custom.tflite (open vocabulary)", "yoloe-26n-seg.pt, Ultralytics $ULTRALYTICS_VERSION",
             "AGPL-3.0; the class words were encoded at export with MobileCLIP2, whose licence is UNVERIFIED", "https://docs.ultralytics.com/models/yoloe"),

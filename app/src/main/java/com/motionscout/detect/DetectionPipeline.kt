@@ -32,7 +32,9 @@ class DetectionPipeline(
     /** Phase 8 (D-051): the detection rates in force (the thermal policy lowers them from [schedCfg]). */
     var rates: SchedulerConfig
         get() = scheduler.cfg
-        set(v) { scheduler.cfg = if (fullRes.on) v else v.copy(fullRes = false) }
+        set(v) { wantFull = v.fullRes; scheduler.cfg = if (fullRes.on) v else v.copy(fullRes = false) }
+    /** The full-size detector is wanted, whether or not [fullRes] lets it run now. */
+    @Volatile private var wantFull = schedCfg.fullRes
     private val pre = DetectPreprocess()
     private val frames = ArrayDeque<Frame>()
     private val busy = AtomicBoolean(false)
@@ -90,7 +92,7 @@ class DetectionPipeline(
             stats.onFrame(labels.values)
             if (f == null) { stats.noFrame++; return }
             if (!busy.compareAndSet(false, true)) { stats.busyFrames++; return }
-            if (scheduler.cfg.fullRes && !fullRes.on) scheduler.cfg = scheduler.cfg.copy(fullRes = false)
+            if (wantFull && fullRes.onAt(r.timestampNs) != scheduler.cfg.fullRes) scheduler.cfg = scheduler.cfg.copy(fullRes = fullRes.on)
             scheduler.next(fusion.frame, blobs, f.width, f.height, f.rotationDegrees, f.width.toDouble() / r.width) { fusion.label(it) }
                 ?: run { busy.set(false); return }
         }
@@ -130,7 +132,7 @@ class DetectionPipeline(
                 if (out == null) { if (m == DetectModel.COCO_FULL) fullRes.giveUp("it does not load"); continue }
                 stats.model(m, runner.backend(m), runner.lastMs(m))
                 dets += decode(out, m, mv, toWork)
-                if (m == DetectModel.COCO_FULL) fullRes.onPass((System.nanoTime() - t) / 1e6, runner.backend(m))
+                if (m == DetectModel.COCO_FULL) fullRes.onPass((System.nanoTime() - t) / 1e6, runner.backend(m), r.timestampNs)
             }
         }
         pre.forget() // the frame's buffers are not needed any more
@@ -142,6 +144,7 @@ class DetectionPipeline(
             pendingPasses += com.motionscout.track.DetectorPass(r.timestampNs, dets.mapNotNull { d -> kindOf(d.cls)?.let { com.motionscout.track.DetectedBox(d.x0, d.y0, d.x1, d.y1, d.score.toDouble(), it) } }, covered,
                 job.minSide * maxOf(r.width, r.height), if (job.maxSide >= 1.0) Double.MAX_VALUE else job.maxSide * maxOf(r.width, r.height))
             while (pendingPasses.size > MAX_PENDING_PASSES) pendingPasses.removeAt(0)
+            if (scheduler.cfg.fullRes) scheduler.found((dets.filter { it.score >= FOUND_MIN_SCORE && kindOf(it.cls) != null }.maxOfOrNull { maxOf(it.x1 - it.x0, it.y1 - it.y0) } ?: 0.0) / maxOf(r.width, r.height))
             lastDetections = dets.filter { it.score >= LIST_MIN_SCORE }
             stats.pass(job.kind, ms, outcome)
         }
@@ -169,6 +172,8 @@ class DetectionPipeline(
         const val MAX_PENDING_PASSES = 8
         /** Weaker detections only help the follower keep objects it has; they are not listed. */
         const val LIST_MIN_SCORE = 0.25f
+        /** D-061: a thing this sure decides whether the 640 px detector takes turns with the full-size one. */
+        const val FOUND_MIN_SCORE = 0.35f
 
         /** What is followed as an object: things that can move by themselves. Null (a bag, a bench, a glove taken for something): only a motion can make it a track. */
         fun kindOf(c: AppClass): com.motionscout.track.ObjectKind? = when (c) {

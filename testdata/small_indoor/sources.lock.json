@@ -1,0 +1,59 @@
+{
+  "clips": {
+    "far_transit": {
+      "sourceSha1": "7540fbc07b83a3d2bb1dc6252e4fc2ed2f94134e",
+      "frames": 240,
+      "colorMp4Sha256": "bd99940248edecefd3f56d93314c9f91b2d20132f96a2166a5c1905b66d2e905",
+      "colorMp4Bytes": 1532087,
+      "bundleSha256": "31d5efa8dc8db77420d2fa42dd61672838da006cda9d956f6d7ad001d3288a55",
+      "bytes": 13886443
+    },
+    "far_roundabout": {
+      "sourceSha1": "d1a0ce129b1f7aeabb9c30445124473848ffc460",
+      "frames": 240,
+      "colorMp4Sha256": "ebe329cb2d46b78c08f3a713839c464a9b3cf1942f555d8cb948067a585cbbb7",
+      "colorMp4Bytes": 1051128
+    },
+    "far_lawn": {
+      "sourceSha1": "7542bb73a17747898b9f3052fdc705d33206e30f",
+      "frames": 240,
+      "colorMp4Sha256": "b22c25353465d4ce7efde5d335f165b53c07e3419c3eecf302b5f338755dac10",
+      "colorMp4Bytes": 2660246
+    },
+    "in_stairs": {
+      "sourceSha1": "e2546aef36530487574d6675a7b1e18543bf22b1",
+      "frames": 240,
+      "colorMp4Sha256": "da988a2787356b3d55736b4f2bc7d4907bd82a05105ff3712c97e8f5924ca111",
+      "colorMp4Bytes": 3065168,
+      "bundleSha256": "45d4072a136f29400cb57d70efb4ea0b37e8c5f3264dc3f8544ec539e61066a3",
+      "bytes": 13587240
+    },
+    "in_corridor": {
+      "sourceSha1": "3aa73a71566e2b10625d8843305b63eeb02b6762",
+      "frames": 240,
+      "colorMp4Sha256": "91ca4a0b00c227115c0f8cfd4590cb1efb3d1ce7e105f7b399850b8aea2fab7b",
+      "colorMp4Bytes": 1374649
+    },
+    "in_gym": {
+      "sourceSha1": "be2061089d38175f1160f9c5a1093c1e13b917a9",
+      "frames": 240,
+      "colorMp4Sha256": "436be414bdb0fb4e66a4ec39213bd2977b193d5e9ce9fe86f205e7ff27abe557",
+      "colorMp4Bytes": 1466113
+    },
+    "in_mall_a": {
+      "sourceSha1": "65b7ff6bcf6598a62cdc1ef29cdb6afaa570913c",
+      "frames": 240,
+      "colorMp4Sha256": "978c914ddd3b4b4d2196aab353acbf8bc88110401ab3505c4540cfb982df9411",
+      "colorMp4Bytes": 2589543
+    },
+    "in_mall_b": {
+      "sourceSha1": "65b7ff6bcf6598a62cdc1ef29cdb6afaa570913c",
+      "frames": 240,
+      "colorMp4Sha256": "0f4347de6d0cc230abdb8d4da38f4ce76189337bd336963eb343f85339380f7c",
+      "colorMp4Bytes": 2804925,
+      "bundleSha256": "f69b9ca817f73565802fd7b0d891f6b3400f4e6b7d451e207203398d407a5351",
+      "bytes": 14021604
+    }
+  },
+  "tool": "tools/window_clips.py"
+}

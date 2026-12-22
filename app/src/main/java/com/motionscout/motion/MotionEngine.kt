@@ -29,6 +29,8 @@ class MotionEngine(
     private val gpuChange: ((MotionConfig) -> ChangeStage)? = null,
 ) {
     private val ego = EgoMotionEstimator(cfg)
+    /** D-061: what is fixed to the camera is not background. */
+    private val attached = AttachedMap(cfg.attachedRatio)
     private val residual = ResidualFlow(cfg)
     private val segmenter = MotionSegmenter(cfg)
     private val associator = BlobAssociator(cfg)
@@ -101,7 +103,7 @@ class MotionEngine(
         throw e
     }
 
-    fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); resetChange(); prevTs = Long.MIN_VALUE; resetEpipole(); walkDetector.reset() }
+    fun reset() { prev.release(); prev = Mat(); segmenter.reset(); associator.reset(); resetChange(); prevTs = Long.MIN_VALUE; resetEpipole(); walkDetector.reset(); attached.reset() }
 
     private fun resetEpipole() { epipole = null; epipoles.reset(); across.clear() }
 
@@ -144,7 +146,7 @@ class MotionEngine(
             val earlier = pendingBridge
             if (b != null && earlier != null) pendingBridge = mul3(b, earlier) // two switches before a result: chain them
             else { pendingBridge = b; pendingBridgeFrom = segment }
-            segmenter.reset(); associator.reset(); resetChange(); resetEpipole(); swap(f, lens, hFov); segment++; return null
+            segmenter.reset(); associator.reset(); resetChange(); resetEpipole(); attached.reset(); swap(f, lens, hFov); segment++; return null
         }
 
         val gyroH = gyro?.let { g ->
@@ -153,7 +155,7 @@ class MotionEngine(
             gyroAxes.homography(theta, Intrinsics.fromHfov(curr.cols(), curr.rows(), fov)).also { withZoom(it, f.meta?.zoomRatio) }
         }
         val walk = accel?.let { a -> timer.time("walk") { walkDetector.update(a(f.timestampNs - cfg.walkWindowNs, f.timestampNs), f.timestampNs) } }
-        val e = ego.estimate(prev, curr, gyroH, timer)
+        val e = ego.estimate(prev, curr, gyroH, timer, if (cfg.skipAttached) attached::staysNear else null)
         val gyroArr = gyroH?.let { m -> DoubleArray(9).also { m.get(0, 0, it) } }
         gyroH?.release()
         val egoInfo = EgoMotion(e.method, e.tracked, e.inliers, e.inlierRatio, EgoMotionEstimator.toList(e.h))
@@ -261,6 +263,7 @@ class MotionEngine(
         result.work = ByteArray(curr.cols() * curr.rows()).also { curr.get(0, 0, it) } // D-055: the tracker's appearance hold
         // none without a camera motion (too few features): the arrays then hold nothing, or an older frame
         result.flow = if (result.ego.method == EgoMethod.NONE || rx.size != result.width * result.height) null else flowGrid(result.width, result.height) // D-059: does a detected object move against what is beside it?
+        attached.onFrame(result.flow, result.ego.h.takeIf { it.size == 9 }?.toDoubleArray(), result.width, result.height)
         result.prevTimestampNs = prevTs
         pendingBridge?.let { b -> result.bridge = b; result.bridgeFrom = pendingBridgeFrom; pendingBridge = null }
         stats.add(result)

@@ -1,0 +1,115 @@
+{
+ "comment": "Openly licensed videos with very small people and closed spaces (D-061), cut by tools/window_clips.py: 8 s (240 frames, 30 fps) of a 1280x960 window that moves over the 1920x1080 source like a hand-held phone (sway, tremor, a slow turn), or the fixed middle of a hand-held one. Grey 320x240 bundles for replays exist for the clips with \"bundle\": true, colour 640x480 for all. \"centre\": the middle of the ways of the people MEVA's annotations mark, so that they cross the picture's middle.",
+ "clips": [
+  {
+   "id": "far_transit",
+   "bundle": true,
+   "content": "A bus stop at a hospital, people of 8-25 px (of 240) walking and boarding",
+   "video": "2018-03-13/17/2018-03-13.17-30-02.17-35-02.hospital.G341",
+   "startFrame": 4860,
+   "seed": 2,
+   "panPx": 60,
+   "centre": [
+    120.875,
+    251.25
+   ]
+  },
+  {
+   "id": "far_roundabout",
+   "bundle": false,
+   "content": "A school seen from a roof: tiny people and cars on a roundabout",
+   "video": "2018-03-07/17/2018-03-07.17-05-00.17-10-00.school.G336",
+   "startFrame": 4020,
+   "seed": 1,
+   "panPx": 70,
+   "centre": [
+    546.5,
+    271.0
+   ]
+  },
+  {
+   "id": "far_lawn",
+   "bundle": false,
+   "content": "Two groups cross on a lawn, people of 15-30 px",
+   "video": "2018-03-15/14/2018-03-15.14-55-07.15-00-07.hospital.G436",
+   "startFrame": 30,
+   "seed": 3,
+   "panPx": 70,
+   "centre": [
+    352.0,
+    573.75
+   ]
+  },
+  {
+   "id": "in_stairs",
+   "bundle": true,
+   "content": "A stairwell: groups pass each other on the stairs",
+   "video": "2018-03-07/16/2018-03-07.16-55-00.17-00-00.admin.G329",
+   "startFrame": 2010,
+   "seed": 5,
+   "panPx": 50,
+   "centre": [
+    905.5,
+    453.0416666666667
+   ]
+  },
+  {
+   "id": "in_corridor",
+   "bundle": false,
+   "content": "A narrow corridor, people come towards the camera",
+   "video": "2018-03-12/11/2018-03-12.11-10-01.11-15-01.school.G423",
+   "startFrame": 3480,
+   "seed": 6,
+   "panPx": 40,
+   "centre": [
+    1063.125,
+    612.125
+   ]
+  },
+  {
+   "id": "in_gym",
+   "bundle": false,
+   "content": "A gym hall with people walking across",
+   "video": "2018-03-11/13/2018-03-11.13-50-00.13-54-59.school.G330",
+   "startFrame": 2490,
+   "seed": 7,
+   "panPx": 80,
+   "centre": [
+    1364.375,
+    419.25
+   ]
+  },
+  {
+   "id": "in_mall_a",
+   "bundle": false,
+   "content": "A shop, hand-held camera turning: shop dummies, mirrors, people far away",
+   "video": "mall",
+   "startFrame": 0
+  },
+  {
+   "id": "in_mall_b",
+   "bundle": true,
+   "content": "The same turn 6 s later: shop dummies, an escalator, people behind pillars",
+   "video": "mall",
+   "startFrame": 190
+  }
+ ],
+ "sources": {
+  "meva": {
+   "title": "Multiview Extended Video with Activities (MEVA), Known Facility 1",
+   "author": "Kitware, Inc. / IARPA (MEVA data set)",
+   "page": "https://mevadata.org",
+   "license": "CC BY 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/{video}.r13.avi"
+  },
+  "mall": {
+   "title": "Inside Look at Menlo Park Mall",
+   "page": "https://archive.org/details/interior-mall-pan-2022",
+   "license": "CC0 1.0",
+   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "author": "Anonymous",
+   "url": "https://archive.org/download/interior-mall-pan-2022/InteriorMallPan2022.mov"
+  }
+ }
+}

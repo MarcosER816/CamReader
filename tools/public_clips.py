@@ -80,6 +80,13 @@ def color_excerpt(p, start, dur, out):
                     "-map_metadata", "-1", "-movflags", "+faststart", out], check=True)
 
 
+def hd_excerpt(p, start, dur, out):
+    """The same excerpt at the size of the phone's analysis stream, 1280x960 (not committed): what the full-size detector sees (D-061)."""
+    vf = "fps=30,scale=1280:960:force_original_aspect_ratio=increase:flags=area,crop=1280:960,format=yuv420p"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", p, "-ss", str(start), "-t", str(dur), "-an", "-vf", vf,
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "12", out], check=True)
+
+
 def zinfo(name):
     zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
     zi.compress_type = zipfile.ZIP_DEFLATED
@@ -142,14 +149,20 @@ def convert(cache, clips, sheet, only=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["fetch", "convert"])
+    ap.add_argument("cmd", choices=["fetch", "convert", "hd"])
     ap.add_argument("--cache", default=os.path.join(ROOT, ".cache", "public_videos"))
     ap.add_argument("--sheet", help="directory for contact-sheet PNGs (1 frame per second)")
+    ap.add_argument("--hd", help="hd: directory for <id>.mp4 at 1280x960, for models/detect_clips.py --hd (not committed)")
     ap.add_argument("--only", help="comma-separated clip ids to convert (default: all)")
     a = ap.parse_args()
     clips = json.load(open(os.path.join(PUB, "sources.json")))["clips"]
     if a.cmd == "fetch":
         fetch(a.cache, clips)
+    elif a.cmd == "hd":
+        os.makedirs(a.hd, exist_ok=True)
+        for c in clips:
+            if not a.only or c["id"] in a.only.split(","):
+                hd_excerpt(src_path(a.cache, c), c["startS"], c["durationS"], os.path.join(a.hd, c["id"] + ".mp4")); print("hd", c["id"])
     else:
         if a.sheet:
             os.makedirs(a.sheet, exist_ok=True)

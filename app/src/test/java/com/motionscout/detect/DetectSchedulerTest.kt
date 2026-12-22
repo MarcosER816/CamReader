@@ -51,6 +51,19 @@ class DetectSchedulerTest {
     }
 
     /** D-061: the full-size detector stays only where it is fast enough, and only on the GPU or NPU. */
+    /** D-061: the two detectors take turns only while something big is around; without, the small one just looks for it now and then. */
+    @Test fun smallDetectorTakesTurnsWhileSomethingBigIsNear() {
+        val s = DetectScheduler(SchedulerConfig(fullRes = true)); var f = 0
+        fun small(n: Int) = (1..n).count { next(s, ++f, emptyList())!!.models.first() == DetectModel.COCO }
+        assertEquals(3, small(30))
+        s.found(0.3); assertEquals(1, small(10)) // not big
+        s.found(0.6); assertEquals(5, small(10))
+        assertEquals(2, small(20)) // gone for 10 passes: back to looking now and then
+        val j = DetectScheduler(SchedulerConfig(fullRes = true)).let { q -> q.found(0.6); (1..2).map { next(q, it, emptyList())!! } }
+        assertEquals(DetectModel.COCO_FULL, j[0].models.first()); assertEquals(0.5, j[0].maxSide, 0.0); assertEquals(0.0, j[0].minSide, 0.0)
+        assertEquals(DetectModel.COCO, j[1].models.first()); assertEquals(1.0, j[1].maxSide, 0.0); assertEquals(0.1, j[1].minSide, 0.0)
+    }
+
     @Test fun fullSizeDetectorIsGivenUpWhenTooSlow() {
         fun after(backend: String, ms: (Int) -> Double) = FullResPolicy().also { p -> repeat(40) { p.onPass(ms(it), backend) } }
         val fast = after("GPU") { if (it < 3) 900.0 else 70.0 + it % 5 }
@@ -61,6 +74,12 @@ class DetectSchedulerTest {
         assertTrue(spikes.note, spikes.on)
         val cpu = after("CPU (failed: GPU: no memory)") { 40.0 }
         assertTrue(cpu.note, !cpu.on)
+        assertTrue("a replay's times are not the phone's", after("replay") { 500.0 }.on)
+        // too slow: tried again after a pause, the next time after twice as long; no GPU: not by itself
+        assertTrue(!slowOne.onAt(29_000_000_000L)); assertTrue(slowOne.onAt(31_000_000_000L))
+        repeat(40) { slowOne.onPass(130.0, "GPU", 31_000_000_000L) }
+        assertTrue(!slowOne.onAt(90_000_000_000L)); assertTrue(slowOne.onAt(92_000_000_000L)); assertTrue(!cpu.onAt(Long.MAX_VALUE))
+        repeat(40) { slowOne.onPass(130.0, "GPU", 92_000_000_000L) }
         slowOne.reset(); assertTrue(slowOne.on)
         println("full-size detector: ${fast.note} → on; ${slowOne.note}; spikes ${spikes.note} → on; ${cpu.note}")
     }

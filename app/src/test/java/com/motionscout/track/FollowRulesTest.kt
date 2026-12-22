@@ -97,11 +97,50 @@ class FollowRulesTest {
                 listOf(T(s.first, 80.0, s.second - s.first, 40.0, 1.0, seen = s.second - s.first > 6))
             }
             fun numbers(cfg: FollowConfig): Pair<Int?, Int?> { var p: Int? = null; var q: Int? = null; play(w, cfg) { f, now, s -> if (f == 60) p = numberOf(s[0], now); if (f == 185) q = numberOf(s[0], now) }; return p to q }
-            val now = numbers(FollowConfig()); val before = numbers(FollowConfig().let { it.copy(tracker = it.tracker.copy(refindS = 0.0)) })
+            val now = numbers(FollowConfig()); val before = numbers(FollowConfig().let { it.copy(tracker = it.tracker.copy(refindS = 0.0, lostKeepsSize = false)) })
             println("pole $pole px: number before → after $now; without looking for them behind it $before")
             assertEquals("pole $pole px", now.first, now.second)
             if (pole == 38) assertNotEquals("the widest one needs it", before.first, before.second)
         }
+    }
+
+    /**
+     * Two walk past each other, the farther one covered from the knees up, then up to the head: its box shrinks upwards, is gone,
+     * and it stands there whole again. Its height from before that finds it; its last boxes would say it had almost vanished.
+     */
+    @Test fun coveredFromBelowKeepsItsNumber() {
+        fun kept(cfg: FollowConfig): Boolean {
+            var p: Int? = null; var q: Int? = null
+            play(World("covered from below", 90) { f ->
+                val x = 100.0 + if (f < 40) f else 40
+                val h = when { f < 40 -> 60.0; f < 52 -> 60.0 - 4 * (f - 39); else -> 60.0 }
+                listOf(T(x, 60.0, 18.0, h, if (f < 40) 1.0 else 0.0, seen = f !in 52..55))
+            }, cfg) { f, now, s -> if (f == 35) p = numberOf(s[0], now); if (f == 85) q = now.firstOrNull { it.moves && it.out.seen }?.id }
+            return p != null && p == q
+        }
+        val c = FollowConfig(); val before = kept(c.copy(tracker = c.tracker.copy(refindWhole = false, lostKeepsSize = false)))
+        println("covered from below: the same number, still shown ${kept(c)}; before $before")
+        assertTrue(kept(c)); assertTrue("it needs the rule", !before)
+    }
+
+    /** Somebody walks behind a pillar: the box shrinks to a sliver and is gone. A small thing there, weakly detected, is not them. */
+    @Test fun aSliverIsNotRevivedBySomethingSmall() {
+        fun jumps(cfg: FollowConfig): Boolean {
+            val o = ObjectFollower(cfg); var id: Int? = null; var jumped = false
+            for (f in 0 until 90) {
+                val x = 60.0 + 1.5 * f; val right = minOf(x + 22, 150.0); val person = right - x > 6
+                val s = if (person) listOf(T(x, 90.0, right - x, 50.0, 1.5)) else emptyList()
+                o.onFrame(f * dt, null, null, flow(s), false, 320, 240, null, work = picture(s))
+                val b = s.map { DetectedBox(it.x, it.y, it.x + it.w, it.y + it.h, 0.8, it.kind) } + if (f >= 58) listOf(DetectedBox(146.0, 100.0, 153.0, 120.0, 0.2, ObjectKind.PERSON)) else emptyList()
+                o.onPass(DetectorPass(f * dt, b, doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                val now = o.now(f * dt); if (f == 40) id = now.firstOrNull { it.moves }?.id
+                if (f >= 66) jumped = jumped || now.any { it.id == id && it.out.seen && it.out.h < 30 }
+            }
+            assertTrue(id != null); return jumped
+        }
+        val c = FollowConfig(); val before = jumps(c.copy(tracker = c.tracker.copy(reacquireHeight = 0.0)))
+        println("behind a pillar, a small dark thing beside it: jumps there ${jumps(c)}; before $before")
+        assertTrue(!jumps(c)); assertTrue("it needs the rule", before)
     }
 
     /** From a camera that travels, a bicycle's own motion proves nothing here (its flow is that of the ground); but it stays with a person who walks. A parked one somebody walks past does not. */

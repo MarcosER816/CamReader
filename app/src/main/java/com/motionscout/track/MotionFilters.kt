@@ -226,6 +226,9 @@ class SizeFilter private constructor(private val p: FilterParams, private var x:
     fun cov() = pp.copyOf()
     fun copy() = SizeFilter(p, x.copyOf(), pp.copyOf())
 
+    /** The size stops changing (its uncertainty stays). */
+    fun settle() { x[1] = 0.0 }
+
     fun predict(dt: Double) {
         if (dt <= 0) return
         val f = doubleArrayOf(1.0, dt, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)

@@ -119,6 +119,15 @@ data class TrackerConfig(
     /** ... this many sizes off across it, and as tall as before up to this factor. */
     val refindAcross: Double = 0.4,
     val refindHeight: Double = 1.35,
+    /** ... its way and height taken from boxes in which neither its width nor its height was cut. */
+    val refindWhole: Boolean = true,
+    /**
+     * D-061: a weak detection finds a lost track again only if it is at least this share as tall as the thing was before
+     * something covered it: somebody who went behind a pillar shrinks to a sliver, and that fits any small dark thing behind.
+     */
+    val reacquireHeight: Double = 0.7,
+    /** D-061: a lost box keeps its size (it was often shrinking because something covered it), as ByteTrack and BoT-SORT do. */
+    val lostKeepsSize: Boolean = true,
     /**
      * D-061: two of a kind met (their boxes touched) and are apart again: if over the next [swapLooks] passes in which
      * both are seen alone each looks more like what the other was before, together by [swapMargin], they swapped numbers
@@ -391,7 +400,7 @@ class ObjectTracker(
         for (tr in tracks) {
             if (hs != null) { tr.stab = SmallMat.mul(hs, tr.stab, 3, 3, 3); tr.stabInv = SmallMat.inv(tr.stab, 3) ?: tr.stabInv }
             if (hm != null) warp(tr, hm)
-            tr.centre.predict(dt, imageSize(tr)); tr.size.predict(dt)
+            tr.centre.predict(dt, imageSize(tr)); if (cfg.lostKeepsSize && tr.lostFrames > 0) tr.size.settle(); tr.size.predict(dt)
             tr.gapDts += dt
             tr.matched = -1; tr.restart = false; tr.heldNow = false
         }
@@ -420,9 +429,9 @@ class ObjectTracker(
         if (reacquire.isNotEmpty()) {
             val freeR = BooleanArray(reacquire.size) { true }
             for (tr in tracks.filter { it.matched < 0 && it.state != TrackState.TENTATIVE }.sortedByDescending { it.hits }) {
-                val pb = predBox(tr)
+                val pb = predBox(tr); val least = if (tr.lostFrames > 0) cfg.reacquireHeight * most(tr, 4) else 0.0
                 var best = -1; var bestIou = cfg.reacquireMinIou
-                for (j in reacquire.indices) if (freeR[j]) {
+                for (j in reacquire.indices) if (freeR[j] && reacquire[j].h >= least) {
                     val u = iou(pb, reacquire[j])
                     if (u >= bestIou && scaleOk(tr, reacquire[j]) && kindOk(tr, reacquire[j])) { best = j; bestIou = u }
                 }
@@ -862,17 +871,21 @@ class ObjectTracker(
         return out
     }
 
+    /** Its width (3) or height (4) while nothing covered it: the upper quartile of its last boxes. */
+    private fun most(tr: Track, i: Int) = if (tr.walk.isEmpty()) 0.0 else tr.walk.map { it[i] }.sorted().let { it[(it.size - 1) * 3 / 4] }
+
     /**
      * D-061: lost tracks → boxes no track took. Where should it be by now? From its boxes before something covered it:
-     * those nearly as wide as it was ([FULL_WIDTH] of the widest), their way per second, carried on to now.
+     * those nearly as wide and as tall as it was ([FULL_SIDE] of [most]), their way per second, carried on to now.
      */
     private fun refind(obs: List<Observation>, free: BooleanArray): Map<Track, Observation> {
         val now = lastT / 1e9; val pairs = ArrayList<Triple<Double, Track, Int>>(); val v = HashMap<Track, DoubleArray>()
         for (tr in tracks) {
             if (tr.matched >= 0 || !tr.everConfirmed || tr.walk.size < 3) continue
             val gap = tr.gapDts.sum(); if (gap > cfg.refindS) continue
-            val widest = tr.walk.map { it[3] }.sorted().let { it[(it.size - 1) * 3 / 4] }
-            val full = tr.walk.filter { it[3] >= FULL_WIDTH * widest }
+            // its boxes before something covered a part of it, from the side or from below (somebody passing in front)
+            val widest = most(tr, 3); val tallest = if (cfg.refindWhole) most(tr, 4) else 0.0
+            val full = tr.walk.filter { it[3] >= FULL_SIDE * widest && it[4] >= FULL_SIDE * tallest }.ifEmpty { continue }
             val a = full.first(); val z = full.last(); val dt = z[0] - a[0]
             val vx = if (dt >= 0.15) (z[1] - a[1]) / dt else 0.0; val vy = if (dt >= 0.15) (z[2] - a[2]) / dt else 0.0
             v[tr] = doubleArrayOf(vx, vy)
@@ -900,7 +913,7 @@ class ObjectTracker(
         const val LEARN = 0.05f
         /** Two met when their boxes overlap by over this share of the smaller one. */
         const val MEET = 0.2
-        const val FULL_WIDTH = 0.8
+        const val FULL_SIDE = 0.8
         const val NO = 1e6
         /** OCR also takes a box whose centre is within this many sizes of the last observation (small boxes have little IoU). */
         const val OCR_NEAR_SIZES = 0.5

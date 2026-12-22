@@ -17,6 +17,9 @@ data class MotionConfig(
     val lkLevels: Int = 3,
     val forwardBackwardMaxPx: Double = 1.0,
     val ransacThresholdPx: Double = 1.0,
+    /** D-061: corners on what is fixed to the camera ([AttachedMap]: a pole, handlebars, a finger) say nothing about its motion. */
+    val skipAttached: Boolean = true,
+    val attachedRatio: Double = 0.35,
     val minInliers: Int = 20,
     val minInlierRatio: Double = 0.4,
     // Dense residual flow

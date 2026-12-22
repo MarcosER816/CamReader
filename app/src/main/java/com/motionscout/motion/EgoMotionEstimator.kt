@@ -29,8 +29,9 @@ class EgoMotionEstimator(private val cfg: MotionConfig) {
     class Estimate(val method: EgoMethod, val h: Mat?, val tracked: Int, val inliers: Int, val inlierRatio: Double,
                    val src: DoubleArray = DoubleArray(0), val dst: DoubleArray = DoubleArray(0))
 
-    fun estimate(prev: Mat, curr: Mat, gyroH: Mat?, timer: StageTimer): Estimate {
-        val pts = timer.time("features") { gridCorners(prev) }
+    /** [skip]: spots (work px) that are no background, as they are fixed to the camera (D-061); all corners are used when too few are left. */
+    fun estimate(prev: Mat, curr: Mat, gyroH: Mat?, timer: StageTimer, skip: ((Double, Double) -> Boolean)? = null): Estimate {
+        val pts = timer.time("features") { gridCorners(prev, skip).takeIf { it.size >= 2 * cfg.minInliers } ?: gridCorners(prev, null) }
         if (pts.size < 8) return fallback(gyroH, 0, 0)
 
         val p0 = MatOfPoint2f(*pts.toTypedArray())
@@ -83,12 +84,13 @@ class EgoMotionEstimator(private val cfg: MotionConfig) {
     }
 
     /** Strongest corners of the frame, at most [MotionConfig.cornersPerCell] per grid cell so no region dominates. */
-    private fun gridCorners(img: Mat): List<Point> {
+    private fun gridCorners(img: Mat, skip: ((Double, Double) -> Boolean)?): List<Point> {
         Imgproc.goodFeaturesToTrack(img, corners, cfg.maxCorners, cfg.gfttQuality, cfg.gfttMinDistance)
         val cw = img.cols().toDouble() / cfg.gridCols; val ch = img.rows().toDouble() / cfg.gridRows
         val count = IntArray(cfg.gridCols * cfg.gridRows)
         val out = ArrayList<Point>()
         for (p in corners.toArray()) { // sorted by strength
+            if (skip != null && skip(p.x, p.y)) continue
             val cell = minOf((p.y / ch).toInt(), cfg.gridRows - 1) * cfg.gridCols + minOf((p.x / cw).toInt(), cfg.gridCols - 1)
             if (count[cell] < cfg.cornersPerCell) { count[cell]++; out += p }
         }

@@ -1,5 +1,6 @@
 package com.motionscout.track
 
+import com.motionscout.motion.AttachedMap
 import com.motionscout.motion.Blob
 import com.motionscout.motion.BlobSource
 import com.motionscout.motion.Intrinsics
@@ -75,8 +76,8 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val mt = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire, r.work, r.mask, zoomedIn)
         if (r.epipole != null || r.walking == true) lastTravelNs = r.timestampNs
         val travelling = lastTravelNs != Long.MIN_VALUE && r.timestampNs - lastTravelNs <= ObjectFollower.TRAVEL_HOLD_FRAMES * 33_333_333L
-        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work)
         attached.onFrame(r.flow, h, r.width, r.height)
+        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work, attached)
         val tf = merge(mt, h, travelling, r.flow)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()
@@ -176,6 +177,8 @@ data class UnknownConfig(
      */
     val fixedShare: Double = 0.4,
     val fixedRatio: Double = 0.35,
+    /** D-061: ... and one right beside such a part is the background coming out from behind it. */
+    val fixedBeside: Boolean = true,
     /** D-061: a region followed objects cover by this share is theirs, not an unknown mover. */
     val explained: Double = 0.3,
     /** D-061: an unknown mover that stopped is shown this many frames more: nothing names it, and it may have gone behind something. */
@@ -193,42 +196,6 @@ data class UnknownConfig(
     /** D-061: ... for a vehicle or a bicycle: someone walking past a parked one moves a small part of its box. */
     val thingProofMinArea: Double = 0.25,
 )
-
-/**
- * D-061: which parts of the picture are fixed to the camera (a pole, a strap, handlebars, a finger)? Where the camera's
- * motion says the background moves by at least [minPx] and the picture there moves less than [r2] of that, a spot counts
- * as fixed; a running mean over the last looks.
- */
-internal class AttachedMap(private val r2: Double, private val minPx: Double = 0.7, private val rate: Float = 0.08f) {
-    private val gw = 80; private val gh = 60
-    private val a = FloatArray(gw * gh)
-    private var w = 0; private var h = 0
-    fun reset() = a.fill(0f)
-
-    fun onFrame(flow: FloatArray?, hm: DoubleArray?, width: Int, height: Int) {
-        w = width; h = height
-        val st = com.motionscout.motion.MotionResult.FLOW_STEP; val fw = width / st; val fh = height / st
-        if (flow == null || hm == null || flow.size != 2 * fw * fh) return
-        for (j in 0 until gh) for (i in 0 until gw) {
-            val x = (i + 0.5) * width / gw; val y = (j + 0.5) * height / gh
-            val (u, v) = com.motionscout.motion.BlobAssociator.apply(hm, x, y)
-            val ex = u - x; val ey = v - y; val e = kotlin.math.hypot(ex, ey)
-            if (e < minPx) continue
-            val k = 2 * ((y / st).toInt().coerceAtMost(fh - 1) * fw + (x / st).toInt().coerceAtMost(fw - 1))
-            val on = if (kotlin.math.hypot(flow[k] + ex, flow[k + 1] + ey) <= r2 * e) 1f else 0f
-            a[j * gw + i] += rate * (on - a[j * gw + i])
-        }
-    }
-
-    /** Mean over the box: 0 = all of it moves with the background or by itself, 1 = all of it is fixed to the camera. */
-    fun share(x: Double, y: Double, bw: Double, bh: Double): Double {
-        if (w == 0) return 0.0
-        val x0 = (x * gw / w).toInt().coerceIn(0, gw - 1); val x1 = ((x + bw) * gw / w).toInt().coerceIn(x0, gw - 1)
-        val y0 = (y * gh / h).toInt().coerceIn(0, gh - 1); val y1 = ((y + bh) * gh / h).toInt().coerceIn(y0, gh - 1)
-        var s = 0.0; for (j in y0..y1) for (i in x0..x1) s += a[j * gw + i]
-        return s / ((x1 - x0 + 1) * (y1 - y0 + 1))
-    }
-}
 
 internal class UnknownMovers(private val cfg: UnknownConfig, private val map: AttachedMap) {
     /** Where each region was in the picture, and that place moved with the background since. */
@@ -259,7 +226,7 @@ internal class UnknownMovers(private val cfg: UnknownConfig, private val map: At
     /** Is this moving region reported on its own? Proven once, it stays, unless it turns out to be attached to the phone. */
     fun shows(t: TrackOut, travelling: Boolean): Boolean {
         val k = if (travelling) cfg.travellingFactor else 1.0
-        if (attached(t) || map.share(t.x, t.y, t.w, t.h) >= cfg.fixedShare) { proven -= t.id; return false }
+        if (attached(t) || map.share(t.x, t.y, t.w, t.h) >= cfg.fixedShare || cfg.fixedBeside && map.cuts(t.x, t.y, t.w, t.h)) { proven -= t.id; return false }
         if ((stopped[t.id] ?: 0) > cfg.stoppedFrames) return false
         if (t.id in proven) return true
         val size = kotlin.math.sqrt(t.w * t.h)
