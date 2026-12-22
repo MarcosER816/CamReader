@@ -45,6 +45,11 @@ class DetectionPipeline(
     @Volatile var lastDetections: List<ObjectDet> = emptyList(); private set
     @Volatile var lastError: String? = null; private set
     val stats = DetectStats()
+    /** D-057: the passes' per-track looks not yet handed to the tracker ([takeLooks]). */
+    private val pendingLooks = ArrayList<com.motionscout.track.DetectorLook>()
+
+    /** D-057: the looks of the passes finished since the last call (oldest first), for [com.motionscout.track.TrackingStage.onDetector]. */
+    fun takeLooks(): List<com.motionscout.track.DetectorLook> = synchronized(lock) { ArrayList(pendingLooks).also { pendingLooks.clear() } }
 
     /**
      * Phase 6 (D-049): the zoom or the lens changed. The scene map (sky / water / ground) is in the old view's pixels:
@@ -119,7 +124,9 @@ class DetectionPipeline(
         if (v == null) { stats.pass(job.kind, ms, null); return }
         val covered = doubleArrayOf(v.cropX * toWork, v.cropY * toWork, (v.cropX + v.cropW) * toWork, (v.cropY + v.cropH) * toWork)
         synchronized(lock) {
-            val outcome = fusion.onDetections(blobs, dets, covered)
+            val outcome = fusion.onDetections(blobs, dets, covered, r.timestampNs)
+            pendingLooks += fusion.lastLooks
+            while (pendingLooks.size > MAX_PENDING_LOOKS) pendingLooks.removeAt(0)
             lastDetections = dets
             stats.pass(job.kind, ms, outcome)
         }
@@ -141,7 +148,11 @@ class DetectionPipeline(
 
     fun close() { pre.close(); runner.close() }
 
-    companion object { const val KEEP_FRAMES = 8 }
+    companion object {
+        const val KEEP_FRAMES = 8
+        /** D-057: looks kept for the tracker if it falls behind (a few passes of a busy frame). */
+        const val MAX_PENDING_LOOKS = 256
+    }
 }
 
 /** Counters and timings of the detection pipeline (bounded), for the diagnostics export and the HUD. */

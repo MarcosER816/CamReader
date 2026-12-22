@@ -17,9 +17,9 @@ import kotlin.math.roundToInt
 object HoldScenarios {
     const val W = 320
     const val H = 240
-    private const val DT_NS = 33_333_333L
-    private const val OW = 24
-    private const val OH = 48
+    internal const val DT_NS = 33_333_333L
+    internal const val OW = 24
+    internal const val OH = 48
 
     /** Smooth random texture (sum of random blobs), values 40..215. */
     private fun texture(tw: Int, th: Int, seed: Long, blobs: Int): FloatArray {
@@ -42,22 +42,24 @@ object HoldScenarios {
 
     private val background by lazy { texture(W + 200, H, 1L, 400) }
     private val objectTex by lazy { texture(OW, OH, 2L, 25) }
+    /** The same person turned round: another look (D-057, [DetectorScenarios]). */
+    internal val turnedTex by lazy { texture(OW, OH, 77L, 25) }
 
     /** The frame: background shifted by [pan] px (the camera turned), the object (if any) at image ([ox], [oy]) top-left, pixel noise. */
-    private fun frame(ox: Double?, oy: Double, pan: Int, noise: Random): ByteArray {
+    internal fun frame(ox: Double?, oy: Double, pan: Int, noise: Random, tex: FloatArray = objectTex): ByteArray {
         val img = ByteArray(W * H)
         for (y in 0 until H) for (x in 0 until W) {
             var v = background[y * (W + 200) + (x + pan + 100).coerceIn(0, W + 199)]
             if (ox != null) {
                 val u = x - ox; val t = y - oy
-                if (u >= 0 && u < OW && t >= 0 && t < OH) v = objectTex[t.toInt() * OW + u.toInt()]
+                if (u >= 0 && u < OW && t >= 0 && t < OH) v = tex[t.toInt() * OW + u.toInt()]
             }
             img[y * W + x] = (v + noise.nextGaussian() * 2).roundToInt().coerceIn(0, 255).toByte()
         }
         return img
     }
 
-    private fun mask(ox: Double?, oy: Double): ByteArray {
+    internal fun mask(ox: Double?, oy: Double): ByteArray {
         val m = ByteArray(W * H)
         if (ox == null) return m
         for (y in oy.toInt() until oy.toInt() + OH) for (x in ox.toInt() until ox.toInt() + OW)

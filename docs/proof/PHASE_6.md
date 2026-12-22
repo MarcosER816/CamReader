@@ -430,3 +430,9 @@ exposure off: 7 captures (same object 7); on: 5 captures (same object 5); plans 
 ```
 
 Code and CI: `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL in 17m 7s", 330 tests, 0 failures).
+
+## D-057 (0.9.5): photos of whole objects
+- `CaptureReplayTest`, 6 clips × 3 variants, D-055/056 tracker → D-057: 29 → 24 photos, centred on a detected person,
+  bike or vehicle 17 → 22, box fits it (IoU ≥ 0.5) 5 → 19, no object photographed twice.
+- `AutoCaptureTest.footAndBodyOfOnePersonAreOnePhoto`: "with the detector: 1 photos, tracks [2], followed to the whole 1";
+  "without: 2 photos, tracks [1, 2]".

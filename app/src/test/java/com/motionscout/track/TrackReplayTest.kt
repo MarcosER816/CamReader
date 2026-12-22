@@ -66,6 +66,12 @@ object TrackReplay {
     val root: File = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "testdata/phone").exists() }
     private val outDir = File(root, "app/build/reports/tracks").apply { mkdirs() }
     val PUBLIC = listOf("crosswalk_close_call", "alewife_intersection", "red_light_cyclist", "appleton_mass_ave")
+    /** D-057: moving-camera clips (no gyro), cut from one CC0 video; tuning and the D-055 proxy. */
+    val WALKING = listOf("arroyo_booths", "arroyo_walk_with")
+
+    /** Local runs of single clips side by side (tools/bench/run.sh): MOTIONSCOUT_CLIPS=id,id keeps only those; unset: all. */
+    fun selected(ids: List<String>): List<String> =
+        System.getenv("MOTIONSCOUT_CLIPS")?.takeIf { it.isNotBlank() }?.split(',')?.let { keep -> ids.filter { it in keep } } ?: ids
 
     fun phoneFixtures(): List<File> = File(root, "testdata/phone").listFiles { f -> f.name.startsWith("phase4_tracker_input_") }!!.sortedBy { it.name }
 

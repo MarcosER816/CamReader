@@ -79,7 +79,7 @@ class TrackPrecisionReplayTest {
 
     @Test fun publicClips() {
         TestOpenCv.load()
-        for (id in TrackReplay.PUBLIC) {
+        for (id in TrackReplay.PUBLIC + TrackReplay.WALKING) {
             val bus = FrameBus(); val frames = ArrayList<Frame>()
             bus.subscribe("collect") { frames += it }
             BundleReader(File(root, "testdata/public/$id.zip")).use { ReplaySource(it, bus).run() }
@@ -135,18 +135,20 @@ class TrackPrecisionReplayTest {
         val dir = System.getenv("MOTIONSCOUT_DUMP")
         org.junit.Assume.assumeTrue(dir != null)
         TestOpenCv.load()
-        for (id in TrackReplay.PUBLIC) {
+        for (id in TrackReplay.PUBLIC + TrackReplay.WALKING) {
             val bus = FrameBus(); val frames = ArrayList<Frame>()
             bus.subscribe("collect") { frames += it }
             BundleReader(File(root, "testdata/public/$id.zip")).use { ReplaySource(it, bus).run() }
             val engine = MotionEngine(MotionConfig())
             val stage = TrackingStage(after)
             var n = 0
+            val csv = StringBuilder("frame,id,x,y,w,h,held\n")
             for (f in frames) {
                 val r = engine.process(f) ?: continue
                 val img = r.work!!.copyOf()
                 val tm = stage.onMotion(r)
                 for (t in tm.tracks.shown.filter { it.seen }) {
+                    csv.append(String.format(Locale.US, "%d,%d,%.1f,%.1f,%.1f,%.1f,%d\n", n, t.id, t.x, t.y, t.w, t.h, if (t.held) 1 else 0))
                     val v: Byte = if (t.held) 0 else -1
                     val x0 = t.x.toInt().coerceIn(0, 319); val x1 = (t.x + t.w).toInt().coerceIn(0, 319)
                     val y0 = t.y.toInt().coerceIn(0, 239); val y1 = (t.y + t.h).toInt().coerceIn(0, 239)
@@ -155,6 +157,7 @@ class TrackPrecisionReplayTest {
                 }
                 File(dir, String.format(Locale.US, "%s_%03d.pgm", id, n++)).writeBytes("P5 320 240 255\n".toByteArray() + img)
             }
+            File(dir, "${id}_tracks.csv").writeText(csv.toString())
         }
     }
 }

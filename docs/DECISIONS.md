@@ -1890,3 +1890,72 @@ parked car stays ignored (MASTER_PROMPT Phase 3 fusion rule). An object about to
 the farther ones; Mark's order is followed as given.
 
 **Build:** 0.9.4-phase9, `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL in 17m 7s", 330 tests, 0 failures).
+
+## D-057 The detector corrects the tracker; a light test bench; new clips (Mark, 2026-12-21)
+Mark: "Make all the tests on something else, don't compile the entire app for that, just at the end, make adjustments
+and revise with new videos".
+
+**1. Bench (`tools/bench/`).** A separate Gradle build that compiles the app's own sources without Android (motion, track,
+capture, detect, distance, gallery, … and their tests) on the plain JVM. `tools/bench/run.sh [-j N] Class Class@clip …`
+runs test classes, or a replay on single clips, side by side, one JVM each. A tracking replay takes ~13 s per clip and
+the synthetic tracker tests a few seconds, instead of ~16 min for the full build. The full build still runs once at the
+end and in CI. Not in the bench: Compose UI and Robolectric tests. To let it compile, three pieces of plain Kotlin moved
+out of Android files unchanged: `PrefsSettingsStore`, `ModelLabels`, `EmbedPreprocess`.
+
+**2. New clips.** `arroyo_booths` and `arroyo_walk_with` (4 s each) from one video by Darren Hall, uploaded by its author
+under CC0 (testdata/public/ATTRIBUTION.md): a moving camera, many people, some standing. Wikimedia Commons answered 429
+again and was left alone; an Amsterdam walk marked public domain was skipped, as its uploader is not its maker.
+
+**3. What they showed.** With a moving camera, the D-055 tracker boxed pieces of people (a shoe, a wheel): box IoU with
+the detected object 0.11 and 0.03. Boxes held as "stopped" were on a person, bike or vehicle in only 44 % and 35 % of
+frames. The detector saw the whole objects but only gave names; it never corrected a box.
+
+**4. Changed: the detector's looks go back into the tracker** (`DetectorLook`, `ObjectTracker.onDetector`, fed by
+`DetectionPipeline.takeLooks()` in `SurveySession` before each motion frame):
+- **Whole box:** for 30 frames after a match with a named class, the shown and the predicted box are the detection's
+  (offset and size, smoothed). A piece too small to match (< 2 % of the object) takes the smallest detection around it.
+- **Veto:** a box held without motion is let go once 2 passes in a row found nothing around it.
+- **Keep:** when a stopped object's look is lost (a person who turned round) and the detector still matches it, the track
+  stays there and learns the new look, so it is held between passes too.
+- **Parts:** a small track inside another's whole box is reported as part of it: not drawn, not photographed on its own.
+  Auto-capture follows a target that turns out to be a part to the whole object, and counts both as photographed.
+- **Late answers:** a detection is compared with where the track was in the frame the detector looked at, and boxes grow
+  with zoom steps. A new look is learned only if the object cannot have moved far since that frame.
+- Class names, distances and the motion filters (time to contact) are unchanged; with the detector off, so is tracking.
+
+**Evidence, real clips** (`DetectorFeedbackReplayTest`; recorded detections, a pass every 3rd frame; D-055 → D-057):
+
+| Clip | box IoU | boxes on a mover | held boxes on a mover | D-057 with answers 3 frames late: IoU / on a mover |
+|---|---|---|---|---|
+| arroyo_booths | 0.11 → 0.66 | 64 → 81 % | 44 → 100 % | 0.50 / 83 % |
+| arroyo_walk_with | 0.03 → 0.67 | 46 → 61 % | 35 → 97 % | 0.61 / 62 % |
+| red_light_cyclist | 0.42 → 0.79 | 82 → 89 % | 73 → 96 % | 0.65 / 89 % |
+| alewife_intersection | 0.44 → 0.68 | 88 → 90 % | – → 94 % | 0.51 / 85 % |
+| appleton_mass_ave | 0.08 → 0.60 | 30 → 46 % (13 boxes in all) | – → 100 % (3) | 0.45 / 50 % |
+| crosswalk_close_call | 0.19 → 0.75 (1 % of boxes) | 1 → 1 % | 1 → 0 % | 0.17 / 1 % |
+
+"Mover": a recorded detection of a person, bicycle, car, motorcycle, bus or truck, score ≥ 0.4. No hand labels, and the
+same detections feed the tracker, so this shows agreement with the detector, not independent accuracy. Crosswalk is
+filmed from a bicycle: its boxes are the rider's glove and front wheel, still shown while they move (held ones: 170 → 15).
+
+**Photos** (`CaptureReplayTest`, 6 clips × 3 variants): 29 → 24 photos; centred on a mover 17 → 22; box fits it
+(IoU ≥ 0.5) 5 → 19; no object twice. The "same object" count of that test says little at 1× (reference and test run are
+then nearly the same computation), hence this check against the detections.
+
+**Evidence, synthetic** (`DetectorFeedbackTest`, also in the probe's tracker self-test as `detector`): box IoU with the
+whole person ≥ 0.99, also with answers 6 frames late (motion alone 0.28); a person who turns round while stopped is boxed
+in 60 of 60 frames with one id (without the detector 0); a held box the detector finds nothing under is let go; a part is
+hidden inside and shown again outside; the box follows a ×1.5 zoom step. `AutoCaptureTest`
+`footAndBodyOfOnePersonAreOnePhoto`: 1 photo of the whole person (2 photos of parts without it).
+
+**Costs and limits:**
+- A stopped thing the detector does not know (a robot, a ball) is no longer held: Mark's "precision over efficiency".
+- Later answers mean looser boxes (table: IoU falls by 0.1–0.2 at 3 frames). The phone's real delay is not measured.
+- Fewer photos per clip (24 against 29), mostly because pieces and background are no longer photographed.
+- A track can still jump from one car to the next when they overlap (alewife; D-055 did too).
+
+**Checks before the push:** every bench class in its own JVM (303 tests), then `assembleDebug lintDebug` with the test
+classes the bench lacks (33 tests): 0 failures, lint 12 warnings (as before), 0 Kotlin warnings. Running classes alone
+exposed an old fault: `GoldenDecodeTest` passed only after another test in the same JVM had loaded OpenCV; it loads it
+itself now. Three test JVMs inside the full Gradle run ran out of memory here, so that is not used. The complete standard
+run is CI's.

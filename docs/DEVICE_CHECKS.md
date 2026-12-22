@@ -13,7 +13,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 1 | — | none (DONE) | — |
 | 2 | 0.2.9-phase2 (D-043) | W1 steps shown, B1 walking false boxes, clip while walking (gray ¼), B2 box stays on a walker | "Phase 2 round 10" below |
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
-| 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone; H1 a person who stops keeps the box and id, fewer noise boxes (0.9.3, D-055) | "Phase 4" below |
+| 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone; H1 a person who stops keeps the box and id, fewer noise boxes (0.9.3, D-055); H2 whole boxes, turning round, trailing (any build from 0.9.5) | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054); C9 several objects: farthest from the centre first, each photographed once (0.9.4, D-056) | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
@@ -235,6 +235,15 @@ or person when it stops moving … too much noise … it detects too much".
 
 **Paste back (H1):** stays on the stopped person yes / for a while / no (facing, turning); same id yes / no with the
 numbers; noise boxes none / a few / many while still and while walking; the delay; the stats JSON.
+
+**H2 — Whole box and turning round (new in 0.9.5, D-057).** `Detect` on.
+1. Walk with the phone past people for ~20 s. Do the boxes cover whole people, or pieces (a foot, a bag)? Any stuck to
+   walls or ground?
+2. Someone walks into view, stops, and slowly turns round. Does the box stay on them the whole time, without blinking?
+3. Someone walks fast across the picture. Does the box sit on them, or trail behind? By about how much?
+4. Probe → tracker self-test → Save JSON: `detector.allPass` must be `true`.
+
+**Paste back (H2):** whole / pieces; stuck boxes yes / no; box stays while turning yes / no; trails yes / no; `allPass`.
 
 ## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
 What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for

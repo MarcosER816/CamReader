@@ -77,6 +77,9 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
         return TrackedMotion(r, tf, out, if (restarted) null else h, restarted).also { latest = it }
     }
 
+    /** D-057: the detector's looks since the last frame (from [com.motionscout.detect.DetectionPipeline.takeLooks]); call before [onMotion]. */
+    fun onDetector(looks: List<DetectorLook>) = tracker.onDetector(looks)
+
     fun summary(): TrackSummary = tracker.stats.summary()
 
     companion object {
@@ -89,14 +92,17 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig()) {
 @Serializable
 data class TrackerSelfTest(val seeds: String, val maxError: Double, val allPass: Boolean, val ms: Double, val scores: List<TrackScenarios.Score>,
                            /** D-055: the "has really moved" gate and the appearance hold ([HoldScenarios]). */
-                           val hold: HoldScenarios.Result? = null)
+                           val hold: HoldScenarios.Result? = null,
+                           /** D-057: the detector's looks fed back into the tracker ([DetectorScenarios]). */
+                           val detector: DetectorScenarios.Result? = null)
 
 object TrackSelfTest {
     fun run(seeds: IntRange = 1..5): TrackerSelfTest {
         val t0 = System.nanoTime()
         val scores = TrackScenarios.all(seeds)
         val hold = HoldScenarios.run()
-        return TrackerSelfTest("${seeds.first}-${seeds.last}", TrackScenarios.MAX_ERROR, scores.all(TrackScenarios::passes) && hold.allPass,
-            (System.nanoTime() - t0) / 1e6, scores, hold)
+        val det = DetectorScenarios.run()
+        return TrackerSelfTest("${seeds.first}-${seeds.last}", TrackScenarios.MAX_ERROR, scores.all(TrackScenarios::passes) && hold.allPass && det.allPass,
+            (System.nanoTime() - t0) / 1e6, scores, hold, det)
     }
 }

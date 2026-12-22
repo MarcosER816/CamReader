@@ -270,12 +270,18 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
   The local `sweep` test prints the comparison.
 - Probe → `tracker` on the phone now includes the `hold` block (device check T3 covers it).
 
+## D-057: the detector corrects the tracker (0.9.5)
+- `DetectorFeedbackTest` (synthetic, also on the phone in the probe's tracker self-test, block `detector`) output:
+  `wholeBoxIou=0.999, wholeBoxLateIou=0.997, motionBoxIou=0.278, turnedKept=60 of 60 frames / 1 id, turnedWithout=0,
+  vetoed=0, part: shownInside=0, partOfPerson=true, shownOutside=true, zoomIou=1.000, allPass=true`.
+- `DetectorFeedbackReplayTest` (6 public clips, 2 of them new with a moving camera): table and its limits in D-057.
+
 ## Limitations (also in STATUS and D-046)
 - Real-world flag accuracy is unverified (device check T1).
 - The τ error is about 20–25 % (median, synthetic approach and recede).
 - Stop-and-go err p90 is 0.43: starts and stops are not foreseen.
 - The prediction assumes the camera is still from now on.
-- Sizes come from motion boxes, not detector boxes.
+- The filters' sizes come from motion boxes; since D-057 the shown box is the detector's while it sees the object.
 - m/s waits for Phase 5's distance.
 - D-055: a thing that was never seen moving is still not found (motion only); a held box follows the look it had
   while moving, so a person who turns round while standing may be lost (NCC below 0.7); the gate draws new movers

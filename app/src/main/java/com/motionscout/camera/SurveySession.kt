@@ -309,6 +309,8 @@ class SurveySession(private val context: Context) {
             val meta = camera.metaCache.get(r.timestampNs)
             // D-056: zoomed in past the survey view (a capture): tracks out of the narrower view are kept, not deleted
             val zoomedIn = meta?.zoomRatio?.let { it > camera.surveyZoom * 1.03f } ?: false
+            // D-057: what the detector saw of the tracks since the last frame (veto, keep, whole-object box)
+            if (detectEnabled) detection?.let { tracking.onDetector(it.takeLooks()) }
             val t = tracking.onMotion(r, zoomedIn)
             if (detectEnabled) detection?.onMotion(r, t.blobs)
             // Phase 5 (D-048): distances from this frame's labels and camera metadata.

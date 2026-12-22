@@ -1,5 +1,5 @@
 {
-  "comment": "Openly licensed street videos (Internet Archive) used as replay test data. Bundles: 320x240 GRAY8, 30 fps, centre-cropped to 4:3, no gyro, synthetic timestamps, no camera metadata. Not phone footage. Attribution: ATTRIBUTION.md. Built by tools/public_clips.py.",
+  "comment": "Openly licensed street videos (Internet Archive; clips cut from one video share its \"cacheName\") used as replay test data. Bundles: 320x240 GRAY8, 30 fps, centre-cropped to 4:3, no gyro, synthetic timestamps, no camera metadata. Not phone footage. Attribution: ATTRIBUTION.md. Built by tools/public_clips.py.",
   "clips": [
     {
       "id": "crosswalk_close_call",
@@ -67,6 +67,42 @@
       "sourceWidth": 853,
       "sourceHeight": 480,
       "startS": 12.0,
+      "durationS": 4.0
+    },
+    {
+      "id": "arroyo_booths",
+      "title": "Arroyo Fest 2023 (20231024_152252.MOV)",
+      "page": "https://archive.org/details/20231024-152552",
+      "url": "https://archive.org/download/20231024-152552/20231024_152252.MOV",
+      "author": "Darren Hall",
+      "date": "2023-10-24",
+      "license": "CC0 1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "content": "Moving camera past street booths: people standing still, people and cyclists moving, the whole scene shifting (Arroyo Fest, Los Angeles)",
+      "sourceSha1": "31df2daabbe93eff0d679978cefc69b6021f5c8d",
+      "sourceBytes": 531678787,
+      "sourceWidth": 1920,
+      "sourceHeight": 1080,
+      "cacheName": "arroyo_fest_20231024_152252",
+      "startS": 38.0,
+      "durationS": 4.0
+    },
+    {
+      "id": "arroyo_walk_with",
+      "title": "Arroyo Fest 2023 (20231024_152252.MOV)",
+      "page": "https://archive.org/details/20231024-152552",
+      "url": "https://archive.org/download/20231024-152552/20231024_152252.MOV",
+      "author": "Darren Hall",
+      "date": "2023-10-24",
+      "license": "CC0 1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "content": "Moving camera behind two people walking their bikes (nearly still in the frame while the street moves), a crowd and cyclists ahead (Arroyo Fest, Los Angeles)",
+      "sourceSha1": "31df2daabbe93eff0d679978cefc69b6021f5c8d",
+      "sourceBytes": 531678787,
+      "sourceWidth": 1920,
+      "sourceHeight": 1080,
+      "cacheName": "arroyo_fest_20231024_152252",
+      "startS": 80.0,
       "durationS": 4.0
     }
   ]

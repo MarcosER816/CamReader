@@ -213,6 +213,8 @@ data class CaptureSummary(
     val exposureNotSeen: Int = 0,
     val aeNotSettled: Int = 0,
     val exposureRefused: Int = 0,
+    /** D-057: targets followed to the whole object they turned out to be a part of. */
+    val retargeted: Int = 0,
 )
 
 /**
@@ -310,6 +312,8 @@ class AutoCapture(
     private val stateMs = LinkedHashMap<String, Double>()
     private val history = ArrayDeque<CaptureFrame>()
     private val captured = LinkedHashSet<Int>()
+    /** D-057: earlier ids of the current target (parts of its object it was followed from); captured with it. */
+    private val partsOfTarget = HashSet<Int>()
     private val attemptsBy = HashMap<Int, Int>()
     private val stats = Stats()
 
@@ -329,10 +333,17 @@ class AutoCapture(
         lastNow = now
         history.addLast(f)
         while (history.size > cfg.historyFrames) history.removeFirst()
+        // D-057: the target became a moving part of a bigger track's object (a foot under a person's box): follow the whole
+        target?.let { id ->
+            val whole = f.tracks.tracks.firstOrNull { it.id == id }?.partOf ?: -1
+            if (whole >= 0 && f.tracks.tracks.any { it.id == whole && it.state != TrackState.TENTATIVE }) {
+                partsOfTarget += id; target = whole; stats.retargeted++; note = "#$id is part of #$whole"
+            }
+        }
         target?.let { id -> f.labels[id]?.let { lastLabel = it }; f.distances[id]?.let { lastDistance = it } }
         when (state) {
             CaptureState.SURVEY -> if (enabled && hold == null) pick(f)?.let { t ->
-                token++; target = t.id; plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false; replans = 0; planSize = null; planZoom = null; uncheckedCounted = false; planFromNs = null
+                token++; target = t.id; partsOfTarget.clear(); plan = null; zoomAsked = null; arrivedNs = null; lensFallback = false; replans = 0; planSize = null; planZoom = null; uncheckedCounted = false; planFromNs = null
                 lastLabel = f.labels[t.id]; lastDistance = f.distances[t.id]
                 focusing = false; stillAsked = false; aimed = false; stateMs.clear(); note = "new #${t.id}"
                 settling = false; exposing = false; exposurePlan = null
@@ -584,7 +595,7 @@ class AutoCapture(
         if (lensFallback) stats.lensFallbacks++
         go(CaptureState.CAPTURING, lastNow) // close the CAPTURING time for the sidecar
         val job = CaptureJob(s, id, fr, t, box, dtMs, hypot(pb.sigmaX, pb.sigmaY) * pxScale, !clockOk, plan, LinkedHashMap(stateMs), aimed, lastLabel, lastDistance, exposurePlan)
-        captured += id; stats.captures++
+        captured += id; captured += partsOfTarget; stats.captures++
         note = "captured #$id"
         toCooldown()
         sink(job)
@@ -628,6 +639,8 @@ class AutoCapture(
         val fl = filter
         // Phase 9: the smallest side in px of the reference width (the settings speak of a 1280-wide frame)
         val minSide = fl.minObjectPx.toDouble() * w / CaptureFilter.REFERENCE_WIDTH
+        // D-057: an object one of whose parts was photographed (before it got its whole box) is photographed
+        for (p in f.tracks.tracks) if (p.partOf >= 0 && p.id in captured) captured += p.partOf
         return f.tracks.shown.filter { t ->
             t.state == TrackState.CONFIRMED && t.seen && t.hits >= cfg.minHits && t.id !in captured && (attemptsBy[t.id] ?: 0) < cfg.maxAttempts &&
                 (!cfg.requireLabel || f.labels[t.id]?.cls != null) &&
@@ -660,7 +673,7 @@ class AutoCapture(
     }
 
     private class Stats {
-        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0; var dedupUnchecked = 0
+        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0; var dedupUnchecked = 0; var retargeted = 0
         var exposureNotSeen = 0; var aeNotSettled = 0; var exposureRefused = 0
         val exposurePlans = LinkedHashMap<String, Int>()
         val aborts = LinkedHashMap<String, Int>()
@@ -675,7 +688,7 @@ class AutoCapture(
         fun finished(ms: Map<String, Double>) { for ((k, v) in ms) perState.getOrPut(k) { ArrayList() }.let { l -> l += v; if (l.size > 200) l.removeAt(0) } }
         fun summary() = CaptureSummary(attempts, captures, LinkedHashMap(aborts), aimed, lensFallbacks, late, LinkedHashMap(focus), focusTimeouts,
             plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median), replans, dedupUnchecked,
-            LinkedHashMap(exposurePlans), exposureNotSeen, aeNotSettled, exposureRefused)
+            LinkedHashMap(exposurePlans), exposureNotSeen, aeNotSettled, exposureRefused, retargeted)
         private fun median(v: List<Double>) = v.sorted().let { s -> if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2 }
     }
 }

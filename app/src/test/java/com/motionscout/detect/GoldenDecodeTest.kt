@@ -43,6 +43,9 @@ class GoldenDecodeTest {
         override fun close() {}
     }
 
+    /** The pipeline holds OpenCV Mats: without this the test passed only after another one in the same JVM had loaded it. */
+    @org.junit.Before fun load() = com.motionscout.testing.TestOpenCv.load()
+
     @Test fun detectorOutputsDecodeLikeUltralytics() {
         val all = goldens("detect")
         assertEquals(4, all.size)

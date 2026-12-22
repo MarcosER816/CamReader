@@ -56,7 +56,7 @@ class PublicClipsTest {
     }
 
     @Test fun bundlesMatchLockAndAttribution() {
-        assertEquals(4, sources.size)
+        assertEquals(6, sources.size)
         val attribution = File(dir, "ATTRIBUTION.md").readText()
         for (c in sources) {
             val id = c.s("id")

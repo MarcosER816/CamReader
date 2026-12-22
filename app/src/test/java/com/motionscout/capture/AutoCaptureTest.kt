@@ -99,6 +99,8 @@ class AutoCaptureTest {
                     shrinkAfterZoom: Double = 0.0, dedup: com.motionscout.gallery.DedupCheck? = null, filter: CaptureFilter = CaptureFilter(),
                     /** D-055: the tracker's config; still or crawling objects (under ~1 px/frame) need the gate off to be shown. */
                     tracker: TrackerConfig = TrackerConfig(),
+                    /** D-057: the detector's box (index of the object it is matched by, survey-zoom px box at time t); a pass every 3rd frame. */
+                    detection: ((Double) -> Pair<Int, RectD>?)? = null,
                     setup: (FakeCamera) -> Unit = {}): Run {
         val cam = FakeCamera(survey).also(setup)
         val jobs = ArrayList<CaptureJob>()
@@ -149,6 +151,13 @@ class AutoCaptureTest {
                 obs += Observation(l, tp, r - l, bt - tp, hint = 1000 * epoch + k, priorHits = seenIn[k], vx = o.vx * z / survey, vy = o.vy * z / survey)
             }
             val tf = tracker.update(obs, hm, ts, w, h, null, hm, zoomedIn = z > survey * 1.03)
+            if (i % 3 == 0) detection?.invoke(t)?.let { (k, b) ->
+                val s = z / survey; val o = boxAt(objs[k], t, z)
+                fun mx(v: Double) = w / 2.0 + (v - w / 2.0) * s
+                fun my(v: Double) = h / 2.0 + (v - h / 2.0) * s
+                val near = tf.tracks.filter { it.seen }.minByOrNull { hypot(it.x - o.left, it.y - o.top) }?.takeIf { hypot(it.x - o.left, it.y - o.top) < 8 * s }
+                if (near != null) tracker.onDetector(listOf(com.motionscout.track.DetectorLook(near.id, doubleArrayOf(mx(b.left), my(b.top), mx(b.right), my(b.bottom)), true, atNs = ts)))
+            }
             fun clsOf(tr: com.motionscout.track.TrackOut): AppClass = labelOf?.let { f ->
                 f(objs.indices.minBy { k -> val b = boxAt(objs[k], t, z); hypot(b.cx - tr.cx, b.cy - tr.cy) })
             } ?: labelCls
@@ -305,6 +314,26 @@ class AutoCaptureTest {
         println("  states ${r.states}  aborts ${r.auto.summary().aborts}  attempts ${r.auto.summary().attempts}")
         assertEquals("D, then A, C, B, each once", listOf(0, 1, 3, 2), order)
         assertEquals(4, r.jobs.map { it.trackId }.toSet().size)
+    }
+
+    /**
+     * D-057: a walking person whose foot moves first (0) and whose upper body follows 0.35 s later (1), boxed whole by the
+     * detector: one photo, of the whole person. Without the detector's boxes the two parts are two objects, two photos.
+     */
+    @Test fun footAndBodyOfOnePersonAreOnePhoto() {
+        val foot = Obj(150.0, 137.0, 12.0, 0.0, 9.0, 10.0)
+        val body = Obj(150.0, 106.0, 12.0, 0.0, 20.0, 26.0, from = 0.35)
+        val person = { t: Double -> if (t < 0.35) null else 1 to RectD(138.0 + 12 * t, 92.0, 162.0 + 12 * t, 144.0) }
+        val r = run(listOf(foot, body), 400, detection = person)
+        val s = r.auto.summary()
+        println("with the detector: ${r.jobs.size} photos, tracks ${r.jobs.map { it.trackId }}, followed to the whole ${s.retargeted}, aborts ${s.aborts}")
+        assertEquals(1, r.jobs.size)
+        assertEquals("followed from the foot to the person", 1, s.retargeted)
+        val z = r.jobs.single().frame.zoom!! / survey; val b = r.jobs.single().boxInStill
+        assertEquals("the whole person's height in the still", 52.0 * z * 12.8, b.height, 52.0 * z * 12.8 * 0.15)
+        val without = run(listOf(foot, body), 400)
+        println("without: ${without.jobs.size} photos, tracks ${without.jobs.map { it.trackId }}")
+        assertEquals(2, without.jobs.size)
     }
 
     /** D-056: 3 objects, 3 photos; without keeping the tracks a zoom puts out of view, one gets a new track and a second photo. */

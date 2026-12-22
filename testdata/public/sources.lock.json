@@ -33,6 +33,22 @@
       "bytes": 5721938,
       "colorMp4Sha256": "73e07abfcc25cc16ddd867e63876234b46f1afebfe787ca556119b9ec0d9dc67",
       "colorMp4Bytes": 1175219
+    },
+    "arroyo_booths": {
+      "sourceSha1": "31df2daabbe93eff0d679978cefc69b6021f5c8d",
+      "bundleSha256": "113a46ff30741d9bc69f16c73116e427868a54f4950a87d5b98a9f004f299038",
+      "frames": 120,
+      "bytes": 7590353,
+      "colorMp4Sha256": "6cbf72fdda1c99b69c95ebe075e31b27ddcaf538135df70a08aae2bd91fc4ca8",
+      "colorMp4Bytes": 3585675
+    },
+    "arroyo_walk_with": {
+      "sourceSha1": "31df2daabbe93eff0d679978cefc69b6021f5c8d",
+      "bundleSha256": "dd2483af6e8a7e691494b82af3d8b526b12a4026498685cb2f2f80a351e80e18",
+      "frames": 120,
+      "bytes": 7477549,
+      "colorMp4Sha256": "61f8cfda164d33c68bde80db0c6eaa2ac6f3e5c3940f6771146527d5d6af6564",
+      "colorMp4Bytes": 3187964
     }
   }
 }

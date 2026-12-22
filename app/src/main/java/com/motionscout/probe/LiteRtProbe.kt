@@ -17,14 +17,6 @@ import com.motionscout.core.Yolo
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Labels per shipped model (assets/models/labels.json, written and checked by models/validate_models.py). */
-@Serializable
-data class ModelLabels(val models: Map<String, List<String>>)
-
-/** Python reference detections for the bundled sample image (assets/samples/expected.json). */
-@Serializable
-data class SampleExpectation(val image: String, val detections: Map<String, List<Detection>>)
-
 /**
  * LiteRT smoke test: load each shipped model with the CompiledModel API, run [iterations] inferences
  * on GPU and on CPU on the bundled COCO sample, report timing and check the detections against the

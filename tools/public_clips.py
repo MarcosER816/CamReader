@@ -26,7 +26,8 @@ def sha(path):
 
 
 def src_path(cache, c):
-    return os.path.join(cache, c["id"] + os.path.splitext(c["url"])[1])
+    """Cached source file; clips cut from the same video share it ("cacheName")."""
+    return os.path.join(cache, c.get("cacheName", c["id"]) + os.path.splitext(c["url"])[1])
 
 
 def sha1(path):
@@ -107,10 +108,16 @@ def write_bundle(out, c, fs, srcw, srch):
         z.writestr(zinfo("manifest.json"), json.dumps(manifest, ensure_ascii=False, separators=(",", ":")))
 
 
-def convert(cache, clips, sheet):
+def convert(cache, clips, sheet, only=None):
+    """[only]: convert just these ids and keep the other clips' lock entries (their bundles are left as they are)."""
+    lock_path = os.path.join(PUB, "sources.lock.json")
+    old = json.load(open(lock_path))["clips"] if only and os.path.exists(lock_path) else {}
     lock = {"tool": "tools/public_clips.py", "ffmpeg": subprocess.run(["ffmpeg", "-version"], capture_output=True,
             text=True).stdout.split("\n")[0], "clips": {}}
     for c in clips:
+        if only and c["id"] not in only:
+            lock["clips"][c["id"]] = old[c["id"]]
+            continue
         p = src_path(cache, c)
         srcw, srch = probe(p)
         fs = frames(p, c["startS"], c["durationS"])
@@ -129,7 +136,7 @@ def convert(cache, clips, sheet):
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(c["startS"]), "-i", p, "-t", str(c["durationS"]),
                             "-vf", f"fps=1,scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},tile=4x1",
                             "-frames:v", "1", os.path.join(sheet, c["id"] + ".png")], check=True)
-    with open(os.path.join(PUB, "sources.lock.json"), "w") as f:
+    with open(lock_path, "w") as f:
         json.dump(lock, f, indent=2); f.write("\n")
 
 
@@ -138,6 +145,7 @@ if __name__ == "__main__":
     ap.add_argument("cmd", choices=["fetch", "convert"])
     ap.add_argument("--cache", default=os.path.join(ROOT, ".cache", "public_videos"))
     ap.add_argument("--sheet", help="directory for contact-sheet PNGs (1 frame per second)")
+    ap.add_argument("--only", help="comma-separated clip ids to convert (default: all)")
     a = ap.parse_args()
     clips = json.load(open(os.path.join(PUB, "sources.json")))["clips"]
     if a.cmd == "fetch":
@@ -145,4 +153,4 @@ if __name__ == "__main__":
     else:
         if a.sheet:
             os.makedirs(a.sheet, exist_ok=True)
-        convert(a.cache, clips, a.sheet)
+        convert(a.cache, clips, a.sheet, set(a.only.split(",")) if a.only else None)

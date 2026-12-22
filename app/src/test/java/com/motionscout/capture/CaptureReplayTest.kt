@@ -20,6 +20,8 @@ import com.motionscout.track.TrackOut
 import com.motionscout.track.TrackingStage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -52,7 +54,7 @@ import kotlin.math.tan
  */
 class CaptureReplayTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "testdata/public/sources.json").exists() }
-    private val ids = listOf("crosswalk_close_call", "alewife_intersection", "red_light_cyclist", "appleton_mass_ave")
+    private val ids = com.motionscout.track.TrackReplay.selected(com.motionscout.track.TrackReplay.PUBLIC + com.motionscout.track.TrackReplay.WALKING)
     private val names = com.motionscout.TestJson.decodeFromString(ModelLabels.serializer(), File(root, "app/src/main/assets/models/labels.json").readText()).models
     private val modelNames = mapOf(DetectModel.COCO to names.getValue(DetectModel.COCO.asset), DetectModel.OPEN_VOCAB to names.getValue(DetectModel.OPEN_VOCAB.asset))
     private val outDir = File(root, "app/build/reports/capture").apply { mkdirs() }
@@ -62,6 +64,9 @@ class CaptureReplayTest {
     private val stillW = 1280; private val stillH = 960
 
     @Before fun load() = TestOpenCv.load()
+
+    /** Local comparison only: MOTIONSCOUT_D057=0 runs the tracker without the detector's feedback (as before D-057). */
+    private val trackerCfg = if (System.getenv("MOTIONSCOUT_D057") == "0") com.motionscout.track.TrackerConfig(detector = false) else com.motionscout.track.TrackerConfig()
 
     private fun lensFor(z: Double) = if (z < tele - 1e-9) "2" else "4"
     private fun hFov(z: Double) = Math.toDegrees(2 * atan(tan(Math.toRadians(hFov0) / 2) * survey / z))
@@ -141,11 +146,12 @@ class CaptureReplayTest {
         // 1. Without zoom: tracks and their labels per frame.
         val pipeline = DetectionPipeline(RecordedModelRunner(rec, index, modelNames), modelNames)
         val baseEngine = MotionEngine(MotionConfig(), { hFov(survey) }, still)
-        val baseTracking = TrackingStage()
+        val baseTracking = TrackingStage(trackerCfg)
         val base = java.util.TreeMap<Long, Pair<TrackFrame, Map<Int, TrackLabel>>>()
         for (f in frames) {
             pipeline.onFrame(f)
             val r = baseEngine.process(f) ?: continue
+            baseTracking.onDetector(pipeline.takeLooks()) // D-057, as SurveySession
             val t = baseTracking.onMotion(r)
             pipeline.onMotion(r, t.blobs)
             base[f.timestampNs] = t.tracks to HashMap(pipeline.labels)
@@ -156,13 +162,16 @@ class CaptureReplayTest {
         val rot = frames.first().rotationDegrees
         val cam = SimCamera(survey, rot).also { it.limits = limits }
         val engine = MotionEngine(MotionConfig(), { f -> f.meta?.zoomRatio?.let { hFov(it.toDouble()) } }, still)
-        val tracking = TrackingStage()
+        val tracking = TrackingStage(trackerCfg)
         val aspect = CaptureOutputs.uprightAspect(4.0 / 3.0, rot)
         val labelFrom = HashMap<Int, Int>() // zoomed track → the unzoomed track it was labelled from (last frame)
         val labelAtPick = HashMap<Int, Int>()
         val captures = ArrayList<Capture>()
         val zooms = ArrayList<Double>()
         var results = 0
+        // D-057: the zoomed run's own detection pipeline (the recorded detections scaled into the zoomed view), for the
+        // tracker's feedback as in the app; the labels still come from the unzoomed run (the "same object" reference).
+        val zPipeline = DetectionPipeline(RecordedModelRunner(rec, index, modelNames) { f -> (f.meta?.zoomRatio?.toDouble() ?: survey) / survey }, modelNames)
         val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, expectedLens = ::lensFor) { job ->
             val z = job.frame.zoom ?: survey
             val sv = StreamGeom(job.frame.tracks.width, job.frame.tracks.height, rot, survey)
@@ -185,10 +194,14 @@ class CaptureReplayTest {
             cam.beginFrame(f.timestampNs)
             val z = cam.zoom
             if (zooms.lastOrNull() != z) zooms += z
-            val r = engine.process(zoomed(f, z))
+            val zf = zoomed(f, z)
+            zPipeline.onFrame(zf)
+            val r = engine.process(zf)
             if (r != null) {
                 results++
+                tracking.onDetector(zPipeline.takeLooks())
                 val t = tracking.onMotion(r)
+                zPipeline.onMotion(r, t.blobs)
                 // labels from the unzoomed run: the track each zoomed track overlaps most, in the unzoomed view
                 val b = base.floorEntry(f.timestampNs)?.value
                 val labels = HashMap<Int, TrackLabel>()
@@ -233,6 +246,22 @@ class CaptureReplayTest {
             (c.exposure?.let { p -> String.format(Locale.US, "; exposure %s (%s), %.0f px/s, blur %.2f → %.2f px (budget %.2f)%s", p.describe(), p.reason, p.speedPxS,
                 p.aeBlurPx ?: Double.NaN, p.planBlurPx ?: Double.NaN, p.blurBudgetPx, p.limitedBy?.let { ", $it" } ?: "") } ?: ""))
         if (limits != null) println("    exposure plans ${s.exposurePlans}, not seen in time ${s.exposureNotSeen}, AE not settled ${s.aeNotSettled}")
+        // D-056/D-057: each object once: captures whose unzoomed object (the track the label came from) was already photographed
+        val objs = captures.map { labelAtPick[it.trackId] }
+        println(String.format(Locale.US, "    objects photographed %d, photographed again %d; followed to the whole object %d", objs.filterNotNull().toSet().size, objs.filterNotNull().size - objs.filterNotNull().toSet().size, s.retargeted))
+        // D-057, independent of the tracks: the photo's box against the recorded detections of that frame (a proxy, no hand labels)
+        val kinds = setOf("person", "bicycle", "car", "motorcycle", "bus", "truck")
+        val k = frames.first().width / rec.getValue("width").jsonPrimitive.double
+        for (c in captures) {
+            val bx = c.box!!
+            val i = index.minByOrNull { abs((it.key - frames.first().timestampNs) / 1e6 - c.tMs) }!!.value
+            val ds = rec.getValue("detections").jsonArray[i].jsonArray.map { it.jsonArray }
+                .filter { it[1].jsonPrimitive.content in kinds && it[2].jsonPrimitive.content.toDouble() >= 0.4 }
+                .map { d -> val v = DoubleArray(4) { j -> d[3 + j].jsonPrimitive.content.toDouble() * k }; RectD(v[0], v[1], v[2], v[3]) }
+            val cx = (bx.left + bx.right) / 2; val cy = (bx.top + bx.bottom) / 2
+            val on = ds.filter { cx in it.left..it.right && cy in it.top..it.bottom }
+            println(String.format(Locale.US, "    photo %s/%s #%d %s: %s a detected mover, IoU %.2f", id, variant, c.trackId, c.cls, if (on.isEmpty()) "not on" else "on", on.maxOfOrNull { iou(it, bx) } ?: 0.0))
+        }
         return Out(frames.size, results, captures, s, tracking.bridged, zooms)
     }
 

@@ -14,7 +14,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * models/detect_clips.py; LiteRT has no JVM build), shared by the Phase 3 and Phase 5 replays.
  * Answers from the recorded results of the frame (index by timestamp) as rows in the job's model input.
  */
-internal class RecordedModelRunner(private val rec: JsonObject, private val index: Map<Long, Int>, private val names: Map<DetectModel, List<String>>) : ModelRunner {
+internal class RecordedModelRunner(private val rec: JsonObject, private val index: Map<Long, Int>, private val names: Map<DetectModel, List<String>>,
+                                   /** D-057: the frame's simulated digital zoom (scale about the centre, 1 = the recorded view): boxes are scaled with it. */
+                                   private val zoomOf: (Frame) -> Double = { 1.0 }) : ModelRunner {
     private val recW = rec.getValue("width").jsonPrimitive.int
     private val frames = rec.getValue("detections").jsonArray
     private val scenes = rec.getValue("scene").jsonObject
@@ -35,7 +37,11 @@ internal class RecordedModelRunner(private val rec: JsonObject, private val inde
         var row = 0
         for (d in frames[i].jsonArray.map { it.jsonArray }) {
             if (d[0].jsonPrimitive.content != model.name) continue
-            val b = DoubleArray(4) { d[3 + it].jsonPrimitive.double * k }
+            val zs = zoomOf(frame)
+            val c = doubleArrayOf((frame.width - 1) / 2.0, (frame.height - 1) / 2.0)
+            val b = DoubleArray(4) { c[it % 2] + (d[3 + it].jsonPrimitive.double * k - c[it % 2]) * zs }
+            if (b[2] <= 0 || b[3] <= 0 || b[0] >= frame.width || b[1] >= frame.height) continue
+            for (j in 0 until 4) b[j] = b[j].coerceIn(0.0, (if (j % 2 == 0) frame.width else frame.height).toDouble())
             val cx = (b[0] + b[2]) / 2; val cy = (b[1] + b[3]) / 2
             if (cx < view.cropX || cx > view.cropX + view.cropW || cy < view.cropY || cy > view.cropY + view.cropH) continue
             val m = view.boxToModel(b)

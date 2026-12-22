@@ -23,11 +23,15 @@ Each excerpt keeps its source's licence. The CC BY-SA excerpts are shared under 
 | `alewife_intersection.zip` | [new-signal-at-alewife-brook-parkway-and-broadway](https://archive.org/details/new-signal-at-alewife-brook-parkway-and-broadway) | Steve Revilak | 2025-06-22 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 22.0–26.0 s | `71994e00e92d20c824075a1f7d9ad53db8ed6afb` |
 | `red_light_cyclist.zip` | [Car Blows Red Light at Mass Ave and Highland](https://archive.org/details/car-blows-red-light-at-mass-ave-and-highland) | Steve Revilak | 2021-07-28 | [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) | 39.5–43.5 s | `11a45e3491b3cf60f2c9b92416d1554f741feff7` |
 | `appleton_mass_ave.zip` | [Traffic at Appleton Street and Mass Ave](https://archive.org/details/appleton-mass-ave-traffic) | Steve Revilak | 2020-05-27 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 12.0–16.0 s | `dd4dd859fc773b6d2dcfb9b2c998160e46446b6f` |
+| `arroyo_booths.zip` | [Arroyo Fest 2023 (20231024_152252.MOV)](https://archive.org/details/20231024-152552) | Darren Hall | 2023-10-24 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 38.0–42.0 s | `31df2daabbe93eff0d679978cefc69b6021f5c8d` |
+| `arroyo_walk_with.zip` | [Arroyo Fest 2023 (20231024_152252.MOV)](https://archive.org/details/20231024-152552) | Darren Hall | 2023-10-24 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 80.0–84.0 s | `31df2daabbe93eff0d679978cefc69b6021f5c8d` |
 
 What is in each excerpt:
 - `crosswalk_close_call`: Pedestrians in a crosswalk and a driver who does not stop (Arlington Heights, MA).
 - `alewife_intersection`: Busy signalised intersection, Somerville MA: cars turning and crossing.
 - `red_light_cyclist`: Cyclist's view at a red light: cross traffic, a car running the light.
 - `appleton_mass_ave`: Traffic at Appleton St and Massachusetts Ave, Arlington MA, from a moving bicycle.
+- `arroyo_booths`: Moving camera past street booths: people standing, people and cyclists moving (Arroyo Fest, Los Angeles area).
+- `arroyo_walk_with`: Moving camera behind two people walking their bikes, a crowd ahead (Arroyo Fest, Los Angeles area).
 
 No endorsement by the authors is implied.

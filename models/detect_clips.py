@@ -7,7 +7,7 @@ to testdata/public/detections/<id>.json. The JVM test DetectionReplayTest replay
 engine and the app's detection pipeline, with these results standing in for LiteRT (which has no JVM build).
 
 Usage (the validate environment: pip install -r models/requirements-validate.txt):
-    python -I models/detect_clips.py
+    python -I models/detect_clips.py [clip ids]     (default: the first four clips)
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def main() -> None:
     scene = Interpreter(model_path=str(vm.ASSETS / "scene_regions.tflite"))
     scene.allocate_tensors()
     ssize = int(scene.get_input_details()[0]["shape"][2])
-    for cid in IDS:
+    for cid in sys.argv[1:] or IDS:
         cap = cv2.VideoCapture(str(vm.ROOT / f"testdata/public/color/{cid}.mp4"))
         frames, scenes = [], {}
         i = 0

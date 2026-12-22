@@ -1,7 +1,5 @@
 package com.motionscout.settings
 
-import android.content.Context
-import androidx.core.content.edit
 import com.motionscout.detect.AppClass
 import com.motionscout.detect.Region
 import com.motionscout.detect.Taxonomy
@@ -111,17 +109,4 @@ class MemorySettingsStore(private var s: AppSettings = AppSettings()) : Settings
     var saves = 0; private set
     @Synchronized override fun load() = s
     @Synchronized override fun save(s: AppSettings) { this.s = s; saves++ }
-}
-
-/** The app's settings in SharedPreferences "settings" (written at once: the next screen reads them). [file]: another file (self-test). */
-class PrefsSettingsStore(context: Context, file: String = FILE) : SettingsStore {
-    private val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
-    override fun load() = AppSettings.decode(prefs.getString(KEY, null))
-    override fun save(s: AppSettings) { prefs.edit(commit = true) { putString(KEY, AppSettings.encode(s)) } }
-    fun hasSaved(): Boolean = prefs.contains(KEY)
-
-    companion object {
-        const val FILE = "settings"
-        const val KEY = "app_settings_json"
-    }
 }
