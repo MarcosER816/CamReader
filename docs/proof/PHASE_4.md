@@ -337,5 +337,6 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
 - `WorkChromaTest` (3): the colour planes in their places from 1280×960, 640×480 and 320×240; none for grey frames; the motion stage hands
   them on; "colour planes of a 1280x960 frame: 0.12 ms (median, desktop JVM)".
 - The comparison with grey on 14 clips is local (`tools/bench/chroma.py`, `FollowReplayTest.dump`): D-063's tables.
-- Code and CI: full test run and CI not recorded yet.
+- Local: 65 bench classes, 348 tests, all OK; app build OK, 31 app tests, lint 12 (as before). CI: `11f8855`, run 51091721354 green
+  ("BUILD SUCCESSFUL in 17m 39s", "TOTAL tests: 382").
 - Not proven: anything on the phone (H6).
