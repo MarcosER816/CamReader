@@ -66,7 +66,11 @@ class CaptureReplayTest {
     @Before fun load() = TestOpenCv.load()
 
     /** Local comparison only: MOTIONSCOUT_D057=0 runs the tracker without the detector's feedback (as before D-057). */
-    private val trackerCfg = if (System.getenv("MOTIONSCOUT_D057") == "0") com.motionscout.track.TrackerConfig(detector = false) else com.motionscout.track.TrackerConfig()
+    private val trackerCfg = com.motionscout.track.TrackerConfig(detector = System.getenv("MOTIONSCOUT_D057") != "0")
+    /** Local comparison only: MOTIONSCOUT_ORDER=farthest runs D-056's order without "about to leave first" (D-058). */
+    private val captureCfg = if (System.getenv("MOTIONSCOUT_ORDER") == "farthest") AutoCaptureConfig(exitOrder = false) else AutoCaptureConfig()
+    /** Local comparison only: MOTIONSCOUT_CAPTURE_SEEDS=n adds n more noisy and n more frame-dropping versions of each clip. */
+    private val moreSeeds = System.getenv("MOTIONSCOUT_CAPTURE_SEEDS")?.toIntOrNull() ?: 0
 
     private fun lensFor(z: Double) = if (z < tele - 1e-9) "2" else "4"
     private fun hFov(z: Double) = Math.toDegrees(2 * atan(tan(Math.toRadians(hFov0) / 2) * survey / z))
@@ -172,7 +176,7 @@ class CaptureReplayTest {
         // D-057: the zoomed run's own detection pipeline (the recorded detections scaled into the zoomed view), for the
         // tracker's feedback as in the app; the labels still come from the unzoomed run (the "same object" reference).
         val zPipeline = DetectionPipeline(RecordedModelRunner(rec, index, modelNames) { f -> (f.meta?.zoomRatio?.toDouble() ?: survey) / survey }, modelNames)
-        val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, expectedLens = ::lensFor) { job ->
+        val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, cfg = captureCfg, expectedLens = ::lensFor) { job ->
             val z = job.frame.zoom ?: survey
             val sv = StreamGeom(job.frame.tracks.width, job.frame.tracks.height, rot, survey)
             val sg = StreamGeom(job.still.width, job.still.height, job.still.rotationDegrees, z)
@@ -270,7 +274,12 @@ class CaptureReplayTest {
             "clean" to { fs -> fs },
             "noise8" to { fs -> fs.map { FrameAugment.gaussian(it, 8.0, seed = (it.timestampNs / 1000).toInt()) } },
             "drop10" to { fs -> FrameAugment.dropAndJitter(fs, 0.1, 3_000_000L, seed = 9) },
-        )
+        ) + (1..moreSeeds).flatMap { n ->
+            listOf<Pair<String, (List<Frame>) -> List<Frame>>>(
+                "noise8s$n" to { fs -> fs.map { FrameAugment.gaussian(it, 8.0, seed = (it.timestampNs / 1000).toInt() + 7919 * n) } },
+                "drop10s$n" to { fs -> FrameAugment.dropAndJitter(fs, 0.1, 3_000_000L, seed = 9 + 100 * n) },
+            )
+        }
         val csv = StringBuilder("clip,variant,track,class,zoom,limit,iou_unzoomed,same_object,crop_cover,left,top,right,bottom,zooming_ms,predicted_ms\n")
         val outs = ArrayList<Out>()
         for (id in ids) for ((v, fn) in variants) outs += replay(id, v, fn, csv)

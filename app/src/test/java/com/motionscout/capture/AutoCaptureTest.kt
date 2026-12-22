@@ -336,6 +336,24 @@ class AutoCaptureTest {
         assertEquals(2, without.jobs.size)
     }
 
+    /**
+     * D-058 (Mark's yes to "someone near the middle who is about to leave goes first"): D is alone and photographed at
+     * once; meanwhile L (crossing the middle quickly, soon out of the picture) and F (far from the centre, staying) wait.
+     * Then L, then F: three photos. With D-056's order alone (exitOrder off) F goes before L, and L is gone.
+     */
+    @Test fun aboutToLeaveGoesBeforeFarthestFromTheCentre() {
+        val d = Obj(110.0, 60.0, 12.0, 0.0, 10.0, 24.0)
+        val l = Obj(40.0, 125.0, 85.0, 0.0, 10.0, 24.0, from = 0.7)
+        val f = Obj(30.0, 190.0, 12.0, 0.0, 10.0, 24.0, from = 0.7)
+        fun order(r: Run) = r.jobs.map { j -> (0..2).maxBy { k -> r.truthAt(j.still.timestampNs, k)?.let { iou(j.boxInStill, it) } ?: -1.0 } }
+        fun at(r: Run) = r.jobs.map { "%.1f s".format(java.util.Locale.US, it.still.timestampNs / 1e9) }
+        val r = run(listOf(d, l, f), 400)
+        val old = run(listOf(d, l, f), 400, cfg = AutoCaptureConfig(exitOrder = false))
+        println("about to leave first (0 = D alone, 1 = L leaving, 2 = F far, staying): ${order(r)} at ${at(r)}, aborts ${r.auto.summary().aborts}; farthest first only: ${order(old)} at ${at(old)}, aborts ${old.auto.summary().aborts}")
+        assertEquals("the leaving one before the far one, all photographed", listOf(0, 1, 2), order(r))
+        assertEquals("farthest first only: the leaving one is missed", listOf(0, 2), order(old))
+    }
+
     /** D-056: 3 objects, 3 photos; without keeping the tracks a zoom puts out of view, one gets a new track and a second photo. */
     @Test fun keepingOffViewTracksTakesEachObjectOnce() {
         // three objects from the start: the first zoom puts the other two out of view

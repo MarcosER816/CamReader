@@ -348,10 +348,11 @@ What is new on the screen:
    - Probe → `capture` → Save JSON: `exposureLimits`, `aePriorityModes`, `samplePlan` (what the phone allows), and
      `allPass`.
    - For comparison: switch the setting off and let a similar object pass. Sharper with it on?
-10. **C9 — Each object once, farthest from the centre first (new in 0.9.4, D-056).** `Auto` on. Ask 2–3 people to walk
+10. **C9 — Each object once; about to leave first, then farthest from the centre (0.9.6, D-058; order of 0.9.4 before).** `Auto` on. Ask 2–3 people to walk
     into view at about the same time: one near the edge of the picture, one near the middle, and to stop for a few
     seconds before walking out.
-    - Which one was photographed first? (Mark's rule: the one farthest from the centre.)
+    - Which one was photographed first? (Mark's rule: someone about to walk out first, else the one farthest from the
+      centre.) Let one person hurry out through the middle: were they photographed in time?
     - Was each person photographed exactly once (Gallery)? Count the photos per person.
     - Was a person who had stopped photographed too? yes / no.
 11. Phases 2–5 checks as listed above.

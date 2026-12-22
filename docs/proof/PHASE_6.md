@@ -436,3 +436,8 @@ Code and CI: `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL i
   bike or vehicle 17 → 22, box fits it (IoU ≥ 0.5) 5 → 19, no object photographed twice.
 - `AutoCaptureTest.footAndBodyOfOnePersonAreOnePhoto`: "with the detector: 1 photos, tracks [2], followed to the whole 1";
   "without: 2 photos, tracks [1, 2]".
+
+## D-058 (0.9.6): about to leave first
+- `AutoCaptureTest` output: "about to leave first (0 = D alone, 1 = L leaving, 2 = F far, staying): [0, 1, 2] at [1.7 s,
+  2.7 s, 4.3 s], aborts {}; farthest first only: [0, 2] at [1.7 s, 3.3 s], aborts {}".
+- `tools/bench/objects.py`, 45 replays: farthest first 54 different objects, 2 repeats; about to leave first 58 and 4.

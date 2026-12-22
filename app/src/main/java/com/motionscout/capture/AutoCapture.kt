@@ -29,8 +29,10 @@ data class AutoCaptureConfig(
     val requireLabel: Boolean = true,
     /** Attempts per track (aborted ones count) before it is left alone. */
     val maxAttempts: Int = 2,
-    /** Exit times beyond this (s) count as "not leaving" (the exposure plan's "leaving the frame"; D-056: no longer the order). */
+    /** Exit times beyond this (s) count as "not leaving" (order: an object leaving sooner goes first, D-058; the exposure plan's "leaving the frame"). */
     val exitHorizonS: Double = 3.0,
+    /** D-058: an object about to leave (within [exitHorizonS]) goes before those farther from the centre. */
+    val exitOrder: Boolean = true,
     /**
      * CANDIDATE: while the plan is short of the optical maximum, a young track's prediction may still narrow (its
      * velocity settles), so the plan waits for up to this long, unless the object leaves the frame within [settleExitS].
@@ -221,8 +223,9 @@ data class CaptureSummary(
  * Phase 6 task 1 (D-049): SURVEY → CANDIDATE → ZOOMING → CAPTURING → COOLDOWN → SURVEY, every state with a timeout.
  *  - SURVEY: the next new object: a confirmed track seen now, with [AutoCaptureConfig.minHits], a class, not captured
  *    (the in-memory gallery; Phase 7 replaces it), attempts left. Priority (D-056, Mark: "Every object should be
- *    photographed once at the start when it appears", "Farthest to the center first"): the one farthest from the
- *    centre of the frame first (labelled objects before unknown movers, D-053).
+ *    photographed once at the start when it appears", "Farthest to the center first"; D-058): the one about to leave
+ *    the frame first (within [AutoCaptureConfig.exitHorizonS]), then the one farthest from its centre (labelled objects
+ *    before unknown movers, D-053).
  *  - CANDIDATE: waits (≤ candidateTimeout) for the prediction to settle, then [ZoomSolver] on the boxes predicted at the
  *    zoomed frame's arrival and at the still. Too far off-centre for any zoom: the aim arrow, capture at survey zoom.
  *  - ZOOMING: until the frames show the zoom (on the expected lens), and the track is seen again (Phase 6 task 3).
@@ -648,9 +651,9 @@ class AutoCapture(
                 dedup?.status(t.id) != com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE
         // Review D-053: unknown movers after every labelled candidate (on the public clips all 5 unknown captures were
         // false motion: the bike's own wheel, a road stripe, a pole's parallax), so they never take a labelled object's turn.
-        // D-056 (Mark: "Farthest to the center first"): the farthest from the centre goes first (it is the nearest to
-        // leaving the view, and out of a zoomed view first); before D-056 the one leaving first, then the closest.
-        }.minWithOrNull(compareBy<TrackOut>({ f.labels[it.id]?.cls == AppClass.UNKNOWN }, { -hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
+        // D-058 (Mark's yes): the one about to leave (within exitHorizonS) goes first, the soonest gone before the others;
+        // among the rest the farthest from the centre (D-056, Mark: "Farthest to the center first").
+        }.minWithOrNull(compareBy<TrackOut>({ f.labels[it.id]?.cls == AppClass.UNKNOWN }, { if (cfg.exitOrder) exitTime(it, w, h) else 0.0 }, { -hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
     }
 
     companion object {

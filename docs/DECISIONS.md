@@ -1858,7 +1858,7 @@ photographed once at the start when it appears", and then, on the order: "Farthe
 photographed (D-053, the "unknown" switch on by default); a stopped object is photographed, since a held track (D-055)
 counts as seen; a new object is taken as soon as it is ready (shown by the D-055 gate, 5 hits, a class verdict).
 
-**Changed:**
+**Changed:** (the order below was refined by D-058: about to leave first)
 1. **Order** (`AutoCapture.pick`): when several objects wait, the one **farthest from the centre** of the frame goes
    first (Mark's rule; it is also the one nearest to leaving the view). Labelled objects still go before unknown
    movers (D-053: on the public clips the unknown ones were mostly false motion). Before: the one leaving the frame
@@ -1959,3 +1959,29 @@ classes the bench lacks (33 tests): 0 failures, lint 12 warnings (as before), 0 
 exposed an old fault: `GoldenDecodeTest` passed only after another test in the same JVM had loaded OpenCV; it loads it
 itself now. Three test JVMs inside the full Gradle run ran out of memory here, so that is not used. The complete standard
 run is CI's.
+
+**Build:** 0.9.5-phase9, `2047424`, CI run 50931845543 green, both jobs ("BUILD SUCCESSFUL in 16m 58s", 334 tests, 0 failures).
+
+## D-058 About to leave goes first, then farthest from the centre (Mark, 2026-12-22)
+Asked "I'd let the leaving person go first. Should I change it?", Mark answered "Yes".
+
+**Changed** (`AutoCapture.pick`): among the waiting objects, one that will be out of the picture within 3 s
+(`exitHorizonS`, at its own speed) goes first, the soonest gone before the others; among the rest the farthest from the
+centre goes first (D-056). Labelled objects still go before unknown movers (D-053). One switch, `exitOrder`, for tests.
+
+**Evidence:**
+- `AutoCaptureTest.aboutToLeaveGoesBeforeFarthestFromTheCentre`: one person is being photographed while two wait, one
+  hurrying out through the middle, one far out and staying. Now: photos at 1.7 s, 2.7 s (the leaving one), 4.3 s, all
+  three. With D-056's order alone: two photos, the leaving one is missed.
+- Real clips, 45 runs (5 clips × 9 versions with other noise and dropped frames; `tools/bench/objects.py`, objects found
+  by linking the recorded detections, not by the app's tracker): different objects photographed 54 → 58, photos 74 → 81,
+  repeats 2 → 4, photos on no detected object 18 → 19 (about half on the bicycle clip: the rider's own glove and wheel).
+  The gain is small against the spread between runs. The replay runs without the photo gallery's look-alike check, which
+  is what catches repeats on the phone.
+
+**Tried and dropped:** one repeat came from a car whose moving piece stopped registering while another piece started a
+new track. Letting a new track on the same detected object go on under the lost one's number fixed that case but
+photographed fewer objects overall (53) with 5 repeats, so it is not in the app.
+
+**Limits:** the speed is the object's own, not the phone's: when the phone turns away from someone standing still, they
+do not count as leaving.
