@@ -311,4 +311,6 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
 - `AttachedMapTest`: the camera's motion over 90 frames with a pole of 3, 6, 12, 20 %: off by 2.8, 1.6, 2.4, 3.6 px (before 10.0,
   10.7, 12.5, 15.0), without a pole 0.8.
 - `SmallIndoorClipsTest`: the clips are those of their lock file and attribution.
+- Code and CI: commit `ec350e9`, CI run [51011276504](https://github.com/MarcosER816/CamReader/actions/runs/51011276504) green, both jobs
+  ("BUILD SUCCESSFUL in 17m 45s", "TOTAL tests: 366"; 0 failures, 7 skipped: local tools, switched on by hand).
 - Not proven: anything on the phone (H4).
