@@ -23,7 +23,7 @@ class SmallIndoorClipsTest {
     @Test fun clipsMatchLockAndAttribution() {
         val lock = json("sources.lock.json").getValue("clips").jsonObject; val text = File(dir, "ATTRIBUTION.md").readText()
         val clips = json("sources.json").getValue("clips").jsonArray.map { it.jsonObject }
-        assertEquals(8, clips.size); assertEquals(lock.keys, clips.map { it.id }.toSet())
+        assertEquals(9, clips.size); assertEquals(lock.keys, clips.map { it.id }.toSet())
         for (c in clips) {
             val l = lock.getValue(c.id).jsonObject
             assertEquals("${c.id} colour", l.getValue("colorMp4Sha256").jsonPrimitive.content, sha(File(dir, "color/${c.id}.mp4")))

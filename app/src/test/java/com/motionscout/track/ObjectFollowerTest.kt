@@ -20,6 +20,7 @@ class ObjectFollowerTest {
         followed("a person who stops, seen by a detector that blinks", r.stopAndGo, 15)
         followed("a car coming fast", r.approach, 16)
         followed("a walker through a zoom step", r.zoom, 15)
+        followed("somebody who came in, stopped, and is lost by the detector for 2 s, with a camera that stands still", r.lostWhileStanding, 50)
         assertEquals("a parked car seen from a walking camera is never shown", 0, r.parkedFrames)
         assertEquals("nor one that drifts away from where the camera heads", 0, r.parkedAwayFrames)
         assertTrue("a ball the detector does not know is shown: ${r.unknown}", r.unknown.ballShown)

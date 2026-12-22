@@ -18,8 +18,9 @@ class FollowRulesTest {
 
     private class World(val name: String, val frames: Int, val at: (Int) -> List<T>)
 
-    private fun picture(things: List<T>): ByteArray {
-        val p = ByteArray(320 * 240) { (120 + it % 7).toByte() }
+    /** [gone]: null: a plain wall; else the background has stripes and has gone this far to the right, as from a camera that turns or travels. */
+    private fun picture(things: List<T>, gone: Double? = null): ByteArray {
+        val p = ByteArray(320 * 240) { if (gone == null) (120 + it % 7).toByte() else (125 + 30 * kotlin.math.sin((it % 320 - gone) * 0.35) + 20 * kotlin.math.sin((it % 320 - gone) * 0.11 + it / 320 * 0.2)).toInt().toByte() }
         for (t in things) for (y in t.y.toInt().coerceAtLeast(0) until (t.y + t.h).toInt().coerceAtMost(240)) for (x in t.x.toInt().coerceAtLeast(0) until (t.x + t.w).toInt().coerceAtMost(320))
             p[y * 320 + x] = (if (y < t.y + t.h / 2) t.top else t.low).toByte()
         return p
@@ -31,12 +32,12 @@ class FollowRulesTest {
         return f
     }
 
-    /** Every frame is a pass, answered at once. */
+    /** Every frame is a pass, answered at once. [travelling]: the background goes by, 3 px a frame. */
     private fun play(w: World, cfg: FollowConfig = FollowConfig(), travelling: Boolean = false, look: (Int, List<ObjectFollower.Now>, List<T>) -> Unit): ObjectFollower {
         val o = ObjectFollower(cfg)
         for (f in 0 until w.frames) {
             val s = w.at(f)
-            o.onFrame(f * dt, null, null, flow(s), travelling, 320, 240, null, work = picture(s))
+            o.onFrame(f * dt, null, null, flow(s), travelling, 320, 240, null, work = picture(s, if (travelling) 3.0 * f else null))
             o.onPass(DetectorPass(f * dt, s.filter { it.seen }.map { DetectedBox(it.x, it.y, it.x + it.w, it.y + it.h, 0.8, it.kind) }, doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
             look(f, o.now(f * dt), s)
         }
@@ -195,6 +196,26 @@ class FollowRulesTest {
         assertTrue(!jumps(c)); assertTrue("it needs the rule", before)
     }
 
+    /** D-064: ... and comes out on the other side after a second, first as a sliver, which fits nobody and starts a track: once whole it is them. Somebody else, half as tall, is not. */
+    @Test fun whoComesOutAsASliverGetsTheirNumberBack() {
+        fun same(cfg: FollowConfig, tall: Double = 50.0): Boolean {
+            val o = ObjectFollower(cfg); var first: Int? = null; var last: Int? = null
+            for (f in 0 until 110) {
+                val x = 40.0 + 1.5 * f; val a = if (x < 138) x else maxOf(x, 170.0); val z = if (x < 138) minOf(x + 20, 138.0) else x + 20
+                val h = if (x < 138) 50.0 else tall; val part = z - a
+                // out of the last 3 px or less the detector makes nothing; a sliver is less tall, too
+                val s = if (part <= 3) emptyList() else listOf(T(a, 140 - h * if (part < 10) 0.6 else 1.0, part, h * if (part < 10) 0.6 else 1.0, 1.5))
+                o.onFrame(f * dt, null, null, flow(s), false, 320, 240, null, work = picture(s))
+                o.onPass(DetectorPass(f * dt, s.map { DetectedBox(it.x, it.y, it.x + it.w, it.y + it.h, 0.8, it.kind) }, doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                val now = o.now(f * dt).filter { it.moves && it.out.seen }; if (f == 40) first = now.single().id; if (f == 105) last = now.maxByOrNull { it.out.x }?.id
+            }
+            assertTrue("$first, $last", first != null && last != null); return first == last
+        }
+        val c = FollowConfig(); val without = same(c.copy(tracker = c.tracker.copy(refindYoungS = 0.0)))
+        println("out from behind a pillar as a sliver first: their number again ${same(c)}, without the rule $without; somebody half as tall takes it: ${same(c, tall = 26.0)}")
+        assertTrue(same(c)); assertTrue("it needs the rule", !without); assertTrue("somebody else", !same(c, tall = 26.0))
+    }
+
     /** Riding past, somebody who stands nearer than the houses behind them seems to move a little (up to 0.30 px a frame on the clips); a walker moves more. */
     @Test fun standingPeopleStayOutFromATravellingCamera() {
         fun shown(px: Double, cfg: FollowConfig = FollowConfig()): Boolean {
@@ -210,7 +231,8 @@ class FollowRulesTest {
             var any = false; play(World("creeping", 120) { f -> listOf(T(100.0 + px * minOf(f, (6 / px).toInt()), 80.0, 13.0, 7.0, 0.0, ObjectKind.VEHICLE)) }, cfg) { _, now, _ -> any = any || now.any { it.moves } }; return any
         }
         assertTrue("creeps", !shown(0.05)); assertTrue("drives", shown(0.2))
-        assertTrue("it needs the rule", shown(0.05, FollowConfig(thingBoxS = 99.0)))
+        // the scene (D-064) knows the parked car, too: the rule has to do it alone where there is none
+        assertTrue("creeps, no scene", !shown(0.05, FollowConfig().noScene())); assertTrue("it needs the rule", shown(0.05, FollowConfig(thingBoxS = 99.0).noScene()))
     }
 
     /** From a camera that travels, a bicycle's own motion proves nothing here (its flow is that of the ground); but it stays with a person who walks. A parked one somebody walks past does not. */
@@ -281,7 +303,7 @@ class FollowRulesTest {
                 // the far person shifts their box by [step] in the 20th frame; no flow, as its own noise is larger; the picture goes by [pan] px a frame
                 val x = 150.0 + pan * f + if (f >= 20) step else 0.0; val t = T(x, 80.0, 4.0, 10.0, 0.0)
                 val h = if (pan == 0.0 || f == 0) null else doubleArrayOf(1.0, 0.0, pan, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
-                o.onFrame(f * dt, h, null, flow(emptyList()), false, 320, 240, null, work = picture(listOf(t)))
+                o.onFrame(f * dt, h, null, flow(emptyList()), false, 320, 240, null, work = picture(listOf(t), if (pan == 0.0) null else pan * f))
                 o.onPass(DetectorPass(f * dt, listOf(DetectedBox(t.x, t.y, t.x + t.w, t.y + t.h, 0.8, t.kind)), doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
                 any = any || o.now(f * dt).any { it.moves }
             }

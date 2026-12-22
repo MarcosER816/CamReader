@@ -622,3 +622,15 @@ characters) were not re-read in full.
 - **YOLO26 has two heads** (`end2end: True`): the export with `nms=False` that the app uses gives the one-to-one head's boxes, not
   those of the one-to-many head. The two score small objects differently, so tests have to use the exported file
   (`models/detect_clips.py` does).
+
+## Telling people apart; a camera that stands still (checked 2026-12-22, D-064)
+- **OSNet** ("Omni-Scale Feature Learning for Person Re-Identification", Zhou, Yang, Cavallaro, Xiang, https://arxiv.org/abs/1905.00953):
+  a small network made to recognise a person again in another security camera. Used here: width ×0.25. Weights
+  https://huggingface.co/kaiyangzhou/osnet , file `osnet_x0_25_msmt17_combineall_256x128_…_flip_jitter.pth`, SHA-256 `cf55163d…a84aa6e18`
+  (whole in `models/export_who.py`); licence there: MIT. Network code: `torchreid` 0.2.5 from PyPI (MIT), only `osnet.py`.
+- **Trained on MSMT17** (https://arxiv.org/abs/1711.08565), a research data set of people in security cameras. The weights' licence says
+  MIT; that data set's own terms are for research. Fine for a private app; to be looked at again before giving the app to others.
+- **Exported** with litert-torch 0.11.1: input 1×256×128×3 (RGB 0..1, means inside), output 512 numbers of length 1, 1,036,688 bytes,
+  84.7 million multiplications per person, 3.3 ms on one CPU thread of this computer. The phone's time is not measured (check H7).
+- **Test videos:** 14 stretches of 12 s from fixed MEVA cameras (https://mevadata.org , CC BY 4.0), as filmed, a 1280×960 window that
+  does not move: 6 for tuning, 8 of other cameras kept apart.

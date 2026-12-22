@@ -35,6 +35,13 @@ object FollowScenarios {
         MotionResult(f * DT, W, H, 90, EgoMotion(EgoMethod.HOMOGRAPHY, 0, 0, 1.0, (h ?: doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)).toList()),
             blobs, emptyList(), ByteArray(0), 0.0, 0.0, FloatArray(0), emptyMap(), epipole).also { it.flow = flow; it.prevTimestampNs = (f - 1) * DT }
 
+    /** What the camera sees, for the rules that look at the picture: a patterned wall with a little noise, the things bright on it. */
+    private fun picture(things: List<Thing>, f: Int): ByteArray {
+        val p = ByteArray(W * H) { i -> (90 + (i % W) / 16 % 3 * 12 + (i / W) / 20 % 2 * 10 + (i * 7 + f * 13) % 3).toByte() }
+        for (t in things) for (y in t.y.toInt().coerceAtLeast(0) until (t.y + t.h).toInt().coerceAtMost(H)) for (x in t.x.toInt().coerceAtLeast(0) until (t.x + t.w).toInt().coerceAtMost(W)) p[y * W + x] = 215.toByte()
+        return p
+    }
+
     private fun iou(t: TrackOut, a: Thing) = BlobAssociator.iou(a.x, a.y, a.w, a.h, doubleArrayOf(t.x, t.y, t.w, t.h))
 
     /** Feeds [frames] frames of [scene]; each frame is a detection pass whose answer comes [late] frames later. */
@@ -43,13 +50,13 @@ object FollowScenarios {
         for (f in 0 until frames) {
             while (waiting.isNotEmpty() && waiting.first().first <= f) stage.onDetector(listOf(waiting.removeFirst().second))
             val s = scene(f)
-            val tm = stage.onMotion(result(f, s.camera, flow(s.things, s.ground), s.blobs, s.epipole))
+            val tm = stage.onMotion(result(f, s.camera, flow(s.things, s.ground), s.blobs, s.epipole).also { if (s.picture) it.work = picture(s.things, f) })
             look(f, tm, s)
             if (s.pass) waiting.addLast(f + late to DetectorPass(f * DT, s.things.mapNotNull { t -> t.kind?.let { DetectedBox(t.x, t.y, t.x + t.w, t.y + t.h, t.score, it) } }, doubleArrayOf(0.0, 0.0, W.toDouble(), H.toDouble())))
         }
     }
 
-    private class Scene(val things: List<Thing>, val camera: DoubleArray? = null, val ground: DoubleArray = doubleArrayOf(0.0, 0.0), val blobs: List<Blob> = emptyList(), val epipole: DoubleArray? = null, val pass: Boolean = true)
+    private class Scene(val things: List<Thing>, val camera: DoubleArray? = null, val ground: DoubleArray = doubleArrayOf(0.0, 0.0), val blobs: List<Blob> = emptyList(), val epipole: DoubleArray? = null, val pass: Boolean = true, val picture: Boolean = false)
 
     @Serializable
     data class Followed(
@@ -76,6 +83,14 @@ object FollowScenarios {
     fun stopAndGo(cfg: FollowConfig): Followed {
         fun speed(f: Int) = 3.0 * when { f < 40 -> 1.0; f < 50 -> (50 - f) / 10.0; f < 110 -> 0.0; f < 120 -> (f - 110) / 10.0; else -> 1.0 }
         return follow(150, 2, cfg) { f -> Scene(listOf(Thing(20.0 + (1..f).sumOf(::speed), 90.0, 24.0, 48.0, speed(f), 0.0, score = if (f % 4 == 3) 0.05 else 0.8))) }
+    }
+
+    /**
+     * D-064: the camera stands still. Somebody (lying on their side in the picture, as the phone's frames are) comes in after a second, walks,
+     * stops, and the detector loses them for 2 s: what the empty scene looks like is known, so the box stays on them.
+     */
+    fun lostWhileStanding(cfg: FollowConfig): Followed = follow(180, 2, cfg) { f ->
+        val g = f - 30; Scene(if (g < 0) listOf(Thing(-100.0, -100.0, 1.0, 1.0, 0.0, 0.0, kind = null)) else listOf(Thing(100.0, minOf(20.0 + 2.0 * g, 120.0), 48.0, 22.0, 0.0, if (g < 50) 2.0 else 0.0, score = if (g in 70..130) 0.0 else 0.8)), picture = true)
     }
 
     /** A car coming at the camera, 6 % larger every frame. */
@@ -133,14 +148,14 @@ object FollowScenarios {
     }
 
     @Serializable
-    data class Result(val walker: Followed, val walkerLate: Followed, val stopAndGo: Followed, val approach: Followed, val zoom: Followed,
+    data class Result(val walker: Followed, val walkerLate: Followed, val stopAndGo: Followed, val approach: Followed, val zoom: Followed, val lostWhileStanding: Followed,
                       val parkedFrames: Int, val parkedAwayFrames: Int, val unknown: Unknown, val footFrames: Int, val allPass: Boolean)
 
     /** All of them with the shipped config; pass/fail by the same thresholds as the JVM proof. */
     fun run(cfg: FollowConfig = FollowConfig()): Result {
-        val a = walker(cfg, 1); val b = walker(cfg, 6); val c = stopAndGo(cfg); val d = approach(cfg); val e = zoom(cfg)
+        val a = walker(cfg, 1); val b = walker(cfg, 6); val c = stopAndGo(cfg); val d = approach(cfg); val e = zoom(cfg); val g = lostWhileStanding(cfg)
         val p = parked(cfg, false); val q = parked(cfg, true); val u = unknown(cfg); val f = footShown(cfg)
         fun whole(x: Followed, soon: Int) = x.firstShown in 0..soon && x.onIt == x.of && x.ids == 1
-        return Result(a, b, c, d, e, p, q, u, f, whole(a, 14) && whole(b, 20) && whole(c, 15) && whole(d, 16) && whole(e, 15) && p == 0 && q == 0 && u.ballShown && u.strapFrames == 0 && f == 0)
+        return Result(a, b, c, d, e, g, p, q, u, f, whole(a, 14) && whole(b, 20) && whole(c, 15) && whole(d, 16) && whole(e, 15) && whole(g, 50) && p == 0 && q == 0 && u.ballShown && u.strapFrames == 0 && f == 0)
     }
 }

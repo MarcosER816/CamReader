@@ -122,6 +122,12 @@ data class TrackerConfig(
     /** ... its way and height taken from boxes in which neither its width nor its height was cut. */
     val refindWhole: Boolean = true,
     /**
+     * D-064: ... also when a new track took that box, as long as it is not older than this (s), began after the lost one was last seen and was too
+     * small then to be them: what comes out from behind something is a sliver first, which fits nobody, and starts a track of its own. (Whoever was
+     * whole at once was compared then; to do it again takes other people's numbers in a crowd.) 0: off.
+     */
+    val refindYoungS: Double = 0.5,
+    /**
      * D-061: a weak detection finds a lost track again only if it is at least this share as tall as the thing was before
      * something covered it: somebody who went behind a pillar shrinks to a sliver, and that fits any small dark thing behind.
      */
@@ -993,6 +999,8 @@ class ObjectTracker(
      * those nearly as wide and as tall as it was ([FULL_SIDE] of [most]), their way per second, carried on to now.
      */
     private fun refind(obs: List<Observation>, free: BooleanArray): Map<Track, Observation> {
+        // boxes of tracks so young that they may be the rest of a lost one, by box
+        val young = if (cfg.refindYoungS <= 0) emptyMap() else tracks.filter { it.matched >= 0 && it.walk.isNotEmpty() && lastT / 1e9 - it.walk.first()[0] <= cfg.refindYoungS }.associateBy { it.matched }
         val now = lastT / 1e9; val pairs = ArrayList<Triple<Double, Track, Int>>(); val v = HashMap<Track, DoubleArray>()
         for (tr in tracks) {
             if (tr.matched >= 0 || !tr.everConfirmed || tr.walk.size < 3) continue
@@ -1007,7 +1015,7 @@ class ObjectTracker(
             val ux = if (way > 1e-6) vx * t / way else 1.0; val uy = if (way > 1e-6) vy * t / way else 0.0
             for (j in obs.indices) {
                 val o = obs[j]
-                if (!free[j] || !o.mayStart || !kindOk(tr, o) || abs(ln(up.tall(o.w, o.h) / z[tall])) > ln(cfg.refindHeight) || up.wide(o.w, o.h) > 1.6 * widest) continue
+                if (!free[j] && young[j]?.let { now - it.walk.first()[0] < gap && it.walk.first()[tall] * cfg.refindHeight < z[tall] } != true || !o.mayStart || !kindOk(tr, o) || abs(ln(up.tall(o.w, o.h) / z[tall])) > ln(cfg.refindHeight) || up.wide(o.w, o.h) > 1.6 * widest) continue
                 val who = likeWho(tr, o)
                 if (who != null && cfg.whoBack > 0) { if (who < cfg.whoBack) continue } else if (cfg.refindLook > 0 && (likeInColour(tr, o) ?: 1.0) < cfg.refindLook) continue
                 val ex = o.cx - z[1] - vx * t; val ey = o.cy - z[2] - vy * t
@@ -1016,7 +1024,8 @@ class ObjectTracker(
             }
         }
         val out = HashMap<Track, Observation>()
-        for ((_, tr, j) in pairs.sortedBy { it.first }) if (tr.matched < 0 && free[j]) {
+        for ((_, tr, j) in pairs.sortedBy { it.first }) if (tr.matched < 0 && (free[j] || young[j]?.matched == j)) {
+            young[j]?.takeIf { !free[j] }?.let { y -> y.matched = -1; tracks.remove(y); for (t in tracks) t.met.remove(y); stats.youngMerged++ }
             val o = obs[j]; tr.matched = j; free[j] = false; tr.restart = true; stats.refoundBehind++
             out[tr] = Observation(o.x, o.y, o.w, o.h, o.hint, o.priorHits, v.getValue(tr)[0], v.getValue(tr)[1], o.kind, o.mayStart, o.look, o.alone, o.who, o.clear)
         }

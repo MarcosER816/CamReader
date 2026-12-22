@@ -77,10 +77,12 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val reacquire = if (sinceBridge <= REACQUIRE_FRAMES) r.candidates.map { Observation(it.x, it.y, it.w, it.h, -1, 0, it.flowDx / dt, it.flowDy / dt) } else emptyList()
         val mt = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire, r.work, r.mask, zoomedIn)
         val things = follower.now(r.timestampNs).filter { it.out.seen }.map { doubleArrayOf(it.out.x, it.out.y, it.out.w, it.out.h) }
-        if (travel.onFrame(r.flow, r.width, r.height, things, attached, dt) || r.epipole != null || r.walking == true) lastTravelNs = r.timestampNs
-        val travelling = lastTravelNs != Long.MIN_VALUE && r.timestampNs - lastTravelNs <= ObjectFollower.TRAVEL_HOLD_FRAMES * 33_333_333L
+        // D-064: neither the flow nor an epipole is believed while the picture lies exactly where it lay: big people walking through it deceive both
+        val stands = follower.standsStill && r.walking != true; val epipole = r.epipole.takeIf { !stands }
+        if (travel.onFrame(r.flow, r.width, r.height, things, attached, dt) && !stands || epipole != null || r.walking == true) lastTravelNs = r.timestampNs
+        val travelling = !stands && lastTravelNs != Long.MIN_VALUE && r.timestampNs - lastTravelNs <= ObjectFollower.TRAVEL_HOLD_FRAMES * 33_333_333L
         attached.onFrame(r.flow, h, r.width, r.height)
-        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work, attached, dt, r.chroma)
+        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, epipole, r.work, attached, dt, r.chroma)
         val tf = merge(mt, h, travelling, r.flow)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()

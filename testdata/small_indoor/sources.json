@@ -92,6 +92,18 @@
    "content": "The same turn 6 s later: shop dummies, an escalator, people behind pillars",
    "video": "mall",
    "startFrame": 190
+  },
+  {
+   "id": "still_transit",
+   "bundle": true,
+   "content": "The bus stop of far_transit as filmed, by a camera that does not move (D-064): 15 people, most of 10-16 px (of 240)",
+   "video": "2018-03-13/17/2018-03-13.17-30-02.17-35-02.hospital.G341",
+   "startFrame": 4860,
+   "frames": 360,
+   "window": [
+    0,
+    0
+   ]
   }
  ],
  "sources": {

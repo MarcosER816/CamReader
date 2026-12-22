@@ -6,6 +6,7 @@
 
 Fixed 1080p cameras, seen as a hand-held phone would: a 1280x960 window (the size of the phone's analysis stream) moves
 over the picture with the sway and tremor of a hand and a slow turn; the hand-held mall video keeps its own motion.
+D-064: a clip with "window": [x, y] is as filmed, by a camera that stands still ("frames": how many).
 Output per clip: color/<id>.mp4 (640x480, 30 fps, no audio), <id>.zip (320x240 GRAY8 bundle, for clips with "bundle") and,
 with --hd, <id>.mp4 at 1280x960 (what the full-size detector saw: models/detect_clips.py --full). Needs ffmpeg and OpenCV.
 """
@@ -41,7 +42,15 @@ def frames(c, path):
             if k % 2 == 0 and k // 2 >= c["startFrame"]: out.append(im[60:1020, 640:1920])
             k += 1
         return out
-    cap.set(cv2.CAP_PROP_POS_FRAMES, c["startFrame"]); o = sway(c["seed"], c["panPx"]); cx, cy = c["centre"]
+    cap.set(cv2.CAP_PROP_POS_FRAMES, c["startFrame"])
+    if "window" in c:
+        x, y = c["window"]
+        while len(out) < c["frames"]:
+            ok, im = cap.read()
+            if not ok: break
+            out.append(im[y:y + 960, x:x + 1280].copy())
+        return out
+    o = sway(c["seed"], c["panPx"]); cx, cy = c["centre"]
     x = np.clip(cx - 640 + o[:, 0], 0, 639); y = np.clip(cy - 480 + o[:, 1], 0, 119)
     for i in range(N):
         ok, im = cap.read()
@@ -74,7 +83,7 @@ def main():
                 time.sleep(5)
             print("ok", c["id"], os.path.getsize(path)); continue
         fs = frames(c, path)
-        if len(fs) != N: sys.exit(f"{c['id']}: {len(fs)} frames")
+        if len(fs) != c.get("frames", N): sys.exit(f"{c['id']}: {len(fs)} frames")
         entry = {"sourceSha1": pc.sha1(path), "frames": len(fs)}
         color = os.path.join(OUT, "color", c["id"] + ".mp4"); video(fs, color, "640:480", 16, "slow")
         entry.update(colorMp4Sha256=pc.sha(color), colorMp4Bytes=os.path.getsize(color))
@@ -83,7 +92,7 @@ def main():
             grey = [cv2.cvtColor(cv2.resize(im, (pc.W, pc.H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).tobytes() for im in fs]
             z = os.path.join(OUT, c["id"] + ".zip")
             pc.write_bundle(z, dict(id=c["id"], title=s["title"], author=s["author"], license=s["license"], licenseUrl=s["licenseUrl"], page=s["page"],
-                                    startS=round(c["startFrame"] / 30, 1), durationS=N / 30), grey, 1920, 1080)
+                                    startS=round(c["startFrame"] / 30, 1), durationS=len(fs) / 30), grey, 1920, 1080)
             entry.update(bundleSha256=pc.sha(z), bytes=os.path.getsize(z))
         lock["clips"][c["id"]] = entry; print(c["id"], entry)
     if a.cmd == "convert":

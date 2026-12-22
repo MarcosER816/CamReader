@@ -53,6 +53,14 @@
       "colorMp4Bytes": 2804925,
       "bundleSha256": "f69b9ca817f73565802fd7b0d891f6b3400f4e6b7d451e207203398d407a5351",
       "bytes": 14021604
+    },
+    "still_transit": {
+      "sourceSha1": "7540fbc07b83a3d2bb1dc6252e4fc2ed2f94134e",
+      "frames": 360,
+      "colorMp4Sha256": "0947a5c152bc1b93b723f608edd0920c956d2898a8297c7f6d1f1221edea8c26",
+      "colorMp4Bytes": 2411518,
+      "bundleSha256": "df22568f3f275fe1cc052e7f92b53a9769ff7b1b2ed46fa275137ebbe4a59d0b",
+      "bytes": 20812366
     }
   },
   "tool": "tools/window_clips.py"

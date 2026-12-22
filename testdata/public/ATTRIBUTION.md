@@ -15,6 +15,8 @@ Each clip exists twice, from the same excerpt:
 `detections/<id>.json` (Phase 3, D-044) holds no images: the shipped models' detections and scene maps for every frame of
 `color/<id>.mp4`, written by `models/detect_clips.py` for the offline replay test (since D-061 from a score of 0.10, as in the
 app). `detections_full/<id>.json` (D-061): the same from the app's full-size detector.
+`who/` and `who_full/` (D-064): for the people among those boxes, the 512 numbers by which the app's network tells people apart
+(`models/who_looks.py`).
 
 `reference/<id>.json` (D-059) holds no images either: objects found by a far larger detector (YOLO26x), linked over time,
 labelled by eye as moving or still, links that had jumped to somebody else repaired in D-061; the yardstick for tracking and photos (`tools/bench/objects.py`).

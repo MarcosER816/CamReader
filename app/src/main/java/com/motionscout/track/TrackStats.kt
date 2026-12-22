@@ -20,6 +20,8 @@ class TrackStats(private val keep: Int = 1800) {
     var reacquired = 0L; internal set
     /** D-061: found again after passing behind something ([TrackerConfig.refindS]). */
     var refoundBehind = 0L; internal set
+    /** D-064: ... of them, from a new track that had taken their box ([TrackerConfig.refindYoungS]). */
+    var youngMerged = 0L; internal set
     /** D-061: pairs that had swapped numbers while crossing and got them back. */
     var swapsUndone = 0L; internal set
     var gateMatches = 0L; internal set

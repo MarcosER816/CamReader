@@ -33,7 +33,7 @@ internal fun tuned(set: String): Triple<TrackerConfig, FollowConfig, UnknownConf
             "scE" -> f = f.copy(still = f.still.copy(edgePx = d)); "scC" -> f = f.copy(still = f.still.copy(chroma = d)); "scB" -> f = f.copy(still = f.still.copy(absorbFrames = d.toInt()))
             "thS" -> f = f.copy(thereShare = d); "thL" -> f = f.copy(thereLeast = d); "thT" -> f = f.copy(thereS = d)
             "thM" -> f = f.copy(thereStep = d); "cvS" -> f = f.copy(coverS = d); "cvA" -> f = f.copy(coverAlive = d > 0); "thR" -> f = f.copy(thereLeft = d); "th1" -> f = f.copy(thereOnce = d > 0)
-            "who" -> f = f.copy(tracker = f.tracker.copy(whoCost = d)); "whB" -> f = f.copy(tracker = f.tracker.copy(whoBack = d)); "whK" -> f = f.copy(tracker = f.tracker.copy(whoKeep = d)); "kph" -> f = f.copy(tracker = f.tracker.copy(keepPerHit = d)); "set" -> f = f.copy(settledShare = d); "whM" -> f = f.copy(tracker = f.tracker.copy(whoKeepMet = d)); "whS" -> f = f.copy(tracker = f.tracker.copy(whoSwap = d)); "whN" -> f = f.copy(tracker = f.tracker.copy(whoLooks = d.toInt()))
+            "who" -> f = f.copy(tracker = f.tracker.copy(whoCost = d)); "whB" -> f = f.copy(tracker = f.tracker.copy(whoBack = d)); "whK" -> f = f.copy(tracker = f.tracker.copy(whoKeep = d)); "kph" -> f = f.copy(tracker = f.tracker.copy(keepPerHit = d)); "set" -> f = f.copy(settledShare = d); "rfy" -> f = f.copy(tracker = f.tracker.copy(refindYoungS = d)); "hom" -> f = f.copy(homes = d > 0); "scF" -> f = f.copy(sceneFixed = d); "thW" -> f = f.copy(thereSameWay = d); "thE" -> f = f.copy(thereSame = d); "frm" -> f = f.copy(still = f.still.copy(firmPx = d)); "seT" -> f = f.copy(settledThing = d); "whM" -> f = f.copy(tracker = f.tracker.copy(whoKeepMet = d)); "whS" -> f = f.copy(tracker = f.tracker.copy(whoSwap = d)); "whN" -> f = f.copy(tracker = f.tracker.copy(whoLooks = d.toInt()))
             "nws" -> f = f.copy(newScore = d)
             "nw" -> f = f.copy(newShare = d); "nwt" -> f = f.copy(newThingShare = d); "nwl" -> f = f.copy(newLooks = d.toInt())
             "rfk" -> f = f.copy(tracker = f.tracker.copy(refindLook = d))
@@ -112,7 +112,7 @@ object FollowReplay {
     /** The sizes in camera px for a replay's smaller pictures (the phone's are 1280 px wide). Until D-062 a replay's "crop" was the whole picture. */
     private fun SchedulerConfig.forWidth(w: Int): SchedulerConfig { val k = 1280 / w; return copy(smallSidePx = smallSidePx / k, cropSide = cropSide / k) }
 
-    /** D-064, local: the network's looks of the recorded detections (tools/bench/who.py), by frame: boxes in work px (edges) and the look. */
+    /** D-064: the network's looks of the recorded detections (models/who_looks.py), by frame: boxes in work px (edges) and the look. */
     class Who(val of: List<List<Pair<DoubleArray, FloatArray>>>, private val most: Int = 99) {
         private var turn = 0
         fun atMost(n: Int) = Who(of, n)
@@ -126,7 +126,7 @@ object FollowReplay {
             fun read(json: List<JsonObject>, bin: List<File>): Who {
                 val out = ArrayList<ArrayList<Pair<DoubleArray, FloatArray>>>()
                 for ((j, f) in json.zip(bin)) {
-                    val b = f.readBytes(); var at = 0; val k = 320.0 / j.getValue("width").jsonPrimitive.content.toDouble()
+                    val b = if (f.name.endsWith(".gz")) java.util.zip.GZIPInputStream(f.inputStream()).use { it.readBytes() } else f.readBytes(); var at = 0; val k = 320.0 / j.getValue("width").jsonPrimitive.content.toDouble()
                     for ((i, dets) in j.getValue("detections").jsonArray.withIndex()) {
                         while (out.size <= i) out.add(ArrayList())
                         for (d in dets.jsonArray) if (b[at++] != 0.toByte()) {

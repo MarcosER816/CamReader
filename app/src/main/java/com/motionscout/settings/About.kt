@@ -37,6 +37,8 @@ object About {
             "AGPL-3.0; trained on ADE20K, whose terms are UNVERIFIED", "https://docs.ultralytics.com/tasks/semantic"),
         Credit("mobilenet_v3_small_embedder.tflite (appearance)", "MediaPipe image embedder, float32",
             "Apache-2.0 (in the file's metadata)", "https://ai.google.dev/edge/mediapipe/solutions/vision/image_embedder"),
+        Credit("osnet_x0_25_msmt17.tflite (who is who)", "OSNet x0.25, MSMT17 (K. Zhou, torchreid)",
+            "MIT; trained on MSMT17, a data set for research", "https://huggingface.co/kaiyangzhou/osnet"),
     )
 
     const val PRIVACY = "No network permission: frames, photos and logs stay on this phone. Nothing is uploaded. " +

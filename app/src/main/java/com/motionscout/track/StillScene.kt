@@ -11,6 +11,9 @@ data class StillConfig(
     val enabled: Boolean = true,
     /** The camera stands while the picture is at most this far (px, its corners) from where the scene was learned; further: the scene is learned anew. */
     val maxShiftPx: Double = 24.0,
+    /** At most this far (px), and no more than [firmChanged] of what is beside the followed things different, since the scene was learned [minAge] frames ago or more: the camera does not travel, whatever the flow says ([StillScene.firm]). */
+    val firmPx: Double = 2.0,
+    val firmChanged: Double = 0.2,
     /** ... and went at most this far in this frame. */
     val maxStepPx: Double = 1.5,
     /** Frames the scene has to be known before it is believed. */
@@ -78,6 +81,8 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
     private var w = 0; private var h = 0
     private var bg = FloatArray(0); private var bu = FloatArray(0); private var bv = FloatArray(0)
     private var noise = FloatArray(0); private var cand = FloatArray(0); private var candN = ShortArray(0); private var grad = FloatArray(0)
+    /** This frame moved back onto the scene, what of it lies in the picture, and what is not to be learned: kept between frames, so that nothing is allocated. */
+    private var nowY = FloatArray(0); private var nowU = FloatArray(0); private var nowV = FloatArray(0); private var inPicture = BooleanArray(0); private var keep = BooleanArray(0)
     /** Scene → current picture. */
     private var toNow: DoubleArray? = null
     private var age = 0
@@ -85,25 +90,33 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
     var restarts = 0; private set
     var changed = 0.0; private set
 
-    fun reset() { age = 0; toNow = null }
+    /**
+     * The camera has not gone anywhere for [StillConfig.minAge] frames or more: the picture still lies where the scene was learned. Surer than
+     * the background's flow ([TravelSense]) and the epipole, which big people walking through the picture deceive for a second and more.
+     */
+    var firm = false; private set
+
+    fun reset() { age = 0; toNow = null; firm = false }
 
     /**
      * Next frame: [img] (grey) and [chroma] (U, then V; null: grey only) of [width] × [height] px; [m] moves the last frame's picture to this
-     * one (null: it did not move); [stands]: the camera does not travel. [kept]: boxes (x, y, w, h) that are not learned as scene.
+     * one (null: it did not move); [stands]: this is the view the scene belongs to (the same zoom); [claimed]: the camera is said to travel, which
+     * counts unless the picture is [firm]. [kept]: boxes (x, y, w, h) that are not learned as scene.
      * Null while the camera moves or the scene is not known yet.
      */
-    fun onFrame(img: ByteArray?, chroma: ByteArray?, width: Int, height: Int, m: DoubleArray?, stands: Boolean, kept: List<DoubleArray>): View? {
+    fun onFrame(img: ByteArray?, chroma: ByteArray?, width: Int, height: Int, m: DoubleArray?, stands: Boolean, kept: List<DoubleArray>, claimed: Boolean = false): View? {
         if (!cfg.enabled) return null
         if (img == null || img.size != width * height || !stands) { reset(); return null }
         if (width != w || height != h) { reset(); w = width; h = height }
         val colour = chroma?.takeIf { it.size == 2 * w * h && cfg.chroma > 0 }
-        val step = if (m == null) 0.0 else shift(m)
-        if (age > 0) follow(img, m.takeIf { step > STILL_PX })
-        val off = toNow?.let(::shift) ?: 0.0
-        if (age == 0 || off > cfg.maxShiftPx || (colour != null) != bu.isNotEmpty()) { learn(img, colour); return null }
+        val before = toNow
+        if (age > 0) follow(img, m?.takeIf { shift(it) > STILL_PX })
+        val off = toNow?.let(::shift) ?: 0.0; val step = if (toNow === before) 0.0 else apart(before, toNow)
+        if (age == 0 || off > (if (claimed) cfg.firmPx else cfg.maxShiftPx) || (colour != null) != bu.isNotEmpty()) { learn(img, colour); return null }
         val t = toNow?.takeIf { off > STILL_PX }
-        val n = w * h; val cur = FloatArray(n); val known = if (t == null) null else BooleanArray(n)
-        val cu = if (colour != null) FloatArray(n) else null; val cv = if (colour != null) FloatArray(n) else null
+        val n = w * h; if (nowY.size != n) { nowY = FloatArray(n); nowU = FloatArray(n); nowV = FloatArray(n); inPicture = BooleanArray(n); keep = BooleanArray(n) }
+        val cur = nowY; val known = if (t == null) null else inPicture.also { it.fill(false) }
+        val cu = if (colour != null) nowU else null; val cv = if (colour != null) nowV else null
         if (t == null) for (i in 0 until n) { cur[i] = (img[i].toInt() and 255).toFloat(); if (colour != null) { cu!![i] = (colour[i].toInt() and 255).toFloat(); cv!![i] = (colour[n + i].toInt() and 255).toFloat() } }
         else for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x; val d = t[6] * x + t[7] * y + t[8]; val u = (t[0] * x + t[1] * y + t[2]) / d; val v = (t[3] * x + t[4] * y + t[5]) / d
@@ -115,16 +128,16 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
         }
         // the light of the whole picture (exposure): its median difference
         val g = offset(cur, known)
-        val mask = ByteArray(n); var on = 0; var all = 0
+        val mask = ByteArray(n); var on = 0; var all = 0; var beside = 0; var besideOn = 0
         val edge = (if (t == null) EDGE_STILL else cfg.edgePx).toFloat(); val least = cfg.minDiff.toFloat(); val gain = cfg.noiseGain.toFloat(); val cw = cfg.chroma.toFloat()
-        val hold = BooleanArray(n); for (b in kept) protect(b, hold)
+        val hold = keep; hold.fill(false); for (b in kept) protect(b, hold)
         for (i in 0 until n) {
             if (known != null && !known[i]) { mask[i] = -1; continue }
-            all++
+            all++; val free = !hold[i]; if (free) beside++
             val c = cur[i] - g; var d = abs(c - bg[i])
             if (cu != null) d += cw * (abs(cu[i] - bu[i]) + abs(cv!![i] - bv[i])) * 0.5f
             if (d > least + gain * noise[i] + edge * grad[i]) {
-                mask[i] = 1; on++
+                mask[i] = 1; on++; if (free) besideOn++
                 if (abs(c - cand[i]) <= SAME) { if (candN[i] < Short.MAX_VALUE) candN[i]++; cand[i] += (c - cand[i]) * 0.1f } else { cand[i] = c; candN[i] = 0 }
                 if (candN[i] >= cfg.absorbFrames && !hold[i]) { bg[i] = cand[i]; candN[i] = 0; if (cu != null) { bu[i] = cu[i]; bv[i] = cv!![i] } }
             } else {
@@ -133,10 +146,11 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
                 bg[i] += LEARN * (c - bg[i]); if (cu != null) { bu[i] += LEARN * (cu[i] - bu[i]); bv[i] += LEARN * (cv!![i] - bv[i]) }
             }
         }
-        changed = on.toDouble() / max(1, all)
-        if (changed > cfg.maxChanged) { learn(img, colour); return null }
+        changed = on.toDouble() / max(1, all); val still = beside > BESIDE * all && besideOn <= cfg.firmChanged * beside
+        if (changed > cfg.maxChanged || claimed && !still) { learn(img, colour); return null }
         if (++age % 10 == 0) edges()
-        return if (age < cfg.minAge || step > cfg.maxStepPx) null else View(mask, w, h, t?.let { SmallMat.inv(it, 3) }, age)
+        firm = age >= cfg.minAge && off <= cfg.firmPx && still
+        return if (age < cfg.minAge || step > cfg.maxStepPx || claimed && !firm) null else View(mask, w, h, t?.let { SmallMat.inv(it, 3) }, age)
     }
 
     /**
@@ -184,11 +198,13 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
 
     private fun learn(img: ByteArray, colour: ByteArray?) {
         val n = w * h; if (age > 0) restarts++
-        bg = FloatArray(n) { (img[it].toInt() and 255).toFloat() }
-        bu = if (colour == null) FloatArray(0) else FloatArray(n) { (colour[it].toInt() and 255).toFloat() }
-        bv = if (colour == null) FloatArray(0) else FloatArray(n) { (colour[n + it].toInt() and 255).toFloat() }
-        noise = FloatArray(n) { 1f }; cand = bg.copyOf(); candN = ShortArray(n); grad = FloatArray(n)
-        toNow = null; age = 1; edges()
+        // while the camera travels this happens at every frame: the arrays are used again
+        if (bg.size != n) { bg = FloatArray(n); noise = FloatArray(n); cand = FloatArray(n); candN = ShortArray(n); grad = FloatArray(n) }
+        val c = if (colour == null) 0 else n; if (bu.size != c) { bu = FloatArray(c); bv = FloatArray(c) }
+        for (i in 0 until n) bg[i] = (img[i].toInt() and 255).toFloat()
+        if (colour != null) for (i in 0 until n) { bu[i] = (colour[i].toInt() and 255).toFloat(); bv[i] = (colour[n + i].toInt() and 255).toFloat() }
+        noise.fill(1f); bg.copyInto(cand); candN.fill(0)
+        toNow = null; age = 1; firm = false; edges()
     }
 
     /** Grey levels per px of the learned scene. */
@@ -210,6 +226,15 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
         for (y in max(0, (cy - rh).toInt())..min(h - 1, (cy + rh).toInt())) for (x in max(0, (cx - rw).toInt())..min(w - 1, (cx + rw).toInt())) hold[y * w + x] = true
     }
 
+    /** The farthest two ways of moving the picture (null: not at all) put one of its corners apart (px). */
+    private fun apart(a: DoubleArray?, b: DoubleArray?): Double {
+        var s = 0.0
+        for (x in doubleArrayOf(0.0, w.toDouble())) for (y in doubleArrayOf(0.0, h.toDouble())) {
+            val p = if (a == null) x to y else BlobAssociator.apply(a, x, y); val q = if (b == null) x to y else BlobAssociator.apply(b, x, y); s = max(s, hypot(p.first - q.first, p.second - q.second))
+        }
+        return s
+    }
+
     /** The farthest a corner of the picture goes with [m] (px). */
     private fun shift(m: DoubleArray): Double {
         var s = 0.0
@@ -223,6 +248,8 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
         /** Grey levels by which the camera's motion has to fit the scene better than none. */
         const val SURE = 0.05
         const val EDGE_STILL = 0.12
+        /** This share of the picture has to be free of followed things to tell whether the camera stands. */
+        const val BESIDE = 0.3
         const val LEARN = 0.04f
         /** Grey levels a pixel may differ from frame to frame and still show the same thing. */
         const val SAME = 6f

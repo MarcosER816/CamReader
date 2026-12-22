@@ -91,16 +91,39 @@ class StillCameraTest {
         assertNotNull(v); assertTrue(v!!.share(30.0, 40.0, 80.0, 150.0)!! < 0.03)
     }
 
+    /**
+     * Big people walking through the picture make its flow and its epipole look like those of a walking camera. The picture itself says that
+     * the camera stands: it still lies where it lay. A camera that does walk is never taken for one that stands.
+     */
+    @Test fun thePictureItselfTellsThatTheCameraStands() {
+        val s = StillScene(); var known = 0
+        for (f in 0 until 120) { val big = B(-60.0 + 3 * f, 20.0, 70.0, 200.0, 230); if (s.onFrame(picture(listOf(big), f), null, w, h, null, true, listOf(doubleArrayOf(big.x, big.y, big.w, big.h)), claimed = f >= 40) != null && f >= 40) known++ }
+        val walks = StillScene(); var firm = 0
+        for (f in 0 until 120) { walks.onFrame(picture(emptyList(), f, 0.8 * f), null, w, h, shift(0.8, 0.0), true, emptyList(), claimed = true); if (walks.firm) firm++ }
+        // it stood for 2 s and then goes
+        val goes = StillScene(); var after = 0
+        for (f in 0 until 100) { val x = maxOf(0, f - 60) * 0.8; goes.onFrame(picture(emptyList(), f, x), null, w, h, if (f > 60) shift(0.8, 0.0) else null, true, emptyList(), claimed = f > 60); if (f > 60 && goes.firm) after++ }
+        println("a standing camera said to travel for 80 frames: scene known on $known of them; a walking one taken for standing on $firm of 120; one that starts to walk still for $after frames")
+        assertEquals(80, known); assertEquals(0, firm); assertTrue(after <= 4)
+    }
+
+    /** What it costs per frame (printed only: this computer, not the phone). */
+    @Test fun timePerFrame() {
+        val p = List(8) { picture(listOf(B(100.0 + it, 90.0, 18.0, 45.0, 235)), it) }; val c = ByteArray(2 * w * h) { (120 + it % 5).toByte() }
+        fun median(m: DoubleArray?, claimed: Boolean): Double { val s = StillScene(); val t = List(400) { f -> val a = System.nanoTime(); s.onFrame(p[f % 8], c, w, h, m, true, emptyList(), claimed); (System.nanoTime() - a) / 1e6 }; return t.drop(200).sorted()[100] }
+        println(String.format(Locale.US, "the scene, one 320x240 frame with colour (median, desktop JVM): %.2f ms standing, %.2f ms held in the hand, %.2f ms while the camera travels", median(null, false), median(shift(0.2, 0.0), false), median(shift(3.0, 0.0), true)))
+    }
+
     // ---- the follower with it
 
-    /** Plays [at] (every frame a pass); [turned]: the picture lies on its side, as the phone's; what comes out is upright again: number → box (x, y, w, h). */
-    private fun play(frames: Int, cfg: FollowConfig = FollowConfig(), turned: Boolean = false, at: (Int) -> List<B>, look: (Int, Map<Int, DoubleArray>) -> Unit): ObjectFollower {
+    /** Plays [at] (every frame a pass); [found]: what the detector says is there; [turned]: the picture lies on its side, as the phone's; what comes out is upright again: number → box (x, y, w, h). */
+    private fun play(frames: Int, cfg: FollowConfig = FollowConfig(), turned: Boolean = false, at: (Int) -> List<B>, found: (Int) -> List<B> = at, look: (Int, Map<Int, DoubleArray>) -> Unit): ObjectFollower {
         val o = ObjectFollower(cfg); if (turned) o.up = Up.of(90)
         for (f in 0 until frames) {
             val s = at(f); val p = picture(s, f); var fl = flow(s)
             if (turned) { val st = MotionResult.FLOW_STEP; val gw = w / st; val gh = h / st; val t = FloatArray(fl.size); for (j in 0 until gh) for (i in 0 until gw) { val a = 2 * (j * gw + i); val b = 2 * ((gw - 1 - i) * gh + j); t[b] = fl[a + 1]; t[b + 1] = -fl[a] }; fl = t }
             o.onFrame(f * dt, null, null, fl, false, if (turned) h else w, if (turned) w else h, null, work = if (turned) FollowReplay.onItsSide(p, w, h) else p)
-            val d = s.filter { it.seen }.map { if (turned) DetectedBox(it.y, w - it.x - it.w, it.y + it.h, w - it.x, 0.8, it.kind, it.who) else DetectedBox(it.x, it.y, it.x + it.w, it.y + it.h, 0.8, it.kind, it.who) }
+            val d = found(f).filter { it.seen }.map { if (turned) DetectedBox(it.y, w - it.x - it.w, it.y + it.h, w - it.x, 0.8, it.kind, it.who) else DetectedBox(it.x, it.y, it.x + it.w, it.y + it.h, 0.8, it.kind, it.who) }
             o.onPass(DetectorPass(f * dt, d, doubleArrayOf(0.0, 0.0, if (turned) h.toDouble() else w.toDouble(), if (turned) w.toDouble() else h.toDouble())))
             look(f, o.now(f * dt).filter { it.moves && it.out.seen }.associate { n -> n.out.let { it.id to if (turned) doubleArrayOf(w - it.y - it.h, it.x, it.h, it.w) else doubleArrayOf(it.x, it.y, it.w, it.h) } })
         }
@@ -120,6 +143,61 @@ class StillCameraTest {
         assertEquals(90, a.first); assertEquals(1, a.second.size); assertTrue("it needs the rule", b.first < 45); assertTrue("gone at once", g.first <= 2)
     }
 
+    /**
+     * Somebody who has stood there since the scene was learned is a part of it, so nothing differs where they stand: they waved, are shown, and the
+     * detector loses them. As long as nothing changes there they are still there; when they go, the box goes.
+     */
+    @Test fun somebodyWhoIsPartOfTheSceneAndIsLostOnTheSpotKeepsTheirBox() {
+        fun shown(cfg: FollowConfig, leaves: Boolean): Int {
+            var n = 0
+            play(180, cfg, at = { f -> val x = 150.0 + 4 * kotlin.math.sin(((f - 20) / 10.0).coerceIn(0.0, 2 * Math.PI)); if (leaves && f >= 90) emptyList() else listOf(B(x, 80.0, 18.0, 46.0, 230, if (f in 20..50) 0.8 else 0.0, seen = f < 90)) }) { f, now ->
+                if (f in 90..179 && now.values.any { abs(it[0] - 150) < 4 && abs(it[1] - 80) < 4 }) n++ }
+            return n
+        }
+        val c = FollowConfig(); val stays = shown(c, false); val without = shown(c.copy(thereSame = 0.0), false); val gone = shown(c, true)
+        println("part of the scene, not detected for 90 frames: box on $stays of them (without the rule $without); gone from the picture: $gone")
+        assertEquals(90, stays); assertTrue("it needs the rule", without < 45); assertTrue("gone soon", gone <= 8)
+    }
+
+    /**
+     * A pole on the camera, which turns slowly (0.4 px a frame): what stood behind the pole comes out. The place was pole when the scene was learned, so
+     * somebody who stands there would look like somebody who came. With this much fixed to the camera there is a scene only while the camera stands.
+     */
+    @Test fun whoStoodBehindAPoleOnTheCameraIsNotNew() {
+        val pole = 141..179
+        fun shown(cfg: FollowConfig, walks: Double = 0.0): Boolean {
+            val o = ObjectFollower(cfg); val map = com.motionscout.motion.AttachedMap(r2 = UnknownConfig().fixedRatio); val e = 0.4; var any = false
+            val st = com.motionscout.motion.MotionResult.FLOW_STEP; val gw = 320 / st
+            for (f in 0 until 80) {
+                val px = 163.0 + (e + walks) * f; val seen = maxOf(px, 180.0)..(px + 16)
+                val img = ByteArray(320 * 240) { i ->
+                    val x = i % 320; val y = i / 320
+                    (if (x in pole) 70 + (x - 141) * 2 else if (x + 0.5 in px..px + 16.0 && y in 80..123) 210 else (125 + 30 * kotlin.math.sin((x - e * f) * 0.35) + 20 * kotlin.math.sin((x - e * f) * 0.11 + y * 0.2)).toInt()).toByte()
+                }
+                val flow = FloatArray(2 * gw * (240 / st)); for (j in 0 until 240 / st) for (i in 0 until gw) if (i * st in pole) flow[2 * (j * gw + i)] = (-e).toFloat()
+                val h = if (f == 0) null else doubleArrayOf(1.0, 0.0, e, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+                if (h != null) map.onFrame(flow, h, 320, 240)
+                o.onFrame(f * 33_333_333L, h, null, flow, false, 320, 240, null, work = img, attached = map)
+                val w = seen.endInclusive - seen.start
+                o.onPass(DetectorPass(f * 33_333_333L, if (w < 8) emptyList() else listOf(DetectedBox(seen.start, 80.0, seen.endInclusive, 124.0, 0.8, ObjectKind.PERSON)), doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                any = any || o.now(f * 33_333_333L).any { it.moves }
+            }
+            return any
+        }
+        val c = FollowConfig(); val now = shown(c); val before = shown(c.copy(sceneFixed = 1.0)); val walker = shown(c, 1.5)
+        println("standing behind a pole on the camera, which turns: shown $now; without the rule $before; somebody who walks out from there: $walker")
+        assertTrue(!now); assertTrue("it needs the rule", before); assertTrue("walks", walker)
+    }
+
+    /** Somebody who was there when the scene was learned takes a step and is gone (through a door): the wall behind them is new to the scene, but it is not them. */
+    @Test fun thePlaceSomebodyLeftIsNotTakenForThem() {
+        fun shown(cfg: FollowConfig): Int {
+            var n = 0; play(200, cfg, at = { f -> if (f >= 48) emptyList() else listOf(B(100.0 + maxOf(0, f - 40) * 1.2, 80.0, 18.0, 46.0, 230, if (f > 40) 1.2 else 0.0)) }) { f, now -> if (f >= 48 && now.isNotEmpty()) n++ }; return n
+        }
+        val c = FollowConfig().copy(stillMovePx = 0.5, stillMoveSizes = 0.05, aliveFlowPx = 0.1); val now = shown(c); val before = shown(c.copy(homes = false))
+        println("walked off from a place that was part of the scene: box on the empty place for $now frames; without the rule $before"); assertTrue(now <= 15); assertTrue("it needs the rule", before > 40)
+    }
+
     /** Somebody steps in from behind a door and stands there at once: new in the scene, so they are shown. Somebody who stood there from the start is not (Mark: "No"). */
     @Test fun whoComesInAndStopsIsShownAndWhoStoodThereIsNot() {
         fun shown(from: Int, cfg: FollowConfig = FollowConfig()): Int { var n = 0; play(90, cfg, at = { f -> if (f < from) emptyList() else listOf(B(150.0, 80.0, 18.0, 46.0, 230)) }) { _, now -> if (now.isNotEmpty()) n++ }; return n }
@@ -135,6 +213,16 @@ class StillCameraTest {
         }
         val c = FollowConfig(); val now = shown(c); val before = shown(c.copy(settledShare = 0.0, agree = 0.0))
         println("a parked car with flow on it: shown on $now frames; without asking the scene $before"); assertEquals(0, now); assertTrue("it needs the rule", before > 0)
+    }
+
+    /** Parked cars side by side: the detector's box jumps from one to a piece of the next (a real clip, D-064). Nothing there differs from the scene: no box. */
+    @Test fun aBoxThatJumpsBetweenParkedCarsIsNoMovingCar() {
+        fun shown(cfg: FollowConfig): Int {
+            var n = 0; val cars = listOf(B(130.0, 100.0, 38.0, 18.0, 60, kind = ObjectKind.VEHICLE), B(169.0, 100.0, 38.0, 18.0, 210, kind = ObjectKind.VEHICLE))
+            play(200, cfg, at = { cars }, found = { f -> listOf(B(130.0 + minOf(maxOf(0, f - 40), 26), 100.0, 40.0, 18.0, 0, kind = ObjectKind.VEHICLE)) }) { _, now -> if (now.isNotEmpty()) n++ }; return n
+        }
+        val c = FollowConfig(); val now = shown(c); val before = shown(c.copy(settledShare = 0.0, settledThing = 0.0))
+        println("a box that slides from one parked car to the next: shown on $now frames; without asking the scene $before"); assertEquals(0, now); assertTrue("it needs the rule", before > 0)
     }
 
     /** A detection that flashes up twice is not kept as somebody lost for seconds: who comes past there later is somebody new. */
