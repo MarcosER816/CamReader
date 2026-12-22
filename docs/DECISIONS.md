@@ -2089,3 +2089,6 @@ The replay has no look-alike check (the gallery on the phone does), no real came
 **Limits:** whether the phone's main lens gives real detail from a zoom without a lens change (sensor crop) is not known; such
 zooms on the ultrawide are certainly useless. Stills of a burst are 0.2–0.4 s apart (C2). A person with a bicycle counts once,
 under "person".
+
+**CI:** 0.9.7 (`a3a863b`, D-059 and D-060) run 50955584389 green, 346 tests; 0.9.8 (`e6b7fad`, item 11) run 50956757560
+green, 348 tests.
