@@ -275,6 +275,13 @@ how many; boxes on the post yes / no; standing people boxed yes / no.
 
 **Paste back (H5):** boxed while walking behind them yes / late / no; how many of ten; empty boxes yes / no; `unanswered`.
 
+**H6 — Who is who, in colour (new in 0.9.11, D-063).** `Detect` on, `Det GPU`.
+1. Two or three people in different clothes walk past each other a few times, and behind a post or a car. How often does a number go to
+   somebody else, or change?
+2. The same person: let the app zoom in for the photo and back. The same number afterwards?
+
+**Paste back (H6):** changes of number: how many in how many crossings; same number after the zoom yes / no.
+
 ## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
 What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for
 example `#3 person 12.4±0.9m` (straight-line distance from the phone and 1 σ). Two HUD lines:

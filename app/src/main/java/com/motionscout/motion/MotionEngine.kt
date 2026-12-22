@@ -261,6 +261,7 @@ class MotionEngine(
         result.rotationH = gyroArr
         result.segment = segment
         result.work = ByteArray(curr.cols() * curr.rows()).also { curr.get(0, 0, it) } // D-055: the tracker's appearance hold
+        result.chroma = WorkChroma.of(f, curr.cols(), curr.rows()) // D-063: who is who, in colour
         // none without a camera motion (too few features): the arrays then hold nothing, or an older frame
         result.flow = if (result.ego.method == EgoMethod.NONE || rx.size != result.width * result.height) null else flowGrid(result.width, result.height) // D-059: does a detected object move against what is beside it?
         attached.onFrame(result.flow, result.ego.h.takeIf { it.size == 9 }?.toDoubleArray(), result.width, result.height)

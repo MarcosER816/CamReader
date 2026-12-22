@@ -137,6 +137,13 @@ data class TrackerConfig(
     val swapMargin: Double = 0.1,
     /** D-062: with [hold] off: how much the picture still looks like a track that was missed is measured ([lookOf]), nothing else. */
     val lookAtMiss: Boolean = false,
+    /**
+     * D-063: an object not found for over [LOST_FRAMES] updates is matched by its look too, when that look has colour
+     * ([BodyLook]): this much cost per unlikeness (0..1). In grey, or for objects seen just before, it gained nothing.
+     */
+    val lostLook: Double = 0.0,
+    /** D-063: ... and what comes out from behind something ([refindS]) looks at least this much like it in colour. */
+    val refindLook: Double = 0.0,
 )
 
 /**
@@ -369,6 +376,9 @@ class ObjectTracker(
 
     /** A new camera segment: tracks and the recently-deleted list (boxes of the old view) go. Ids keep counting. */
     fun reset() { tracks.clear(); recentlyGone.clear(); lastT = Long.MIN_VALUE }
+
+    /** D-063: keeps only the grey part of the learned looks; the next look in colour starts them anew. */
+    fun forgetColour() { for (t in tracks) t.body?.takeIf { it.size > 2 * BodyLook.LEVELS }?.let { t.body = it.copyOf(2 * BodyLook.LEVELS) } }
 
     /** D-061: pairs of tracks that got their numbers back in the last update ([TrackerConfig.swapLooks]). */
     var swapped: List<Pair<Int, Int>> = emptyList(); private set
@@ -818,6 +828,15 @@ class ObjectTracker(
         return cfg.inertia * (PI / 2 - acos(cosA)) / PI
     }
 
+    /** D-063: how much a box looks like [tr], 0..1; null: not both have a look in colour. */
+    private fun likeInColour(tr: Track, o: Observation): Double? {
+        val a = tr.body ?: return null; val b = o.look ?: return null
+        return if (tr.bodyN < 3 || min(a.size, b.size) <= 2 * BodyLook.LEVELS) null else BodyLook.like(a, b)
+    }
+
+    private fun unlike(tr: Track, o: Observation): Double =
+        if (cfg.lostLook <= 0 || tr.history.isEmpty() || frame - tr.history.last()[0].toLong() <= LOST_FRAMES) 0.0 else cfg.lostLook * (1 - (likeInColour(tr, o) ?: 1.0))
+
     private fun assign(ts: List<Track>, obs: List<Observation>, free: BooleanArray, recovery: Boolean) {
         val cols = obs.indices.filter { free[it] }
         if (ts.isEmpty() || cols.isEmpty()) return
@@ -830,12 +849,12 @@ class ObjectTracker(
                 val ov = iou(b, o)
                 val d = hypot(b[0] + b[2] / 2 - o.cx, b[1] + b[3] / 2 - o.cy) / max(o.size, sqrt(max(b[2] * b[3], 1e-6)))
                 if (ov < cfg.iouThreshold && d > OCR_NEAR_SIZES) continue
-                cost[i][jj] = 2 - ov - (1 - min(d, 1.0))
+                cost[i][jj] = 2 - ov - (1 - min(d, 1.0)) + unlike(tr, o)
             } else {
                 val ov = iou(predBox(tr), o)
                 val d2 = mahal(tr, o)
                 if (ov < cfg.iouThreshold && d2 > cfg.gateChi2) continue
-                cost[i][jj] = 3 - ov - max(0.0, 1 - d2 / cfg.gateChi2) - direction(tr, o)
+                cost[i][jj] = 3 - ov - max(0.0, 1 - d2 / cfg.gateChi2) - direction(tr, o) + unlike(tr, o)
             }
         }
         val a = BlobAssociator.hungarian(cost)
@@ -853,7 +872,7 @@ class ObjectTracker(
             val o = obs.getOrNull(tr.matched) ?: continue; val l = o.look ?: continue
             if (!o.alone || tr.met.isNotEmpty()) continue
             val b = tr.body
-            if (b == null) { tr.body = l.copyOf(); tr.bodyN = 1 } else { tr.bodyN++; val a = max(1f / tr.bodyN, LEARN); for (i in b.indices) b[i] += a * (l[i] - b[i]) }
+            if (b == null || b.size != l.size) { tr.body = l.copyOf(); tr.bodyN = 1 } else { tr.bodyN++; val a = max(1f / tr.bodyN, LEARN); for (i in b.indices) b[i] += a * (l[i] - b[i]) }
         }
     }
 
@@ -904,6 +923,7 @@ class ObjectTracker(
             for (j in obs.indices) {
                 val o = obs[j]
                 if (!free[j] || !o.mayStart || !kindOk(tr, o) || abs(ln(o.h / z[4])) > ln(cfg.refindHeight) || o.w > 1.6 * widest) continue
+                if (cfg.refindLook > 0 && (likeInColour(tr, o) ?: 1.0) < cfg.refindLook) continue
                 val ex = o.cx - z[1] - vx * t; val ey = o.cy - z[2] - vy * t
                 val along = abs(ex * ux + ey * uy) / (cfg.refindAlong * size + cfg.refindWay * way); val across = abs(ey * ux - ex * uy) / (cfg.refindAcross * size + 0.15 * way)
                 if (along <= 1 && across <= 1) pairs += Triple(hypot(along, across), tr, j)
@@ -924,6 +944,7 @@ class ObjectTracker(
         /** Two met when their boxes overlap by over this share of the smaller one. */
         const val MEET = 0.2
         const val FULL_SIDE = 0.8
+        const val LOST_FRAMES = 2
         const val NO = 1e6
         /** OCR also takes a box whose centre is within this many sizes of the last observation (small boxes have little IoU). */
         const val OCR_NEAR_SIZES = 0.5

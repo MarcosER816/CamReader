@@ -51,7 +51,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
         var restarted = false
         if (r.segment != segment) {
-            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); attached.reset(); travel.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0 }
+            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); attached.reset(); travel.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0; follower.forgetColour() }
             segment = r.segment; lastMap = emptyMap()
         } else if (sinceBridge < Int.MAX_VALUE) sinceBridge++
         // Phase 2's own motion is px per frame pair: px/s over that pair's interval.
@@ -79,7 +79,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         if (travel.onFrame(r.flow, r.width, r.height, things, attached, dt) || r.epipole != null || r.walking == true) lastTravelNs = r.timestampNs
         val travelling = lastTravelNs != Long.MIN_VALUE && r.timestampNs - lastTravelNs <= ObjectFollower.TRAVEL_HOLD_FRAMES * 33_333_333L
         attached.onFrame(r.flow, h, r.width, r.height)
-        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work, attached, dt)
+        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work, attached, dt, r.chroma)
         val tf = merge(mt, h, travelling, r.flow)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()

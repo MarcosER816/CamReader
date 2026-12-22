@@ -42,7 +42,7 @@ import java.util.concurrent.Executors
 
 /**
  * Survey camera: CameraX Preview + ImageAnalysis on the back logical camera at the survey zoom
- * (profile.zoomRatioMin = ultrawide, Phase 0 D-003). Every analysis image becomes a [Frame] (GRAY8 luma, or I420 while a colour clip records,
+ * (profile.zoomRatioMin = ultrawide, Phase 0 D-003). Every analysis image becomes a [Frame] (I420 colour while the detector runs or a colour clip records, else GRAY8 luma;
  * sensor orientation, SENSOR_TIMESTAMP) with its capture metadata and is published on [bus] from a
  * single analysis thread.
  */
@@ -360,7 +360,7 @@ class SurveyCamera(
             val w = img.width; val h = img.height
             analysisSize = Size(w, h)
             val (y, u, v) = img.planes
-            // Luma only unless a colour (FULL) clip is recording: motion analysis uses Y alone (D-036).
+            // Colour for the detector and for colour (FULL) clips; motion analysis uses Y alone (D-036).
             val colour = wantChroma()
             val data = if (colour) PlanePacker.toI420(
                 y.buffer, y.rowStride, y.pixelStride, u.buffer, u.rowStride, u.pixelStride,

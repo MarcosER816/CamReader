@@ -109,7 +109,7 @@ data class FollowConfig(
      * The object tracker: OC-SORT over the detections, one update per pass. Detector boxes are far steadier than motion
      * boxes (log-size noise ~0.05 against 0.12), so its filters follow them closely: a car coming fast keeps its box.
      */
-    val tracker: TrackerConfig = TrackerConfig(verify = false, hold = false, lookAtMiss = true, lookCheck = false, holdMinNcc = 0.75, holdMaxMovingFrames = 15, holdMaxS = 1.0, minHits = 3, maxLostS = 2.0, refindS = 5.0, swapLooks = 4, maxGapS = 1.0,
+    val tracker: TrackerConfig = TrackerConfig(verify = false, hold = false, lookAtMiss = true, lostLook = 2.0, refindLook = 0.9, lookCheck = false, holdMinNcc = 0.75, holdMaxMovingFrames = 15, holdMaxS = 1.0, minHits = 3, maxLostS = 2.0, refindS = 5.0, swapLooks = 4, maxGapS = 1.0,
         filter = FilterParams(sizeNoise = 0.06, sizeAccel = 0.5, aspectNoise = 0.05, aspectWalk = 0.6, cvAccel = 1.0)),
     /** An object no pass found for this long (s) is still drawn as seen: detectors blink. After that it is lost (kept [TrackerConfig.maxLostS]). */
     val blinkS: Double = 0.2,
@@ -233,7 +233,7 @@ data class FollowConfig(
  * and the camera's, so a late answer does not leave a box behind. Not thread-safe (the motion thread).
  */
 class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: TrackIds = TrackIds()) {
-    private class Step(val ts: Long, val h: DoubleArray?, val hSize: DoubleArray?, val flow: FloatArray?, val travelling: Boolean, val zoomedIn: Boolean, val epipole: DoubleArray?, val work: ByteArray?, val pace: Double)
+    private class Step(val ts: Long, val h: DoubleArray?, val hSize: DoubleArray?, val flow: FloatArray?, val travelling: Boolean, val zoomedIn: Boolean, val epipole: DoubleArray?, val work: ByteArray?, val pace: Double, var chroma: ByteArray?)
     /** D-061: what is fixed to the camera (a pole, handlebars). */
     private var fixed: AttachedMap? = null
     private class Obj {
@@ -277,13 +277,19 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
 
     fun reset() { tracker.reset(); steps.clear(); objs.clear(); shownAs.clear(); passNs = Long.MIN_VALUE; last = null }
 
+    /**
+     * D-063: another lens or zoom: it may show every colour differently (6 levels of U and V are enough for half of the people
+     * not to look like themselves), so what was learned of colours is dropped; the grey looks stay.
+     */
+    fun forgetColour() { tracker.forgetColour(); for (s in steps) s.chroma = null }
+
     /** The newest pass is at most [maxAgeS] old (else the detector is off, or far behind). */
     fun fresh(nowNs: Long, maxAgeS: Double = 1.0) = passNs != Long.MIN_VALUE && (nowNs - passNs) / 1e9 <= maxAgeS
 
     /** Every motion frame, before [now]: [h] and [hSize] move the last frame's picture to this one (null: did not move); [pairS]: the time between them. */
-    fun onFrame(ts: Long, h: DoubleArray?, hSize: DoubleArray?, flow: FloatArray?, travelling: Boolean, width: Int, height: Int, intrinsics: Intrinsics?, zoomedIn: Boolean = false, epipole: DoubleArray? = null, work: ByteArray? = null, attached: AttachedMap? = null, pairS: Double = FRAME_S) {
+    fun onFrame(ts: Long, h: DoubleArray?, hSize: DoubleArray?, flow: FloatArray?, travelling: Boolean, width: Int, height: Int, intrinsics: Intrinsics?, zoomedIn: Boolean = false, epipole: DoubleArray? = null, work: ByteArray? = null, attached: AttachedMap? = null, pairS: Double = FRAME_S, chroma: ByteArray? = null) {
         w = width; this.h = height; k = intrinsics; fixed = attached.takeIf { cfg.fixedAware }
-        steps.addLast(Step(ts, h, hSize, flow, travelling, zoomedIn, epipole, work, if (pairS > 0) (FRAME_S / pairS).coerceIn(0.1, 2.0) else 1.0))
+        steps.addLast(Step(ts, h, hSize, flow, travelling, zoomedIn, epipole, work, if (pairS > 0) (FRAME_S / pairS).coerceIn(0.1, 2.0) else 1.0, chroma))
         while (steps.size > cfg.keepFrames) steps.removeFirst()
         look(steps.last())
     }
@@ -346,7 +352,7 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
         // D-062: a box that ends at the edge of a crop, inside the picture, is a piece of something
         val boxes = dedupe(if (full) p.boxes else p.boxes.filterNot { cutBy(it, p.covered) })
         fun obs(b: DetectedBox) = Observation(b.x0, b.y0, b.w, b.h, kind = b.kind.ordinal, mayStart = b.score >= cfg.startScore && min(b.w, b.h) >= cfg.minSidePx,
-            look = if (cfg.tracker.swapLooks > 0) step.work?.let { BodyLook.of(it, w, h, b.x0, b.y0, b.w, b.h) } else null,
+            look = if (cfg.tracker.swapLooks > 0) step.work?.let { BodyLook.of(it, w, h, b.x0, b.y0, b.w, b.h, step.chroma) } else null,
             alone = boxes.none { it !== b && it.kind == b.kind && (min(it.x1, b.x1) - max(it.x0, b.x0)).coerceAtLeast(0.0) * (min(it.y1, b.y1) - max(it.y0, b.y0)).coerceAtLeast(0.0) > cfg.aloneShare * b.w * b.h })
         val strong = boxes.filter { it.score >= cfg.matchScore }; val weak = boxes.filter { it.score < cfg.matchScore }
         val cam = chain(passNs, p.atNs, false)

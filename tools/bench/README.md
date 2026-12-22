@@ -16,6 +16,7 @@ Logs: `tools/bench/build/logs/`. Everything in the bench: `./gradlew -p tools/be
 motion benchmarks). Local switches: `MOTIONSCOUT_DUMP=dir` (motion boxes as CSV), `MOTIONSCOUT_ORDER=farthest` (captures without "about to leave first"),
 `MOTIONSCOUT_CAPTURE_SEEDS=n` (more versions of each clip), `MOTIONSCOUT_FOLLOW=dir` with `MOTIONSCOUT_RUNS="name:every:late:[suffix]:[setting=value,…]"`
 (what the app shows, as CSV, for detection passes every n frames answering m frames late), `MOTIONSCOUT_SWEEP=1`.
+`tools/bench/chroma.py <dir>` writes the clips' colour for replays (`MOTIONSCOUT_CHROMA=<dir>`; the bundles are grey, D-063).
 `tools/bench/objects.py` scores photos and following against the reference objects.
 
 Not here: Compose UI and Robolectric tests. The full app build (`assembleDebug testDebugUnitTest lintDebug`) still

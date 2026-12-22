@@ -325,5 +325,17 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
   (0.9.9) 6 and 6"; a piece at a crop's edge; a small step with a steady camera; a car that grows in a queue; dropped frames.
   `TravelSenseTest` (3).
 - All 14 clips, four runs with boxes shifted by up to 0.1 px, both versions: D-062's table (local, `FollowReplayTest.dump`).
-- Code and CI: full test run and CI not recorded yet.
+- Code and CI: commit `036eb65`, CI run [51078789396](https://github.com/MarcosER816/CamReader/actions/runs/51078789396) green, both jobs
+  ("BUILD SUCCESSFUL in 21m 52s", "TOTAL tests: 376"). Before it, locally: all 64 classes of the light bench (342 tests), the app build,
+  31 app tests, lint 12 (baseline), 0 Kotlin warnings.
 - Not proven: anything on the phone (H5).
+
+## D-063 (0.9.11): who is who, in colour
+- `FollowRulesTest` (18, three new): "equally bright, red and blue: likeness in grey 1.00, in colour 0.33, one of each 1.00"; "found again
+  by the right person: with colour true, in grey false, without the look false"; "another lens while hidden for 2.3 s, the app forgets the
+  colours: #1, then #1 / … keeps the colours: #1, then #2".
+- `WorkChromaTest` (3): the colour planes in their places from 1280×960, 640×480 and 320×240; none for grey frames; the motion stage hands
+  them on; "colour planes of a 1280x960 frame: 0.12 ms (median, desktop JVM)".
+- The comparison with grey on 14 clips is local (`tools/bench/chroma.py`, `FollowReplayTest.dump`): D-063's tables.
+- Code and CI: full test run and CI not recorded yet.
+- Not proven: anything on the phone (H6).

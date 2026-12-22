@@ -2305,3 +2305,60 @@ Everything left buys boxes at about one wrong box for each right one. Mark asked
 
 **Limits:** as in D-061: the reference is a larger detector corrected by one pair of eyes, the 14 clips are also those the rules were
 chosen on, none is from Mark's phone, and the full-size detector's time on the phone is an estimate (H4).
+
+## D-063 Colour instead of grey (Mark, 2026-12-22)
+Mark: "And if you use RGB instead of grey?" Three parts of the app look at the picture, so there are three answers.
+
+| Part | Today | With colour |
+|---|---|---|
+| Finding things (the detector) | already colour on the phone: while the detector runs, every frame comes with its colours. (A comment in `SurveyCamera` still said grey; corrected) | nothing to change |
+| Seeing that something moves | grey | **no use.** 1,889 moments of moving objects against what is right beside them: median difference 51.5 levels in brightness, 6.5 in colour. Moments with hardly any difference in grey (under 12 levels) but one in colour: 0.05 %. It would triple the work of that stage |
+| Knowing who is who (`BodyLook`) | grey | **better, built in** |
+
+**Who is who.** 54,367 pairs of the reference: is somebody 10, 20, 40 or 60 frames later more like themselves than like somebody else
+in that picture? Wrong in:
+
+| Grey | Red, green, blue apart | Brightness + colour (Y, U, V) | Colour without brightness |
+|---|---|---|---|
+| 4.0 % | 3.0 % | **1.5 %** | 2.5 % |
+
+So not RGB itself: the camera's own Y, U, V is the same picture with brightness and colour kept apart, and it needs no conversion. People
+under 15 px: 3.7 → 1.3 %.
+
+**What the app does with it:**
+1. The looks used for giving back swapped numbers (D-061) have colour now.
+2. Somebody not found for more than two looks is matched by colour as well as by place (`lostLook`).
+3. Who comes out from behind something must look at least 0.9 alike in colour (`refindLook`).
+4. At every change of lens or zoom the learned colours are forgotten (the grey looks stay): the white balance may differ. Measured: 3
+   levels of shift do little harm (3.7 % no longer look like themselves, 2.0 % without), 6 levels would refuse 50 % and 10 levels 99 %.
+
+**Measured** (14 clips, four runs with boxes shifted by up to 0.1 px; mean and range):
+
+| | Grey (0.9.10) | Colour (0.9.11) |
+|---|---|---|
+| Keeps its number | 92.8 % (92.5–93.0) | **93.5 %** (93.3–93.7) |
+| Changes of number | 42 (40–45) | **31.5** (28–35) |
+| Boxes that are right | 89.1 % (88.9–89.3) | 89.3 % (88.9–89.5) |
+| A moving object has a box | 90.7 % | 90.7 % |
+
+- By kind of clip the number is kept: street 92.8 → 92.8, very small people 92.3 → 93.6, closed spaces 93.7 → 93.8. Most of it comes from one
+  clip (a lawn with many people passing each other: 86 → 90 %) and a little from the stairwell; no clip got worse.
+- Behind the pole (one run each) 6 / 12 / 20 % wide: 89.3 → 90.7, 87.9 → 89.1, 90.8 → 91.3; right boxes 85.3 → 86.9, 83.8 → 83.8, 85.6 → 85.5.
+- It does not find more objects: what is missing there is proof of motion and the detector, not colour.
+- Cost: 0.12 ms per frame on this computer; not measured on the phone.
+
+**Tried, did not pay** (same four runs; number kept / changes / wrong boxes; grey 92.8 / 42 / 1057, chosen 93.5 / 31.5 / 1039):
+
+| Tried | What happened |
+|---|---|
+| The same matching in grey | 92.8 / 41 / 1068: it really is the colour |
+| By looks also for those seen just before | 92.7–93.0 %, up to 1086 wrong boxes |
+| Weight 1.5 instead of 2 | 92.8 / 39.5 / 1057: too weak for the lawn clip |
+| Weight 2.5 instead of 2 | 93.5 / 33.5 / 1136: more wrong boxes, on clothes in a shop |
+| Refusing any match under 0.85, 0.9 or 0.94 | 93.4 / 93.4 / 91.8 % |
+| 0.94 instead of 0.9 for who comes out from behind something | 93.2 %, wrong boxes 1053 |
+
+**Limits:** the weight works in a narrow range (1.5 gives nearly nothing, 2.5 harms one clip) and was chosen on these same 14 clips; the
+unseen stretches have no colour here, so the gain is not confirmed on footage the setting has not seen. Slow changes of white balance
+without a change of lens are not corrected. In CI the clips are grey (their colour would add about 1–2 MB each), so CI proves the rules on
+drawn pictures; the table is a local run (`tools/bench/chroma.py`). On the phone: check H6.

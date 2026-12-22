@@ -53,6 +53,55 @@ class FollowRulesTest {
         assertEquals("too small to tell", null, BodyLook.of(p, 320, 240, 10.0, 10.0, 2.0, 5.0))
     }
 
+    /** D-063: two people equally bright, one in red and one in blue: grey cannot tell them apart, colour can. */
+    @Test fun colourTellsTwoEquallyBrightPeopleApart() {
+        val a = T(50.0, 60.0, 14.0, 40.0, 0.0); val b = T(150.0, 60.0, 14.0, 40.0, 0.0); val p = picture(listOf(a, b)); val n = 320 * 240
+        val uv = ByteArray(2 * n) { 128.toByte() }
+        for (y in 60 until 100) { for (x in 50 until 64) { uv[y * 320 + x] = 105; uv[n + y * 320 + x] = 170.toByte() }; for (x in 150 until 164) { uv[y * 320 + x] = 165.toByte(); uv[n + y * 320 + x] = 110 } }
+        fun look(t: T, c: ByteArray?) = BodyLook.of(p, 320, 240, t.x, t.y, t.w, t.h, c)!!
+        val grey = BodyLook.like(look(a, null), look(b, null)); val colour = BodyLook.like(look(a, uv), look(b, uv)); val mixed = BodyLook.like(look(a, null), look(b, uv))
+        println(String.format(java.util.Locale.US, "equally bright, red and blue: likeness in grey %.2f, in colour %.2f, one of each %.2f", grey, colour, mixed))
+        assertEquals(1.0, grey, 1e-3); assertTrue(colour < 0.5); assertEquals(grey, mixed, 1e-3); assertEquals(1.0, BodyLook.like(look(a, uv), look(a, uv)), 1e-3)
+    }
+
+    /** D-063: somebody not seen for half a second; then two stand where they should be, the stranger a little nearer to the place. */
+    @Test fun somebodyLostIsFoundAgainByTheirColour() {
+        val red = FloatArray(48) { if (it % 8 == if (it < 16) 3 else 1) 1f else 0f }; val blue = FloatArray(48) { if (it % 8 == if (it < 16) 3 else 6) 1f else 0f }
+        fun kept(weight: Double, planes: Int, otherLens: Boolean = false): Boolean {
+            val t = ObjectTracker(FollowConfig().tracker.copy(lostLook = weight)); var before = -1; var after = -2
+            fun ob(x: Double, l: FloatArray) = Observation(x, 80.0, 20.0, 50.0, look = l.copyOf(16 * planes))
+            for (f in 0 until 60) {
+                if (otherLens && f == 40) t.forgetColour()
+                val tf = t.update(if (f < 30) listOf(ob(60.0 + f, red)) else if (f < 45) emptyList() else listOf(ob(62.0 + f, blue), ob(55.0 + f, red)), null, f * dt, 320, 240)
+                if (f == 29) before = tf.tracks.single { it.seen }.id
+                if (f == 59) after = tf.tracks.filter { it.seen }.minBy { kotlin.math.abs(it.x - 114) }.id
+            }
+            return before == after
+        }
+        println("found again by the right person: with colour ${kept(2.0, 3)}, in grey ${kept(2.0, 1)}, without the look ${kept(0.0, 3)}")
+        assertTrue(kept(2.0, 3)); assertEquals(false, kept(0.0, 3))
+        assertEquals("after a change of lens as in grey", kept(2.0, 1), kept(2.0, 3, otherLens = true))
+    }
+
+    /** D-063: somebody is behind something for 2.3 s; meanwhile the lens changes and shows every colour differently: still the same number. */
+    @Test fun anotherLensDoesNotHideSomebody() {
+        val n = 320 * 240
+        fun kept(told: Boolean): Boolean {
+            val o = ObjectFollower(); var before = -1; var after = -2
+            for (f in 0 until 130) {
+                val t = T(60.0 + f, 80.0, 16.0, 40.0, 1.0); val l = if (f in 30 until 100) emptyList() else listOf(t)
+                val shift = if (f >= 60) 25 else 0; val uv = ByteArray(2 * n) { (128 + if (it < n) shift else -shift).toByte() }
+                for (y in 80 until 120) for (c in t.x.toInt() until (t.x + t.w).toInt()) { uv[y * 320 + c] = (110 + shift).toByte(); uv[n + y * 320 + c] = (160 - shift).toByte() }
+                if (told && f == 60) o.forgetColour()
+                o.onFrame(f * dt, null, null, flow(l), false, 320, 240, null, work = picture(l), chroma = uv)
+                o.onPass(DetectorPass(f * dt, l.map { DetectedBox(it.x, it.y, it.x + it.w, it.y + it.h, 0.8, it.kind) }, doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                val now = o.now(f * dt); if (f == 28) before = numberOf(t, now) ?: -1; if (f == 125) after = numberOf(t, now) ?: -2
+            }
+            println("another lens while hidden for 2.3 s, the app ${if (told) "forgets" else "keeps"} the colours: #$before, then #$after"); return before == after
+        }
+        assertTrue(kept(true)); assertEquals("without it the colours say somebody else", false, kept(false))
+    }
+
     /** Two people walk up to each other, stand together where the detector sees one of them, and turn back: their ways alone say that they passed. */
     @Test fun twoWhoMeetAndTurnBackKeepTheirNumbers() {
         fun x(f: Int) = when { f < 40 -> 40.0 + 3 * f; f < 52 -> 160.0; else -> 160.0 - 3 * (f - 52) }

@@ -27,6 +27,8 @@ internal fun tuned(set: String): Triple<TrackerConfig, FollowConfig, UnknownConf
     for (kv in set.split(',').filter { it.isNotBlank() }) {
         val (k, v) = kv.split('='); val d = v.toDoubleOrNull() ?: 0.0
         when (k) {
+            "rfk" -> f = f.copy(tracker = f.tracker.copy(refindLook = d))
+            "lk" -> f = f.copy(tracker = f.tracker.copy(lostLook = d))
             "start" -> f = f.copy(startScore = d); "match" -> f = f.copy(matchScore = d); "same" -> f = f.copy(sameIou = d); "side" -> f = f.copy(minSidePx = d)
             "alive" -> f = f.copy(aliveFlowPx = d); "thing" -> f = f.copy(thingFlowPx = d); "looks" -> f = f.copy(proofLooks = d.toInt())
             "travel" -> f = f.copy(travelPx = d); "travelSizes" -> f = f.copy(travelSizes = d); "blink" -> f = f.copy(blinkS = d)
@@ -65,7 +67,22 @@ object FollowReplay {
         bus.subscribe("collect") { frames += if (pole > 0) Pole.paint(it, pole) else it }
         BundleReader(zip).use { ReplaySource(it, bus).run() }
         val engine = MotionEngine(MotionConfig())
-        return Clip(id, frames, frames.mapNotNull { engine.process(it) }, Json.parseToJsonElement(detections.readText()).jsonObject)
+        val results = frames.mapNotNull { engine.process(it) }
+        System.getenv("MOTIONSCOUT_CHROMA")?.let { File(it, "$id.uv") }?.takeIf { it.exists() }?.let { colour(it, frames, results, pole) }
+        return Clip(id, frames, results, Json.parseToJsonElement(detections.readText()).jsonObject)
+    }
+
+    /** D-063, local: the colour of a clip whose bundle is grey ([MotionResult.chroma] of every frame in a row; tools/bench/chroma.py); on the [pole] none. */
+    private fun colour(f: File, frames: List<Frame>, results: List<MotionResult>, pole: Double) {
+        val index = frames.withIndex().associate { it.value.timestampNs to it.index }; val n = results[0].width * results[0].height
+        java.io.RandomAccessFile(f, "r").use { r ->
+            check(r.length() == 2L * n * frames.size) { "${f.name}: ${r.length()} bytes for ${frames.size} frames" }
+            for (m in results) {
+                val b = ByteArray(2 * n); r.seek(2L * n * index.getValue(m.timestampNs)); r.readFully(b)
+                if (pole > 0) for (p in 0..1) for (y in 0 until m.height) for (x in Pole.span(m.width, pole)) b[p * n + y * m.width + x] = 128.toByte()
+                m.chroma = b
+            }
+        }
     }
 
     /**
