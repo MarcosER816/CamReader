@@ -19,15 +19,19 @@ internal object BodyLook {
     private const val NY = 10
 
     /** Null for a box too small to tell or mostly outside the picture. [chroma]: [com.motionscout.motion.MotionResult.chroma]. */
-    fun of(img: ByteArray, w: Int, h: Int, x: Double, y: Double, bw: Double, bh: Double, chroma: ByteArray? = null): FloatArray? {
-        if (bw < 2.5 || bh < 7 || img.size != w * h || x + bw / 2 < 0 || x + bw / 2 >= w || y < -0.1 * bh || y + bh > h + 0.1 * bh) return null
+    fun of(img: ByteArray, w: Int, h: Int, x: Double, y: Double, bw: Double, bh: Double, chroma: ByteArray? = null, up: Up = Up.UPRIGHT): FloatArray? {
+        if (up.wide(bw, bh) < 2.5 || up.tall(bw, bh) < 7 || img.size != w * h) return null
+        // half of its width and nearly all of its height are in the picture
+        val across = if (up.sideways) y + bh / 2 else x + bw / 2; val from = if (up.sideways) x else y; val tall = up.tall(bw, bh)
+        if (across < 0 || across >= up.wide(w.toDouble(), h.toDouble()) || from < -0.1 * tall || from + tall > up.tall(w.toDouble(), h.toDouble()) + 0.1 * tall) return null
         val colour = chroma?.takeIf { it.size == 2 * w * h }; val planes = if (colour != null) 3 else 1
         val out = FloatArray(2 * LEVELS * planes)
         for (plane in 0 until planes) for (half in 0..1) {
             val at = (2 * plane + half) * LEVELS
-            val y0 = y + bh * if (half == 0) 0.12 else 0.48; val dy = bh * (if (half == 0) 0.36 else 0.40) / NY
+            val b0 = if (half == 0) 0.12 else 0.48; val db = (if (half == 0) 0.36 else 0.40) / NY
             for (j in 0 until NY) for (i in 0 until NX) {
-                val px = (x + bw * (0.25 + 0.5 * (i + 0.5) / NX)).toInt().coerceIn(0, w - 1); val py = (y0 + dy * (j + 0.5)).toInt().coerceIn(0, h - 1)
+                val sa = 0.25 + 0.5 * (i + 0.5) / NX; val sb = b0 + db * (j + 0.5)
+                val px = up.x(x, bw, sa, sb).toInt().coerceIn(0, w - 1); val py = up.y(y, bh, sa, sb).toInt().coerceIn(0, h - 1)
                 val k = py * w + px
                 val g = if (plane == 0 || colour == null) (img[k].toInt() and 0xFF).toFloat() else (((colour[(plane - 1) * w * h + k].toInt() and 0xFF) - 128) * CHROMA_GAIN + 128).coerceIn(0f, 255f)
                 val v = (g / 256f * LEVELS - 0.5f).coerceIn(0f, LEVELS - 1.001f)

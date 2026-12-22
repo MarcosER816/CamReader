@@ -17,6 +17,8 @@ import kotlinx.serialization.json.jsonPrimitive
 internal class RecordedModelRunner(private val rec: JsonObject, private val index: Map<Long, Int>, private val names: Map<DetectModel, List<String>>,
                                    /** D-061: what the full-size detector found, if it was recorded too. */
                                    full: JsonObject? = null,
+                                   /** D-064: the frames lie on their side (rotation 90, like the phone's) and what was recorded is of the upright picture. */
+                                   private val turned: Boolean = false,
                                    /** D-057: the frame's simulated digital zoom (scale about the centre, 1 = the recorded view): boxes are scaled with it. */
                                    private val zoomOf: (Frame) -> Double = { 1.0 }) : ModelRunner {
     private val recs = listOfNotNull(rec, full).map { it.getValue("width").jsonPrimitive.int to it.getValue("detections").jsonArray }
@@ -35,13 +37,15 @@ internal class RecordedModelRunner(private val rec: JsonObject, private val inde
         val stride = if (model == DetectModel.OPEN_VOCAB) 38 else 6
         val out = FloatArray(MAX_DET * stride)
         val (recW, frames) = if (model == DetectModel.COCO_FULL) recs.last() else recs.first()
-        val k = frame.width.toDouble() / recW
+        val k = (if (turned) frame.height else frame.width).toDouble() / recW
         var row = 0
         for (d in frames[i].jsonArray.map { it.jsonArray }) {
             if (d[0].jsonPrimitive.content != (if (model == DetectModel.COCO_FULL) DetectModel.COCO else model).name) continue
             val zs = zoomOf(frame)
             val c = doubleArrayOf((frame.width - 1) / 2.0, (frame.height - 1) / 2.0)
-            val b = DoubleArray(4) { c[it % 2] + (d[3 + it].jsonPrimitive.double * k - c[it % 2]) * zs }
+            val r = DoubleArray(4) { d[3 + it].jsonPrimitive.double * k }
+            val at = if (turned) doubleArrayOf(r[1], frame.height - r[2], r[3], frame.height - r[0]) else r
+            val b = DoubleArray(4) { c[it % 2] + (at[it] - c[it % 2]) * zs }
             if (b[2] <= 0 || b[3] <= 0 || b[0] >= frame.width || b[1] >= frame.height) continue
             for (j in 0 until 4) b[j] = b[j].coerceIn(0.0, (if (j % 2 == 0) frame.width else frame.height).toDouble())
             val cx = (b[0] + b[2]) / 2; val cy = (b[1] + b[3]) / 2

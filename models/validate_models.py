@@ -100,6 +100,10 @@ SCENE_MIN_EXACT = 6
 # Reported only: the labelled fish are underwater pictures, which ADE20K (the scene model's training set) does not
 # have; the middle half of the picture should read as water.
 SCENE_FISH_REGION = "water"
+# D-064, the who-is-who network: clips with people whose boxes are known, the smallest height (of 240) and the least share recognised a second later.
+WHO_CLIPS = ["arroyo_walk_with", "arroyo_booths"]
+WHO_MIN_HEIGHT = 24
+WHO_MIN_RIGHT = 0.9
 # Mirror of app SceneMap (D-044).
 SCENE_GROW, SCENE_BELOW, SCENE_MIN_CELLS, SCENE_MIN_SHARE = 0.5, 1.0, 3, 0.4
 
@@ -403,6 +407,48 @@ def check_goldens(interps: dict, fail: list[str]) -> dict:
     return rep
 
 
+def who_check(interp) -> dict:
+    """D-064: people of the public clips (boxes: testdata/public/reference), each looked for a second later among everybody there: is the most alike one the same person?"""
+    looks: dict = {}
+    length = 0.0
+    for clip in WHO_CLIPS:
+        ref = json.loads((ROOT / f"testdata/public/reference/{clip}.json").read_text())
+        people = [o for o in ref["objects"] if o["kind"] == "person" and o["state"] != "drop"]
+        cap = cv2.VideoCapture(str(ROOT / f"testdata/public/color/{clip}.mp4"))
+        for f in range(ref["frames"]):
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            if f % 30 != 4:
+                continue
+            k = bgr.shape[1] / 320
+            for o in people:
+                b = o["boxes"].get(str(f))
+                if b is None or b[3] - b[1] < WHO_MIN_HEIGHT:
+                    continue
+                x0, y0, x1, y1 = (max(0, round(v * k)) for v in b)
+                x = cv2.cvtColor(cv2.resize(bgr[y0:y1, x0:x1], (128, 256), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
+                interp.set_tensor(interp.get_input_details()[0]["index"], (x.astype(np.float32) / 255.0)[None])
+                interp.invoke()
+                v = interp.get_tensor(interp.get_output_details()[0]["index"])[0].astype(np.float64)
+                length = float(np.linalg.norm(v))
+                looks[clip, f, o["id"]] = v
+        cap.release()
+    right = asked = 0
+    same, others = [], []
+    for (clip, f, i), v in looks.items():
+        later = {j: float(v @ u) for (c, g, j), u in looks.items() if c == clip and g == f + 30}
+        if i not in later or len(later) < 2:
+            continue
+        asked += 1
+        best_other = max(s for j, s in later.items() if j != i)
+        right += later[i] > best_other
+        same.append(later[i])
+        others.append(best_other)
+    return {"people": len({(c, i) for c, _, i in looks}), "asked": asked, "right": round(right / max(1, asked), 4), "length": round(length, 5),
+            "same_median": round(float(np.median(same or [0])), 3), "nearest_other_median": round(float(np.median(others or [0])), 3)}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--report", type=Path, default=ROOT / "build/model_validation.json")
@@ -454,6 +500,15 @@ def main() -> int:
             mrep["mirror_cosine"], mrep["other_cosine"] = round(float(a @ a_flip), 4), round(float(a @ b), 4)
             if not mrep["mirror_cosine"] > mrep["other_cosine"] or mrep["mirror_cosine"] < 0.8:
                 fail.append(f"{name}: mirror cosine {mrep['mirror_cosine']} vs other picture {mrep['other_cosine']}")
+            continue
+        if spec["kind"] == "who":
+            # D-064: OSNet x0.25, 256x128 RGB in [0, 1] -> 512 numbers of length 1.
+            if ins != [spec["input"]] or outs != [spec["output"]]:
+                fail.append(f"{name}: shapes in {ins} out {outs}")
+                continue
+            mrep["who"] = who_check(interp)
+            if mrep["who"]["right"] < WHO_MIN_RIGHT or mrep["who"]["people"] < 8 or abs(mrep["who"]["length"] - 1) > 1e-3:
+                fail.append(f"{name}: {mrep['who']}")
             continue
         if spec["kind"] == "scene":
             labels[name] = spec["channels"]

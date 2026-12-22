@@ -91,6 +91,29 @@
       ],
       "sha256": "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40",
       "bytes": 4117670
+    },
+    "osnet_x0_25_msmt17.tflite": {
+      "source": "https://huggingface.co/kaiyangzhou/osnet/resolve/main/osnet_x0_25_msmt17_combineall_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_softmax_labelsmooth_flip_jitter.pth",
+      "source_sha256": "cf55163d78fc44c62c82f85ab62d39f10438679b5abe8c698ae08cfa84aa6e18",
+      "kind": "who",
+      "licence": "MIT (model card and torchreid; trained on MSMT17, D-064)",
+      "export": {
+        "format": "litert-torch",
+        "script": "models/export_who.py",
+        "wrapper": "RGB 0..1 NHWC in, mean/std inside, features scaled to length 1"
+      },
+      "input": [
+        1,
+        256,
+        128,
+        3
+      ],
+      "output": [
+        1,
+        512
+      ],
+      "sha256": "74bdbab59da60b5902e74ecf027546e1d87edf38a1adba5776e174761a59744c",
+      "bytes": 1036688
     }
   }
 }

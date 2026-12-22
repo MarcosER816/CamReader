@@ -88,7 +88,7 @@ class LiteRtRunner(private val context: Context, private var useGpu: Boolean = t
             // Output order is not guaranteed to match Python's: pick the output by size (as LiteRtProbe does).
             val all = l.outs.map { it.readFloat() }
             val i = all.indexOfFirst { a ->
-                if (model == DetectModel.SCENE) a.size % SceneMap.CHANNELS.size == 0 else a.size % MAX_DET == 0 && a.size / MAX_DET in 6..64
+                if (model == DetectModel.SCENE) a.size % SceneMap.CHANNELS.size == 0 else if (model == DetectModel.WHO) a.size == com.motionscout.track.WhoLook.DIM else a.size % MAX_DET == 0 && a.size / MAX_DET in 6..64
             }
             require(i >= 0) { "${model.asset}: no usable output among sizes ${all.map { it.size }}" }
             l.outIndex = i

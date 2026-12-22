@@ -346,7 +346,7 @@ private fun hudLines(s: SurveySession): List<String> {
             fun m(model: com.motionscout.detect.DetectModel, name: String) =
                 d.stats.backend(model)?.let { b -> "$name ${b.substringBefore(" (")} ${f1(d.stats.medianMs(model))} ms" } ?: "$name –"
             "detect: " + listOf(m(com.motionscout.detect.DetectModel.COCO, "coco"), m(com.motionscout.detect.DetectModel.COCO_FULL, "full size") + (if (d.fullRes.on) "" else " (${d.fullRes.note})"), m(com.motionscout.detect.DetectModel.OPEN_VOCAB, "open"),
-                m(com.motionscout.detect.DetectModel.SCENE, "scene")).joinToString("  ")
+                m(com.motionscout.detect.DetectModel.SCENE, "scene"), m(com.motionscout.detect.DetectModel.WHO, "who")).joinToString("  ")
         } ?: "detect OFF: ${s.detectLoadError}",
         s.detection?.takeIf { s.detectEnabled }?.let { d ->
             val shown = d.labels.values.groupingBy { it.cls.label }.eachCount().entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" }

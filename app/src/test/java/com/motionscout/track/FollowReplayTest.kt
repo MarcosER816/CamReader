@@ -15,7 +15,9 @@ import com.motionscout.probe.ModelLabels
 import com.motionscout.testing.TestOpenCv
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -27,6 +29,13 @@ internal fun tuned(set: String): Triple<TrackerConfig, FollowConfig, UnknownConf
     for (kv in set.split(',').filter { it.isNotBlank() }) {
         val (k, v) = kv.split('='); val d = v.toDoubleOrNull() ?: 0.0
         when (k) {
+            "sc" -> f = f.copy(still = f.still.copy(enabled = d > 0)); "scA" -> f = f.copy(still = f.still.copy(minAge = d.toInt())); "scD" -> f = f.copy(still = f.still.copy(minDiff = d)); "scN" -> f = f.copy(still = f.still.copy(noiseGain = d))
+            "scE" -> f = f.copy(still = f.still.copy(edgePx = d)); "scC" -> f = f.copy(still = f.still.copy(chroma = d)); "scB" -> f = f.copy(still = f.still.copy(absorbFrames = d.toInt()))
+            "thS" -> f = f.copy(thereShare = d); "thL" -> f = f.copy(thereLeast = d); "thT" -> f = f.copy(thereS = d)
+            "thM" -> f = f.copy(thereStep = d); "cvS" -> f = f.copy(coverS = d); "cvA" -> f = f.copy(coverAlive = d > 0); "thR" -> f = f.copy(thereLeft = d); "th1" -> f = f.copy(thereOnce = d > 0)
+            "who" -> f = f.copy(tracker = f.tracker.copy(whoCost = d)); "whB" -> f = f.copy(tracker = f.tracker.copy(whoBack = d)); "whK" -> f = f.copy(tracker = f.tracker.copy(whoKeep = d)); "kph" -> f = f.copy(tracker = f.tracker.copy(keepPerHit = d)); "set" -> f = f.copy(settledShare = d); "whM" -> f = f.copy(tracker = f.tracker.copy(whoKeepMet = d)); "whS" -> f = f.copy(tracker = f.tracker.copy(whoSwap = d)); "whN" -> f = f.copy(tracker = f.tracker.copy(whoLooks = d.toInt()))
+            "nws" -> f = f.copy(newScore = d)
+            "nw" -> f = f.copy(newShare = d); "nwt" -> f = f.copy(newThingShare = d); "nwl" -> f = f.copy(newLooks = d.toInt())
             "rfk" -> f = f.copy(tracker = f.tracker.copy(refindLook = d))
             "lk" -> f = f.copy(tracker = f.tracker.copy(lostLook = d))
             "start" -> f = f.copy(startScore = d); "match" -> f = f.copy(matchScore = d); "same" -> f = f.copy(sameIou = d); "side" -> f = f.copy(minSidePx = d)
@@ -61,26 +70,35 @@ object FollowReplay {
     class Clip(val id: String, val frames: List<Frame>, val results: List<MotionResult>, val rec: JsonObject)
 
     /** [pole]: an artificial pole of this share (%) of the picture's width is painted over the middle of every frame ([Pole]); the detections must be of the same pictures. */
-    fun load(id: String, zip: File, detections: File, pole: Double = 0.0): Clip {
+    fun load(id: String, zip: File, detections: File, pole: Double = 0.0, turn: Boolean = false): Clip {
         TestOpenCv.load()
         val bus = FrameBus(); val frames = ArrayList<Frame>()
-        bus.subscribe("collect") { frames += if (pole > 0) Pole.paint(it, pole) else it }
+        bus.subscribe("collect") { frames += (if (pole > 0) Pole.paint(it, pole) else it).let { f -> if (turn) onItsSide(f) else f } }
         BundleReader(zip).use { ReplaySource(it, bus).run() }
         val engine = MotionEngine(MotionConfig())
         val results = frames.mapNotNull { engine.process(it) }
-        System.getenv("MOTIONSCOUT_CHROMA")?.let { File(it, "$id.uv") }?.takeIf { it.exists() }?.let { colour(it, frames, results, pole) }
+        System.getenv("MOTIONSCOUT_CHROMA")?.let { File(it, "$id.uv") }?.takeIf { it.exists() }?.let { colour(it, frames, results, pole, turn) }
         return Clip(id, frames, results, Json.parseToJsonElement(detections.readText()).jsonObject)
     }
 
+    /** D-064: the picture as the phone's sensor gives it when the phone is held upright: turned a quarter against the clock ([Frame.rotationDegrees] 90 turns it back). */
+    private fun onItsSide(f: Frame): Frame {
+        val luma = f.luma()
+        return Frame(f.timestampNs, f.height, f.width, com.motionscout.pipeline.PixelFormat.GRAY8, onItsSide(luma, f.width, f.height), 90, f.meta, f.arrivalNs)
+    }
+
+    /** [w] × [h] → [h] × [w]: what was at (x, y) goes to (y, w − 1 − x). */
+    fun onItsSide(p: ByteArray, w: Int, h: Int): ByteArray { val o = ByteArray(w * h); for (y in 0 until h) for (x in 0 until w) o[(w - 1 - x) * h + y] = p[y * w + x]; return o }
+
     /** D-063, local: the colour of a clip whose bundle is grey ([MotionResult.chroma] of every frame in a row; tools/bench/chroma.py); on the [pole] none. */
-    private fun colour(f: File, frames: List<Frame>, results: List<MotionResult>, pole: Double) {
+    private fun colour(f: File, frames: List<Frame>, results: List<MotionResult>, pole: Double, turn: Boolean = false) {
         val index = frames.withIndex().associate { it.value.timestampNs to it.index }; val n = results[0].width * results[0].height
         java.io.RandomAccessFile(f, "r").use { r ->
             check(r.length() == 2L * n * frames.size) { "${f.name}: ${r.length()} bytes for ${frames.size} frames" }
             for (m in results) {
                 val b = ByteArray(2 * n); r.seek(2L * n * index.getValue(m.timestampNs)); r.readFully(b)
-                if (pole > 0) for (p in 0..1) for (y in 0 until m.height) for (x in Pole.span(m.width, pole)) b[p * n + y * m.width + x] = 128.toByte()
-                m.chroma = b
+                if (pole > 0) for (p in 0..1) for (y in 0 until minOf(m.width, m.height)) for (x in Pole.span(maxOf(m.width, m.height), pole)) b[p * n + y * maxOf(m.width, m.height) + x] = 128.toByte()
+                m.chroma = if (!turn) b else onItsSide(b.copyOfRange(0, n), m.height, m.width) + onItsSide(b.copyOfRange(n, 2 * n), m.height, m.width)
             }
         }
     }
@@ -94,14 +112,42 @@ object FollowReplay {
     /** The sizes in camera px for a replay's smaller pictures (the phone's are 1280 px wide). Until D-062 a replay's "crop" was the whole picture. */
     private fun SchedulerConfig.forWidth(w: Int): SchedulerConfig { val k = 1280 / w; return copy(smallSidePx = smallSidePx / k, cropSide = cropSide / k) }
 
+    /** D-064, local: the network's looks of the recorded detections (tools/bench/who.py), by frame: boxes in work px (edges) and the look. */
+    class Who(val of: List<List<Pair<DoubleArray, FloatArray>>>, private val most: Int = 99) {
+        private var turn = 0
+        fun atMost(n: Int) = Who(of, n)
+        /** [turned]: the boxes are of the picture on its side; the width of the upright one. */
+        fun into(p: DetectorPass, frame: Int, turned: Double? = null): DetectorPass { val people = p.boxes.filter { it.kind == ObjectKind.PERSON }; val asked = WhoLook.pick(people.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }, most, turn++).mapTo(HashSet()) { people[it] }; return DetectorPass(p.atNs, p.boxes.map { b ->
+            fun iou(u: DoubleArray): Double { val q = if (turned == null) u else doubleArrayOf(u[1], turned - u[2], u[3], turned - u[0]); val ix = minOf(b.x1, q[2]) - maxOf(b.x0, q[0]); val iy = minOf(b.y1, q[3]) - maxOf(b.y0, q[1]); return if (ix <= 0 || iy <= 0) 0.0 else ix * iy / (b.w * b.h + (q[2] - q[0]) * (q[3] - q[1]) - ix * iy) }
+            val m = if (b.kind != ObjectKind.PERSON || b !in asked) null else of.getOrNull(frame)?.maxByOrNull { iou(it.first) }?.takeIf { iou(it.first) > 0.8 }
+            DetectedBox(b.x0, b.y0, b.x1, b.y1, b.score, b.kind, m?.second)
+        }, p.covered, p.minSide, p.maxSide) }
+        companion object {
+            fun read(json: List<JsonObject>, bin: List<File>): Who {
+                val out = ArrayList<ArrayList<Pair<DoubleArray, FloatArray>>>()
+                for ((j, f) in json.zip(bin)) {
+                    val b = f.readBytes(); var at = 0; val k = 320.0 / j.getValue("width").jsonPrimitive.content.toDouble()
+                    for ((i, dets) in j.getValue("detections").jsonArray.withIndex()) {
+                        while (out.size <= i) out.add(ArrayList())
+                        for (d in dets.jsonArray) if (b[at++] != 0.toByte()) {
+                            val v = FloatArray(512) { b[at + it].toFloat() }; at += 512; var s = 0.0; for (x in v) s += x * x; val n = (1 / Math.sqrt(s)).toFloat(); for (x in v.indices) v[x] *= n
+                            out[i].add(DoubleArray(4) { d.jsonArray[3 + it].jsonPrimitive.content.toDouble() * k } to v)
+                        }
+                    }
+                }
+                return Who(out)
+            }
+        }
+    }
+
     /** One full pass every [every] frames at most, its answer reaching the tracker [late] frames after the frame it looked at. */
-    fun run(c: Clip, cfg: TrackerConfig, every: Int, late: Int, follow: FollowConfig = FollowConfig(), unknown: UnknownConfig = UnknownConfig(), looks: StringBuilder? = null, mix: Mix? = null, onFrame: (Int, TrackedMotion, DetectionPipeline) -> Unit): TrackSummary {
+    fun run(c: Clip, cfg: TrackerConfig, every: Int, late: Int, follow: FollowConfig = FollowConfig(), unknown: UnknownConfig = UnknownConfig(), looks: StringBuilder? = null, mix: Mix? = null, who: Who? = null, turned: Boolean = false, onFrame: (Int, TrackedMotion, DetectionPipeline) -> Unit): TrackSummary {
         val index = c.frames.withIndex().associate { it.value.timestampNs to it.index }
         // with two detectors each job waits here until the phone would have finished it, and the next one is only taken then
         var job: Runnable? = null; var free = 0; var n = 0
-        val runner = RecordedModelRunner(c.rec, index, modelNames, full = mix?.full)
+        val runner = RecordedModelRunner(c.rec, index, modelNames, full = mix?.full, turned = turned)
         val pipeline = if (mix == null) DetectionPipeline(runner, modelNames, SchedulerConfig(everyFrames = every))
-            else DetectionPipeline(runner, modelNames, mix.sched.copy(everyFrames = 1, fullRes = true, fullResAnyShape = true).forWidth(c.frames[0].width), executor = { job = it })
+            else DetectionPipeline(runner, modelNames, mix.sched.copy(everyFrames = 1, fullRes = true, fullResAnyShape = true).forWidth(maxOf(c.frames[0].width, c.frames[0].height)), executor = { job = it })
         val stage = TrackingStage(cfg, follow, unknown)
         val byTs = c.frames.associateBy { it.timestampNs }
         val queue = ArrayDeque<List<DetectorPass>>()
@@ -109,8 +155,9 @@ object FollowReplay {
         for (r in c.results) {
             byTs[r.timestampNs]?.let { pipeline.onFrame(it) }
             // the pass on frame f is taken here before frame f + 1: late = 1 hands it over then, late = n n − 1 frames later
-            if (mix != null) { n++; stage.onDetector(pipeline.takePasses()) }
-            else { queue.addLast(pipeline.takePasses()); if (queue.size >= late) stage.onDetector(queue.removeFirst()) }
+            fun taken() = pipeline.takePasses().let { ps -> if (who == null) ps else ps.map { p -> who.into(p, index.getValue(p.atNs), if (turned) c.frames[0].height * 320.0 / maxOf(c.frames[0].width, c.frames[0].height) else null) } }
+            if (mix != null) { n++; stage.onDetector(taken()) }
+            else { queue.addLast(taken()); if (queue.size >= late) stage.onDetector(queue.removeFirst()) }
             val tm = stage.onMotion(r)
             // a job taken after frame n's motion ends before the motion of frame n + its length: its answer is used one frame later
             if (mix != null && n >= free) { job?.run(); job = null }
@@ -161,11 +208,13 @@ class FollowReplayTest {
         for (id in ids) {
             val zip = File(pub, "$id.zip").takeIf { it.exists() } ?: File(more, "$id.zip")
             val runs = System.getenv("MOTIONSCOUT_RUNS")!!.split(' ').map { it.split(':') }
-            val clips = HashMap<Double, FollowReplay.Clip>()
+            val clips = HashMap<Pair<Double, Boolean>, FollowReplay.Clip>()
             for (run in runs) {
                 val (name, every, late, suffix) = run
                 // "mix=<full-size passes' frames>/<every n-th is a small one>/<largest share>/<smallest share>[/<every n-th with nothing big>]" and the full-size detections' folder after "&"
-                val opts = (run.getOrNull(4) ?: "").split(',').groupBy { it.startsWith("mix=") }
+                // "turn": the picture on its side, as the phone's camera gives it; the boxes are written upright again
+                val all = (run.getOrNull(4) ?: "").split(','); val turn = "turn=1" in all; val whoMost = all.firstOrNull { it.startsWith("whP=") }?.substringAfter('=')?.toInt()
+                val opts = all.filterNot { it == "turn=1" || it.startsWith("whP=") }.groupBy { it.startsWith("mix=") }
                 val (tc, fc, uc) = tuned(opts[false].orEmpty().joinToString(","))
                 val mixOf = opts[true]?.single()?.substringAfter('=')?.split('/')
                 val det = if (suffix.isEmpty()) File(pub, "detections/$id.json").takeIf { it.exists() } ?: File(more, "detections/$id.json") else suffix.split("%").let { File(System.getenv("MOTIONSCOUT_DET_DIR"), "${it[0].substringBefore('&')}/$id${it.getOrElse(1) { "" }}.json") }
@@ -173,17 +222,22 @@ class FollowReplayTest {
                     FollowReplay.Mix(Json.parseToJsonElement(f.readText()).jsonObject, m[0].toInt(), sched = SchedulerConfig(smallInputEvery = m[1].toInt(), smallInputProbe = m.getOrNull(4)?.toInt() ?: m[1].toInt(), fullResMaxSide = m[2].toDouble(), smallInputMinSide = m[3].toDouble())) } }
                 val pole = run.getOrNull(5)?.toDoubleOrNull() ?: 0.0
                 val t0 = System.nanoTime()
-                val base = clips.getOrPut(pole) { FollowReplay.load(id, zip, det, pole) }
+                val base = clips.getOrPut(pole to turn) { FollowReplay.load(id, zip, det, pole, turn) }
                 val t1 = System.nanoTime()
                 val c = FollowReplay.Clip(id, base.frames, base.results, Json.parseToJsonElement(det.readText()).jsonObject)
+                // the looks of the same detections: MOTIONSCOUT_WHO=<dir>/<detector's folder>/<clip>.bin
+                val who = System.getenv("MOTIONSCOUT_WHO")?.takeIf { suffix.isNotEmpty() && '%' !in suffix.dropLast(1) }?.let { w -> suffix.trimEnd('%').split('&').map { File(w, "$it/$id.bin") } }?.takeIf { l -> l.all { it.exists() } }
+                    ?.let { l -> FollowReplay.Who.read(listOfNotNull(c.rec, mix?.full), l).let { w -> if (whoMost != null) w.atMost(whoMost) else w } }
                 val csv = StringBuilder("frame,id,x,y,w,h,state,seen,held,cls,whole,hits,travel\n")
                 val looks = StringBuilder("frame,id,kind,x,y,w,h,travelling,dx,dy,rx,ry,travel,e0,e1,e2\n")
                 var p0: DetectionPipeline? = null
-                val s = FollowReplay.run(c, tc, every.toInt(), late.toInt(), fc, uc, looks, mix) { i, tm, p ->
+                val s = FollowReplay.run(c, tc, every.toInt(), late.toInt(), fc, uc, looks, mix, who, turned = turn) { i, tm, p ->
+                    val tall = tm.motion.height
+                    fun box(t: TrackOut) = if (turn) doubleArrayOf(tall - t.y - t.h, t.x, t.h, t.w) else doubleArrayOf(t.x, t.y, t.w, t.h)
                     p0 = p
                     // also the whole objects it holds but does not show (state T: not proven to move)
-                    for (t in tm.tracks.tracks) if (t.state != TrackState.TENTATIVE || t.whole) csv.append(String.format(Locale.US, "%d,%d,%.1f,%.1f,%.1f,%.1f,%s,%d,%d,%s,%d,%d,%.1f\n", i, t.id, t.x, t.y, t.w, t.h, t.state.name.take(1),
-                        if (t.seen) 1 else 0, if (t.held) 1 else 0, p.labels[t.id]?.cls?.name ?: "", if (t.whole) 1 else 0, t.hits, t.travelPx))
+                    for (t in tm.tracks.tracks) if (t.state != TrackState.TENTATIVE || t.whole) box(t).let { b -> csv.append(String.format(Locale.US, "%d,%d,%.1f,%.1f,%.1f,%.1f,%s,%d,%d,%s,%d,%d,%.1f\n", i, t.id, b[0], b[1], b[2], b[3], t.state.name.take(1),
+                        if (t.seen) 1 else 0, if (t.held) 1 else 0, p.labels[t.id]?.cls?.name ?: "", if (t.whole) 1 else 0, t.hits, t.travelPx)) }
                 }
                 File(dir, "$name@$id.csv").writeText(csv.toString()); File(dir, "$name@$id.looks").writeText(looks.toString())
                 println("$name $id passes ${passes(p0)} load ${(t1 - t0) / 1000000} ms, run ${(System.nanoTime() - t1) / 1000000} ms")

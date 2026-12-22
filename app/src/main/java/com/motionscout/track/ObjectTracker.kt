@@ -144,6 +144,22 @@ data class TrackerConfig(
     val lostLook: Double = 0.0,
     /** D-063: ... and what comes out from behind something ([refindS]) looks at least this much like it in colour. */
     val refindLook: Double = 0.0,
+    /**
+     * D-064: who is who, by the network's look ([WhoLook]): a box that looks less like a track than the track usually looks like
+     * itself (cosine, over [whoSlack]) costs this much per unit in the matching, once it was looked at [whoLooks] times; ... and what comes out from behind something is at least this much like it (cosine); 0: off.
+     */
+    val whoCost: Double = 4.0,
+    val whoSlack: Double = 0.05,
+    val whoLooks: Int = 3,
+    val whoBack: Double = 0.6,
+    /** D-064: a lost object is kept at most this long (s) for each time it was seen; 0: off. */
+    val keepPerHit: Double = 0.0,
+    /** ... a look is learned while it is at least this much like the ones before (cosine); */
+    val whoKeep: Double = 0.5,
+    /** ... and this much while it is close to somebody else; */
+    val whoKeepMet: Double = 0.7,
+    /** ... two that met swapped numbers when each looks more like the other did before: by at least a quarter of this at every look, by this in all over 2 and more; 0: off. */
+    val whoSwap: Double = 0.6,
 )
 
 /**
@@ -157,7 +173,11 @@ class Observation(val x: Double, val y: Double, val w: Double, val h: Double, va
                   /** D-059: may start a track (false: only continue one). */
                   val mayStart: Boolean = true,
                   /** D-061: its look ([BodyLook]), and whether nothing else of its kind touches it (only then is the look its own). */
-                  val look: FloatArray? = null, val alone: Boolean = true) {
+                  val look: FloatArray? = null, val alone: Boolean = true,
+                  /** D-064: who it is ([WhoLook]: unit length); null: not looked at. */
+                  val who: FloatArray? = null,
+                  /** D-064: nothing of its kind in front of it covers much of it (only then is [who] its own). */
+                  val clear: Boolean = true) {
     val cx get() = x + w / 2
     val cy get() = y + h / 2
     val size get() = sqrt(max(w * h, 1e-6))
@@ -300,6 +320,9 @@ class ObjectTracker(
     /** Where new track numbers come from (shared by the motion and the object tracker, D-059). */
     private val ids: TrackIds = TrackIds(),
 ) {
+    /** D-064: which way is up in the picture (the phone's frames lie on their side). */
+    var up: Up = Up.UPRIGHT
+
     private class Track(
         var id: Int,
         var centre: CentreFilter,
@@ -363,6 +386,8 @@ class ObjectTracker(
         /** D-061: what it looks like (mean over the passes in which it was seen alone), over how many. */
         var body: FloatArray? = null
         var bodyN = 0
+        /** D-064: who it is: the mean of the network's looks at it alone, over how many. */
+        var who: FloatArray? = null; var whoN = 0; var whoSelf = 0.0
         /** Tracks of its kind it touched, since when it has been apart from them again: the summed evidence for a swap and its looks. */
         val met = HashMap<Track, DoubleArray>()
     }
@@ -398,7 +423,9 @@ class ObjectTracker(
                /** D-059: the part of the picture the boxes were looked for in (x0, y0, x1, y1); tracks not wholly in it are neither missed nor aged. Null: all of it. */
                covered: DoubleArray? = null,
                /** D-061: can this pass see things of this size (larger side, px)? A track it cannot see is neither missed nor aged. Null: all. */
-               sees: ((Double) -> Boolean)? = null): TrackFrame {
+               sees: ((Double) -> Boolean)? = null,
+               /** D-064: where a track no box matched still is (its centre), known by other means than a box; null: not known. */
+               there: ((Int, List<DoubleArray>) -> DoubleArray?)? = null): TrackFrame {
         val t0 = System.nanoTime()
         frame++
         var dt = if (lastT == Long.MIN_VALUE) 0.0 else (timestampNs - lastT) / 1e9
@@ -429,7 +456,7 @@ class ObjectTracker(
             if (!scaleOk(tr, o) || (mahal(tr, o) > cfg.gateChi2 * cfg.hintGateFactor && iou(predBox(tr), o) < 0.1)) tr.restart = true
         }
         // (1) Hungarian over the camera-compensated predictions.
-        val near = tracks.filter { tr -> cfg.refindS <= 0 || tr.gapDts.sum() <= (cfg.maxLostS ?: Double.MAX_VALUE) }
+        val near = tracks.filter { tr -> (cfg.refindS <= 0 || tr.gapDts.sum() <= (cfg.maxLostS ?: Double.MAX_VALUE)) && !brief(tr) }
         assign(near.filter { it.matched < 0 }, obs, free, recovery = false)
         // (2) OCR: leftover tracks' last observations.
         if (cfg.ocr) assign(near.filter { it.matched < 0 && it.hits > 0 }, obs, free, recovery = true)
@@ -441,9 +468,9 @@ class ObjectTracker(
         if (reacquire.isNotEmpty()) {
             val freeR = BooleanArray(reacquire.size) { true }
             for (tr in tracks.filter { it.matched < 0 && it.state != TrackState.TENTATIVE }.sortedByDescending { it.hits }) {
-                val pb = predBox(tr); val least = if (tr.lostFrames > 0) cfg.reacquireHeight * most(tr, 4) else 0.0
+                val pb = predBox(tr); val least = if (tr.lostFrames > 0) cfg.reacquireHeight * most(tr, tall) else 0.0
                 var best = -1; var bestIou = cfg.reacquireMinIou
-                for (j in reacquire.indices) if (freeR[j] && reacquire[j].h >= least) {
+                for (j in reacquire.indices) if (freeR[j] && up.tall(reacquire[j].w, reacquire[j].h) >= least) {
                     val u = iou(pb, reacquire[j])
                     if (u >= bestIou && scaleOk(tr, reacquire[j]) && kindOk(tr, reacquire[j])) { best = j; bestIou = u }
                 }
@@ -451,12 +478,15 @@ class ObjectTracker(
             }
         }
 
+        // what the weak boxes were given to is no longer to be had
+        val taken = if (there == null) emptyList() else reMatch.values.map { doubleArrayOf(it.x, it.y, it.w, it.h) }
         val gone = ArrayList<Track>()
         val img = image?.takeIf { (cfg.hold || cfg.lookAtMiss) && it.size == width * height }
         for (tr in tracks) {
             if (tr.matched >= 0) { apply(tr, back[tr] ?: obs[tr.matched]); takeTemplate(tr, img, mask, width, height); continue }
             val ro = reMatch[tr]
             if (ro != null) { apply(tr, ro); continue }
+            if (there != null && tr.state != TrackState.TENTATIVE) { val c = there(tr.id, taken); if (c != null) { stay(tr, c); continue } }
             if (img != null && cfg.hold) { if (hold(tr, img, width, height, dt)) continue } else if (img != null) tr.look = lookAt(tr, img, width, height)
             // D-062: only in the part all of it lies in could it have been found
             if (covered != null) { val b = predBox(tr); if (max(b[0], 0.0) < covered[0] || max(b[1], 0.0) < covered[1] || min(b[0] + b[2], width.toDouble()) > covered[2] || min(b[1] + b[3], height.toDouble()) > covered[3]) continue }
@@ -478,6 +508,7 @@ class ObjectTracker(
                     val edge = cfg.edgeSizes * s
                     val nearEdge = ox < edge || oy < edge || ox > width - edge || oy > height - edge
                     if (out && nearEdge) { gone += tr; stats.deletedLeft++ }
+                    else if (brief(tr)) { gone += tr; stats.deletedExpired++ }
                     else if (cfg.maxLostS?.let { tr.gapDts.sum() > max(it, if (tr.everConfirmed) cfg.refindS else 0.0) } ?: (tr.lostFrames > cfg.maxLostFrames)) { gone += tr; stats.deletedExpired++ }
                 }
             }
@@ -765,6 +796,18 @@ class ObjectTracker(
         return true
     }
 
+    /** D-064: it is still there, its centre at [c]: observed with the size it had. */
+    private fun stay(tr: Track, c: DoubleArray) {
+        val size = imageSize(tr); val b = predBox(tr)
+        tr.centre.update(c[0], c[1], size); tr.size.settle()
+        tr.lostFrames = 0; tr.look = null
+        if (tr.state == TrackState.LOST) tr.state = TrackState.CONFIRMED
+        tr.lastObs = doubleArrayOf(c[0] - b[2] / 2, c[1] - b[3] / 2, b[2], b[3])
+        tr.history.addLast(doubleArrayOf(frame.toDouble(), c[0], c[1])); while (tr.history.size > cfg.deltaT + 1) tr.history.removeFirst()
+        tr.savedCentre = tr.centre.copy(); tr.savedSize = tr.size.copy()
+        tr.gapDts.clear(); tr.heldNow = true; stats.heldFrames++
+    }
+
     /** D-062: the best NCC of its template near its prediction or its last box; null: no template to compare. */
     private fun lookAt(tr: Track, img: ByteArray, w: Int, h: Int): Double? {
         val t = tr.template ?: return null
@@ -791,6 +834,7 @@ class ObjectTracker(
     /** Size of the track in the current image (px). */
     private fun imageSize(tr: Track): Double { val m = tr.centre.mean(); return tr.size.size / toBirth(tr, m[0], m[1]) }
 
+    /** Distance of the centres, in sizes of [o]. */
     private fun iou(b: DoubleArray, o: Observation) = BlobAssociator.iou(o.x, o.y, o.w, o.h, b)
 
     private fun mahal(tr: Track, o: Observation): Double {
@@ -799,6 +843,9 @@ class ObjectTracker(
     }
 
     private fun kindOk(tr: Track, o: Observation) = tr.kind < 0 || o.kind < 0 || tr.kind == o.kind
+
+    /** D-064: seen only a few times, and lost for longer than those are worth: it is not kept to take somebody else's box. */
+    private fun brief(tr: Track) = cfg.keepPerHit > 0 && tr.gapDts.sum() > cfg.keepPerHit * tr.hits
 
     private fun scaleOk(tr: Track, o: Observation) = abs(ln(o.size / imageSize(tr))) <= ln(cfg.maxScaleRatio)
 
@@ -834,8 +881,10 @@ class ObjectTracker(
         return if (tr.bodyN < 3 || min(a.size, b.size) <= 2 * BodyLook.LEVELS) null else BodyLook.like(a, b)
     }
 
-    private fun unlike(tr: Track, o: Observation): Double =
-        if (cfg.lostLook <= 0 || tr.history.isEmpty() || frame - tr.history.last()[0].toLong() <= LOST_FRAMES) 0.0 else cfg.lostLook * (1 - (likeInColour(tr, o) ?: 1.0))
+    /** D-064: how much a box looks like [tr] to the network (cosine); null: one of them was not looked at (often enough). */
+    private fun likeWho(tr: Track, o: Observation): Double? { val a = tr.who ?: return null; val b = o.who ?: return null; return if (!o.clear || tr.whoN < cfg.whoLooks) null else WhoLook.like(a, b) }
+
+    private fun unlike(tr: Track, o: Observation): Double = likeWho(tr, o)?.takeIf { cfg.whoCost > 0 }?.let { cfg.whoCost * max(0.0, tr.whoSelf - it - cfg.whoSlack) } ?: if (cfg.lostLook <= 0 || tr.history.isEmpty() || frame - tr.history.last()[0].toLong() <= LOST_FRAMES) 0.0 else cfg.lostLook * (1 - (likeInColour(tr, o) ?: 1.0))
 
     private fun assign(ts: List<Track>, obs: List<Observation>, free: BooleanArray, recovery: Boolean) {
         val cols = obs.indices.filter { free[it] }
@@ -869,38 +918,74 @@ class ObjectTracker(
     /** D-061: what each track looks like, learned while it is seen alone and is not suspected of a swap. */
     private fun learn(obs: List<Observation>) {
         for (tr in tracks) {
-            val o = obs.getOrNull(tr.matched) ?: continue; val l = o.look ?: continue
+            val o = obs.getOrNull(tr.matched) ?: continue
+            // the network's look also in a crowd, as long as it goes on looking like that
+            if (o.who != null && o.clear && (tr.whoN < 1 || WhoLook.like(tr.who!!, o.who) >= if (tr.met.isEmpty()) cfg.whoKeep else cfg.whoKeepMet)) {
+                tr.whoN++; val part = max(1f / tr.whoN, LEARN)
+                tr.who?.let { tr.whoSelf += max(1.0 / (tr.whoN - 1), LEARN.toDouble()) * (WhoLook.like(it, o.who) - tr.whoSelf) }
+                tr.who = WhoLook.mean(tr.who, o.who, part)
+            }
             if (!o.alone || tr.met.isNotEmpty()) continue
+            val l = o.look ?: continue
             val b = tr.body
             if (b == null || b.size != l.size) { tr.body = l.copyOf(); tr.bodyN = 1 } else { tr.bodyN++; val a = max(1f / tr.bodyN, LEARN); for (i in b.indices) b[i] += a * (l[i] - b[i]) }
         }
     }
 
+    /** Adds a look's evidence for a swap to [e] (sum, looks); true when it is enough ([TrackerConfig.whoSwap]). */
+    private fun sum(e: DoubleArray, n: Double): Boolean {
+        if (n < cfg.whoSwap / 4) { e[0] = 0.0; e[1] = 0.0; return false }
+        e[0] += n; e[1]++
+        return e[1] >= 2 && e[0] >= cfg.whoSwap
+    }
+
     private fun unswap(obs: List<Observation>): List<Pair<Int, Int>> {
-        val ts = tracks.filter { it.everConfirmed && it.bodyN >= 3 }; val out = ArrayList<Pair<Int, Int>>()
+        val ts = tracks.filter { it.everConfirmed && (it.bodyN >= 3 || it.whoN >= cfg.whoLooks) }; val out = ArrayList<Pair<Int, Int>>()
         val at = ts.map { t -> obs.getOrNull(t.matched)?.let { doubleArrayOf(it.x, it.y, it.w, it.h) } ?: predBox(t) }
         for (i in ts.indices) for (j in i + 1 until ts.size) {
             val a = ts[i]; val b = ts[j]; if (a.kind != b.kind) continue
             val p = at[i]; val q = at[j]
             val touch = (min(p[0] + p[2], q[0] + q[2]) - max(p[0], q[0])).coerceAtLeast(0.0) * (min(p[1] + p[3], q[1] + q[3]) - max(p[1], q[1])).coerceAtLeast(0.0) > MEET * min(p[2] * p[3], q[2] * q[3])
-            if (touch) { val e = doubleArrayOf(0.0, 0.0); a.met[b] = e; b.met[a] = e; continue }
-            val e = a.met[b] ?: continue
-            val oa = obs.getOrNull(a.matched) ?: continue; val ob = obs.getOrNull(b.matched) ?: continue
-            if (!oa.alone || !ob.alone) continue
-            val la = oa.look ?: continue; val lb = ob.look ?: continue
-            e[0] += BodyLook.like(a.body!!, lb) + BodyLook.like(b.body!!, la) - BodyLook.like(a.body!!, la) - BodyLook.like(b.body!!, lb); e[1]++
-            if (e[1] < cfg.swapLooks) continue
-            a.met.remove(b); b.met.remove(a)
-            if (e[0] / e[1] < cfg.swapMargin) continue
+            val oa = obs.getOrNull(a.matched); val ob = obs.getOrNull(b.matched)
+            // how much more each looks like the other did before: by the network where it can tell, also while they still touch
+            val na = if (oa == null) null else likeWho(b, oa)?.let { x -> likeWho(a, oa)?.let { y -> x - y } }; val nb = if (ob == null) null else likeWho(a, ob)?.let { x -> likeWho(b, ob)?.let { y -> x - y } }
+            val n = if (na == null && nb == null) null else (na ?: 0.0) + (nb ?: 0.0)
+            if (touch) {
+                val e = a.met[b] ?: doubleArrayOf(0.0, 0.0).also { a.met[b] = it; b.met[a] = it }
+                if (n == null || cfg.whoSwap <= 0) continue
+                if (!sum(e, n)) continue
+                e[0] = 0.0; e[1] = 0.0
+            } else {
+                val e = a.met[b] ?: continue
+                if (n != null && cfg.whoSwap > 0) {
+                    // sure that they did not swap: as good as apart for good
+                    if (na != null && nb != null && n < -cfg.whoSwap / 4) { a.met.remove(b); b.met.remove(a); continue }
+                    if (!sum(e, n)) continue
+                    a.met.remove(b); b.met.remove(a)
+                } else {
+                    if (oa == null || ob == null || !oa.alone || !ob.alone) continue
+                    val la = oa.look ?: continue; val lb = ob.look ?: continue
+                    if (a.body == null || b.body == null) continue
+                    e[0] += BodyLook.like(a.body!!, lb) + BodyLook.like(b.body!!, la) - BodyLook.like(a.body!!, la) - BodyLook.like(b.body!!, lb); e[1]++
+                    if (e[1] < cfg.swapLooks) continue
+                    a.met.remove(b); b.met.remove(a)
+                    if (e[0] / e[1] < cfg.swapMargin) continue
+                }
+            }
             // the box, its motion and its history stay where they are; the number and the look go to the other one
             val id = a.id; a.id = b.id; b.id = id
-            val l = a.body; a.body = b.body; b.body = l; val n = a.bodyN; a.bodyN = b.bodyN; b.bodyN = n
+            val l = a.body; a.body = b.body; b.body = l; val k = a.bodyN; a.bodyN = b.bodyN; b.bodyN = k
+            val f = a.who; a.who = b.who; b.who = f; val g = a.whoN; a.whoN = b.whoN; b.whoN = g; val v = a.whoSelf; a.whoSelf = b.whoSelf; b.whoSelf = v
             out += a.id to b.id; stats.swapsUndone++
         }
         return out
     }
 
-    /** Its width (3) or height (4) while nothing covered it: the upper quartile of its last boxes. */
+    /** Places of the width and the height, as seen upright, in [Track.walk]. */
+    private val wide get() = if (up.sideways) 4 else 3
+    private val tall get() = if (up.sideways) 3 else 4
+
+    /** Its width ([wide]) or height ([tall]) while nothing covered it: the upper quartile of its last boxes. */
     private fun most(tr: Track, i: Int) = if (tr.walk.isEmpty()) 0.0 else tr.walk.map { it[i] }.sorted().let { it[(it.size - 1) * 3 / 4] }
 
     /**
@@ -913,8 +998,8 @@ class ObjectTracker(
             if (tr.matched >= 0 || !tr.everConfirmed || tr.walk.size < 3) continue
             val gap = tr.gapDts.sum(); if (gap > cfg.refindS) continue
             // its boxes before something covered a part of it, from the side or from below (somebody passing in front)
-            val widest = most(tr, 3); val tallest = if (cfg.refindWhole) most(tr, 4) else 0.0
-            val full = tr.walk.filter { it[3] >= FULL_SIDE * widest && it[4] >= FULL_SIDE * tallest }.ifEmpty { continue }
+            val widest = most(tr, wide); val tallest = if (cfg.refindWhole) most(tr, tall) else 0.0
+            val full = tr.walk.filter { it[wide] >= FULL_SIDE * widest && it[tall] >= FULL_SIDE * tallest }.ifEmpty { continue }
             val a = full.first(); val z = full.last(); val dt = z[0] - a[0]
             val vx = if (dt >= 0.15) (z[1] - a[1]) / dt else 0.0; val vy = if (dt >= 0.15) (z[2] - a[2]) / dt else 0.0
             v[tr] = doubleArrayOf(vx, vy)
@@ -922,8 +1007,9 @@ class ObjectTracker(
             val ux = if (way > 1e-6) vx * t / way else 1.0; val uy = if (way > 1e-6) vy * t / way else 0.0
             for (j in obs.indices) {
                 val o = obs[j]
-                if (!free[j] || !o.mayStart || !kindOk(tr, o) || abs(ln(o.h / z[4])) > ln(cfg.refindHeight) || o.w > 1.6 * widest) continue
-                if (cfg.refindLook > 0 && (likeInColour(tr, o) ?: 1.0) < cfg.refindLook) continue
+                if (!free[j] || !o.mayStart || !kindOk(tr, o) || abs(ln(up.tall(o.w, o.h) / z[tall])) > ln(cfg.refindHeight) || up.wide(o.w, o.h) > 1.6 * widest) continue
+                val who = likeWho(tr, o)
+                if (who != null && cfg.whoBack > 0) { if (who < cfg.whoBack) continue } else if (cfg.refindLook > 0 && (likeInColour(tr, o) ?: 1.0) < cfg.refindLook) continue
                 val ex = o.cx - z[1] - vx * t; val ey = o.cy - z[2] - vy * t
                 val along = abs(ex * ux + ey * uy) / (cfg.refindAlong * size + cfg.refindWay * way); val across = abs(ey * ux - ex * uy) / (cfg.refindAcross * size + 0.15 * way)
                 if (along <= 1 && across <= 1) pairs += Triple(hypot(along, across), tr, j)
@@ -932,7 +1018,7 @@ class ObjectTracker(
         val out = HashMap<Track, Observation>()
         for ((_, tr, j) in pairs.sortedBy { it.first }) if (tr.matched < 0 && free[j]) {
             val o = obs[j]; tr.matched = j; free[j] = false; tr.restart = true; stats.refoundBehind++
-            out[tr] = Observation(o.x, o.y, o.w, o.h, o.hint, o.priorHits, v.getValue(tr)[0], v.getValue(tr)[1], o.kind, o.mayStart, o.look, o.alone)
+            out[tr] = Observation(o.x, o.y, o.w, o.h, o.hint, o.priorHits, v.getValue(tr)[0], v.getValue(tr)[1], o.kind, o.mayStart, o.look, o.alone, o.who, o.clear)
         }
         return out
     }

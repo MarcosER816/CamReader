@@ -22,6 +22,12 @@ enum class DetectModel(val asset: String, val inputSize: Int, val inputHeight: I
 
     /** Sky / water / ground / object / other probabilities at 1/8 of the input (D-044). */
     SCENE("scene_regions.tflite", 320),
+
+    /**
+     * D-064, who is who: OSNet x0.25. A person's crop (RGB in 0..1, colour last) → [com.motionscout.track.WhoLook.DIM]
+     * numbers that stay much the same between two views of one person: keeps the numbers of people who cross apart.
+     */
+    WHO("osnet_x0_25_msmt17.tflite", 128, 256),
 }
 
 /** Rows of the NMS-free detection heads (Ultralytics export default max_det). */

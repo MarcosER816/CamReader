@@ -8,6 +8,8 @@ import com.motionscout.pipeline.SummaryStat
 import kotlinx.serialization.Serializable
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Phase 3 (D-044): detection, classification and scene context on top of the motion tracks. Frames come from the
@@ -24,6 +26,9 @@ class DetectionPipeline(
     private val executor: Executor? = null,
     /** Raw detections below this score are dropped right after decoding (labels need [FusionConfig.minScore]; the follower uses weak ones too, D-059). */
     private val decodeMinScore: Float = 0.1f,
+    /** D-064: at most this many people per pass are shown to the who-is-who network ([DetectModel.WHO]), and no longer than [whoMs]; 0: none. */
+    private val whoPeople: Int = 6,
+    private val whoMs: Double = 12.0,
 ) {
     private val lock = Any()
     private val fusion = ClassFusion(fusionCfg)
@@ -36,6 +41,9 @@ class DetectionPipeline(
     /** The full-size detector is wanted, whether or not [fullRes] lets it run now. */
     @Volatile private var wantFull = schedCfg.fullRes
     private val pre = DetectPreprocess()
+    private val whoPre = com.motionscout.gallery.EmbedPreprocess(DetectModel.WHO.inputSize, DetectModel.WHO.inputHeight, 0.0)
+    private var whoTurn = 0
+    private var whoFailed = false
     private val frames = ArrayDeque<Frame>()
     private val busy = AtomicBoolean(false)
     private var inDetect = FloatArray(0)
@@ -139,19 +147,45 @@ class DetectionPipeline(
             }
         }
         pre.forget() // the frame's buffers are not needed any more
+        val who = if (answered) looks(f, dets, toWork) else emptyMap()
         val ms = (System.nanoTime() - t0) / 1e6
         if (v == null) { stats.pass(job.kind, ms, null); return }
         if (!answered) { stats.unanswered++; return }
         val covered = doubleArrayOf(v.cropX * toWork, v.cropY * toWork, (v.cropX + v.cropW) * toWork, (v.cropY + v.cropH) * toWork)
         synchronized(lock) {
             val outcome = fusion.onDetections(blobs, dets, covered, r.width.toDouble(), r.height.toDouble())
-            pendingPasses += com.motionscout.track.DetectorPass(r.timestampNs, dets.mapNotNull { d -> kindOf(d.cls)?.let { com.motionscout.track.DetectedBox(d.x0, d.y0, d.x1, d.y1, d.score.toDouble(), it) } }, covered,
+            pendingPasses += com.motionscout.track.DetectorPass(r.timestampNs, dets.mapNotNull { d -> kindOf(d.cls)?.let { com.motionscout.track.DetectedBox(d.x0, d.y0, d.x1, d.y1, d.score.toDouble(), it, who[d]) } }, covered,
                 job.minSide * maxOf(r.width, r.height), if (job.maxSide >= 1.0) Double.MAX_VALUE else job.maxSide * maxOf(r.width, r.height))
             while (pendingPasses.size > MAX_PENDING_PASSES) pendingPasses.removeAt(0)
             if (scheduler.cfg.fullRes) scheduler.found((dets.filter { it.score >= FOUND_MIN_SCORE && kindOf(it.cls) != null }.maxOfOrNull { maxOf(it.x1 - it.x0, it.y1 - it.y0) } ?: 0.0) / maxOf(r.width, r.height))
             lastDetections = dets.filter { it.score >= LIST_MIN_SCORE }
             stats.pass(job.kind, ms, outcome)
         }
+    }
+
+    /**
+     * D-064: what the people of this pass look like to the who-is-who network, by detection: those near somebody else
+     * first (they are the ones that get mixed up), the others by turns, as many as the time allows. Only with colour.
+     */
+    private fun looks(f: Frame, dets: List<ObjectDet>, toWork: Double): Map<ObjectDet, FloatArray> {
+        if (whoPeople <= 0 || f.format != com.motionscout.pipeline.PixelFormat.I420) return emptyMap()
+        val people = dets.filter { it.cls == AppClass.PERSON && it.score >= WHO_MIN_SCORE && min(it.x1 - it.x0, it.y1 - it.y0) >= WHO_MIN_SIDE * toWork && max(it.x1 - it.x0, it.y1 - it.y0) >= WHO_MIN_LONG * toWork }
+        val out = HashMap<ObjectDet, FloatArray>(); val t0 = System.nanoTime()
+        for (i in com.motionscout.track.WhoLook.pick(people.map { doubleArrayOf(it.x0, it.y0, it.x1, it.y1) }, whoPeople, whoTurn++)) {
+            if ((System.nanoTime() - t0) / 1e6 > whoMs) break
+            val d = people[i]
+            val x = whoPre.prepare(f, doubleArrayOf(d.x0 / toWork, d.y0 / toWork, d.x1 / toWork, d.y1 / toWork)) ?: continue
+            out[d] = com.motionscout.track.WhoLook.unit(runWho(x) ?: break) ?: continue
+            stats.model(DetectModel.WHO, runner.backend(DetectModel.WHO), runner.lastMs(DetectModel.WHO))
+        }
+        whoPre.forget()
+        return out
+    }
+
+    /** Without it people are told apart by colour: a failure of this network must not cost the pass its detections. */
+    private fun runWho(x: FloatArray): FloatArray? {
+        if (whoFailed) return null
+        return try { runner.run(DetectModel.WHO, x) } catch (e: Throwable) { whoFailed = true; lastError = "who: ${e.javaClass.simpleName}: ${e.message}"; null }
     }
 
     /** NMS-free rows → detections in work px. Unmapped labels (a vocabulary change not in Taxonomy) count as OTHER. */
@@ -168,7 +202,7 @@ class DetectionPipeline(
 
     fun summary(): DetectSummary = stats.summary(lastError).copy(fullRes = if (schedCfg.fullRes) fullRes.note else "not used")
 
-    fun close() { pre.close(); runner.close() }
+    fun close() { pre.close(); whoPre.close(); runner.close() }
 
     companion object {
         const val KEEP_FRAMES = 8
@@ -178,6 +212,10 @@ class DetectionPipeline(
         const val LIST_MIN_SCORE = 0.25f
         /** D-061: a thing this sure decides whether the 640 px detector takes turns with the full-size one. */
         const val FOUND_MIN_SCORE = 0.35f
+        /** D-064: the weakest detection the who-is-who network looks at, and the narrowest and shortest (px of the analysis frame): less shows nothing. */
+        const val WHO_MIN_SCORE = 0.15f
+        const val WHO_MIN_SIDE = 6.0
+        const val WHO_MIN_LONG = 16.0
 
         /** What is followed as an object: things that can move by themselves. Null (a bag, a bench, a glove taken for something): only a motion can make it a track. */
         fun kindOf(c: AppClass): com.motionscout.track.ObjectKind? = when (c) {

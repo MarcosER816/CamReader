@@ -503,7 +503,7 @@ class SurveySession(private val context: Context) {
     private companion object {
         const val GYRO_MARGIN_NS = 20_000_000L
         /** Loaded at the start; the full-size detector first, as it leads the following (D-061). */
-        val WARM_UP = listOf(DetectModel.COCO_FULL, DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)
+        val WARM_UP = listOf(DetectModel.COCO_FULL, DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE, DetectModel.WHO)
         /** Zoom test: a new AF action at most this often (CameraX keeps a lock 3 s). */
         const val FOCUS_EVERY_NS = 2_000_000_000L
         /** Lens-switch latency when the probe measured none (D-005 measured 340 ms median, 379 ms max on Mark's phone). */

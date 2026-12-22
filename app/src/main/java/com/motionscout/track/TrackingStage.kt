@@ -47,6 +47,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
 
     /** [zoomedIn]: the frame is zoomed in past the survey view for a capture (D-056: tracks out of view are kept). */
     fun onMotion(r: MotionResult, zoomedIn: Boolean = false): TrackedMotion {
+        val up = Up.of(r.rotationDegrees); tracker.up = up; follower.up = up; unknowns.up = up
         // Phase 6 task 3 (D-049): a lens switch hands over a bridge from our last frame; anything else starts again.
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
         var restarted = false
@@ -202,6 +203,7 @@ data class UnknownConfig(
 internal class UnknownMovers(private val cfg: UnknownConfig, private val map: AttachedMap) {
     /** Where each region was in the picture, and that place moved with the background since. */
     private val past = HashMap<Int, ArrayDeque<DoubleArray>>()
+    var up: Up = Up.UPRIGHT
     private val own = HashMap<Int, ArrayDeque<DoubleArray>>()
     private val proven = HashSet<Int>()
     /** Frames each region has been held (it stopped) without a break. */
@@ -221,7 +223,7 @@ internal class UnknownMovers(private val cfg: UnknownConfig, private val map: At
             q.addLast(doubleArrayOf(t.cx, t.cy, t.cx, t.cy))
             while (q.size > cfg.window) q.removeFirst()
             if (flow == null || !t.seen || t.state == TrackState.TENTATIVE) continue
-            OwnMotion.of(flow, f.width, f.height, t.x, t.y, t.w, t.h)?.let { d -> own.getOrPut(t.id) { ArrayDeque() }.let { o -> o.addLast(d); while (o.size > cfg.window) o.removeFirst() } }
+            OwnMotion.of(flow, f.width, f.height, t.x, t.y, t.w, t.h, up = up)?.let { d -> own.getOrPut(t.id) { ArrayDeque() }.let { o -> o.addLast(d); while (o.size > cfg.window) o.removeFirst() } }
         }
     }
 

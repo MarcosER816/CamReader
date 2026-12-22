@@ -17,14 +17,15 @@ import kotlin.math.min
 
 /**
  * The embedder's input, as models/embed_study.py `crop_input` builds it: the box + [MARGIN] per side (floor / ceil,
- * clamped to the frame), turned upright with the frame's rotation, stretched to 224×224 (bilinear), RGB / 255, NHWC.
+ * clamped to the frame), turned upright with the frame's rotation, stretched to [outW]×[outH] (bilinear), RGB / 255, NHWC.
+ * D-064: also the who-is-who network's input (128×256, no margin).
  */
-class EmbedPreprocess : AutoCloseable {
+class EmbedPreprocess(private val outW: Int = SIZE, private val outH: Int = SIZE, private val margin: Double = MARGIN) : AutoCloseable {
     private val raw = Mat(); private val rgb = Mat(); private val upright = Mat(); private val resized = Mat(); private val floats = Mat()
     private var lastFrame: Frame? = null
 
     fun prepare(frame: Frame, box: DoubleArray): FloatArray? {
-        val r = cropRect(box, frame.width, frame.height) ?: return null
+        val r = cropRect(box, frame.width, frame.height, margin) ?: return null
         if (lastFrame !== frame) {
             when (frame.format) {
                 PixelFormat.I420 -> { raw.create(frame.height * 3 / 2, frame.width, CvType.CV_8UC1); raw.put(0, 0, frame.data); Imgproc.cvtColor(raw, rgb, Imgproc.COLOR_YUV2RGB_I420) }
@@ -40,12 +41,15 @@ class EmbedPreprocess : AutoCloseable {
             else -> roi.copyTo(upright)
         }
         roi.release()
-        Imgproc.resize(upright, resized, Size(SIZE.toDouble(), SIZE.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
+        Imgproc.resize(upright, resized, Size(outW.toDouble(), outH.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
         resized.convertTo(floats, CvType.CV_32FC3, 1.0 / 255.0)
-        val out = FloatArray(3 * SIZE * SIZE)
+        val out = FloatArray(3 * outW * outH)
         floats.get(0, 0, out) // HWC, interleaved RGB: the model's NHWC layout
         return out
     }
+
+    /** Forget the cached colour conversion. */
+    fun forget() { lastFrame = null }
 
     override fun close() { listOf(raw, rgb, upright, resized, floats).forEach { it.release() }; lastFrame = null }
 
@@ -55,8 +59,8 @@ class EmbedPreprocess : AutoCloseable {
         const val MARGIN = 0.1
 
         /** x0, y0, x1, y1 (ints) of the crop for [box] in a [w]×[h] frame; null if empty. Same arithmetic as the Python study. */
-        fun cropRect(box: DoubleArray, w: Int, h: Int): IntArray? {
-            val mx = (box[2] - box[0]) * MARGIN; val my = (box[3] - box[1]) * MARGIN
+        fun cropRect(box: DoubleArray, w: Int, h: Int, margin: Double = MARGIN): IntArray? {
+            val mx = (box[2] - box[0]) * margin; val my = (box[3] - box[1]) * margin
             val a = max(0, floor(box[0] - mx).toInt()); val b = max(0, floor(box[1] - my).toInt())
             var c = min(w, ceil(box[2] + mx).toInt()); var d = min(h, ceil(box[3] + my).toInt())
             c = max(c, a + 1); d = max(d, b + 1)

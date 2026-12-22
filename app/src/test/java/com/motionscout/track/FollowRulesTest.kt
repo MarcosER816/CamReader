@@ -13,6 +13,9 @@ class FollowRulesTest {
     /** A box with its way per frame and how bright its upper and its lower half are; [seen]: the detector finds it. */
     private class T(val x: Double, val y: Double, val w: Double, val h: Double, val vx: Double, val kind: ObjectKind = ObjectKind.PERSON, val top: Int = 200, val low: Int = 40, val seen: Boolean = true)
 
+    /** What a rule did before D-064, whose scene model does part of the same work with a camera that stands still. */
+    private fun FollowConfig.noScene() = copy(still = still.copy(enabled = false))
+
     private class World(val name: String, val frames: Int, val at: (Int) -> List<T>)
 
     private fun picture(things: List<T>): ByteArray {
@@ -87,7 +90,7 @@ class FollowRulesTest {
     @Test fun anotherLensDoesNotHideSomebody() {
         val n = 320 * 240
         fun kept(told: Boolean): Boolean {
-            val o = ObjectFollower(); var before = -1; var after = -2
+            val o = ObjectFollower(FollowConfig().noScene()); var before = -1; var after = -2
             for (f in 0 until 130) {
                 val t = T(60.0 + f, 80.0, 16.0, 40.0, 1.0); val l = if (f in 30 until 100) emptyList() else listOf(t)
                 val shift = if (f >= 60) 25 else 0; val uv = ByteArray(2 * n) { (128 + if (it < n) shift else -shift).toByte() }
@@ -146,7 +149,7 @@ class FollowRulesTest {
                 listOf(T(s.first, 80.0, s.second - s.first, 40.0, 1.0, seen = s.second - s.first > 6))
             }
             fun numbers(cfg: FollowConfig): Pair<Int?, Int?> { var p: Int? = null; var q: Int? = null; play(w, cfg) { f, now, s -> if (f == 60) p = numberOf(s[0], now); if (f == 185) q = numberOf(s[0], now) }; return p to q }
-            val now = numbers(FollowConfig()); val before = numbers(FollowConfig().let { it.copy(tracker = it.tracker.copy(refindS = 0.0, lostKeepsSize = false)) })
+            val now = numbers(FollowConfig()); val before = numbers(FollowConfig().noScene().let { it.copy(tracker = it.tracker.copy(refindS = 0.0, lostKeepsSize = false)) })
             println("pole $pole px: number before → after $now; without looking for them behind it $before")
             assertEquals("pole $pole px", now.first, now.second)
             if (pole == 38) assertNotEquals("the widest one needs it", before.first, before.second)
@@ -232,7 +235,7 @@ class FollowRulesTest {
             }, cfg) { _, now, _ -> if (now.any { it.kind == ObjectKind.VEHICLE && it.moves }) n++ }
             return n
         }
-        val now = parkedShown(FollowConfig()); val before = parkedShown(FollowConfig().copy(agree = 0.0))
+        val now = parkedShown(FollowConfig()); val before = parkedShown(FollowConfig().noScene().copy(agree = 0.0))
         println("a parked car people walk past in front of: shown on $now frames; without asking its box $before")
         assertEquals(0, now); assertTrue(before > 0)
     }
@@ -249,7 +252,7 @@ class FollowRulesTest {
             }
             return n
         }
-        val c = FollowConfig(); val blind = c.copy(tracker = c.tracker.copy(lookAtMiss = false))
+        val c = FollowConfig(); val blind = c.noScene().copy(tracker = c.tracker.copy(lookAtMiss = false))
         println("missed for 10 frames: box on ${shown(false)} while still in the picture, ${shown(true)} when gone from it; without looking (0.9.9) ${shown(false, blind)} and ${shown(true, blind)}")
         assertEquals(10, shown(false)); assertEquals(0, shown(true))
         assertTrue("it needs the rule", shown(false, blind) < 10 && shown(true, blind) > 0)
@@ -300,7 +303,7 @@ class FollowRulesTest {
                 val other = if (queue) DetectedBox(car.x1 - 1, car.y0, car.x1 + 20, car.y1, 0.8, ObjectKind.VEHICLE) else DetectedBox(px, 100.0, px + 8, 135.0, 0.8, ObjectKind.PERSON)
                 // the person in front hides the car's left end, then its right one
                 val seen = if (covers && px <= car.x0 + 4) DetectedBox(px + 8, car.y0, car.x1, car.y1, 0.8, car.kind) else if (covers && px + 8 >= car.x1 - 4) DetectedBox(car.x0, car.y0, px, car.y1, 0.8, car.kind) else car
-                o.onFrame(f * dt, null, null, flow(emptyList()), false, 320, 240, null, work = picture(emptyList()))
+                o.onFrame(f * dt, null, null, flow(emptyList()), false, 320, 240, null, work = picture(listOf(T(car.x0, car.y0, w, h, 0.0), T(other.x0, other.y0, other.w, other.h, 0.0, top = 90, low = 90))))
                 o.onPass(DetectorPass(f * dt, listOf(seen, other), doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
                 any = any || o.now(f * dt).any { it.moves && it.kind == ObjectKind.VEHICLE && kotlin.math.abs(it.out.cx - 160) < 8 }
             }
