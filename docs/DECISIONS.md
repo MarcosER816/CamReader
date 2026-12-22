@@ -2362,3 +2362,106 @@ under 15 px: 3.7 → 1.3 %.
 unseen stretches have no colour here, so the gain is not confirmed on footage the setting has not seen. Slow changes of white balance
 without a change of lens are not corrected. In CI the clips are grey (their colour would add about 1–2 MB each), so CI proves the rules on
 drawn pictures; the table is a local run (`tools/bench/chroma.py`). On the phone: check H6.
+
+## D-064 A camera that does not move (Mark, 2026-12-22)
+Mark: "Make the detector detect an object 99% of the time if the camera isn't moving and change box a maximum of 1 time, and follow it
+99.9% of the time."
+
+**How it is measured.** 14 stretches of 12 s from fixed cameras (MEVA), 78 moving objects, 13,789 moments in which one should have a box. Six stretches were for tuning, eight
+are of other cameras and were first looked at when the settings stood. The reference is the far larger detector, checked by eye (D-059).
+The pictures lie on their side, as the phone's sensor gives them. "Has a box": from ten frames after the object has visibly moved. "Followed":
+it is under its usual number, from its first box on, as long as it can be seen.
+
+| | Mark's goal | 0.9.11 | 0.9.12 |
+|---|---|---|---|
+| A moving object has a box | 99 % | 92.1 % | **96.9 %** |
+| … of objects of at least 9 px (of 240; 65 of the 78) | 99 % | 94.3 % | **98.1 %** |
+| … of at least 30 px (20) | 99 % | 95.1 % | **99.2 %** |
+| Followed | 99.9 % | 89.1 % | **96.2 %** |
+| … at least 9 px / at least 30 px | 99.9 % | 91.7 / 94.1 % | **97.7 / 98.9 %** |
+| Most changes of number of one object | 1 | 4 | **2** |
+| Objects with more than one change | 0 | 9 of 78 | 9 of 78 |
+| Changes in all / those that last half a second or more | | 28 / 13 | **21 / 7** |
+| Boxes on parked cars and the like | | 918 | **0** |
+| Boxes that are right | | 83.8 % | **89.2 %** |
+
+**So the goal is reached for the box of objects of 30 px and more, and not reached for the rest.** 52 of the 78 objects have a box ≥ 99 % of
+the time (before: 34), 40 are followed ≥ 99.9 % (before: 25).
+
+- Upright (the clips as filmed): box 92.6 → 96.8 %, followed 92.0 → 96.2 %, changes 26 → 17.
+- The eight unseen stretches at the very first look: box 88.9 → 95.8 %, followed 83.0 → 94.7 %, changes 8 → 2. Two repairs came from looking
+  at them (parked cars in one, a standing person in another); now 96.0 and 96.3 %.
+- The 14 older clips, where the camera mostly moves (upright): box 90.8 → 92.0 %, number kept 93.7 → 94.3 %, right boxes 90.0 → 89.7 %.
+  On their side: 89.2 → 91.0, 90.6 → 93.8, 87.7 → 88.5 %.
+- Behind the pole, 6 / 12 / 20 %: box 84.8 / 86.6 / 87.1 → 87.3 / 89.0 / 87.0, number kept 90.7 / 89.1 / 91.3 → 93.2 / 90.6 / 92.9, right
+  boxes 86.9 / 83.8 / 85.5 → 86.8 / 84.4 / 85.8 %.
+
+**Two mistakes found on the way**
+1. *The picture lies on its side.* The phone's sensor gives lying pictures. Rules such as "who is lower in the picture is in front", "is it as
+   tall as before", and the colours of the upper and the lower half looked at them as if they were upright; every test clip was upright, so no
+   test saw it. It was in 0.9.9, 0.9.10 and 0.9.11. `Up` now turns them, and the replays and one CI test run clips on their side.
+2. *"The camera travels" while it stood.* When big people walk through the picture, the flow of the picture deceived the sense for travelling
+   (D-062) in 4 of 14 stretches, for 35 to 109 frames.
+
+**What was built**
+1. *The empty scene* (`StillScene`). While the camera stands, the app learns what the place looks like without the things that move. Where
+   something that moved is now, the picture differs from it, also when the detector misses it or when it has stopped: the box stays. Who
+   comes in is shown after three looks. What was there from the start is part of the scene and stays without a box (Mark: "No"). It
+   knows by itself that the camera stands, from the picture and not from the flow. It rests when the camera walks or zooms, or when something (a pole) is
+   fixed to a camera that moves.
+2. *Who is who by a network* (`WhoLook`, OSNet x0.25, 1 MB, on the phone like the others): up to six people per pass, 12 ms at most. It keeps
+   the numbers of people who cross.
+3. *Out from behind something:* who appears as a sliver first gets their old number back once they are whole.
+4. *Parked things:* the detector's box jumps between neighbouring parked cars, which looked like a car driving. What is part of the scene
+   does not move before it has left 30 % of its place.
+5. *Somebody lost on the spot* who was part of the scene keeps the box while nothing changes there; the empty place they leave is not taken
+   for them.
+
+**Why not 99 and 99.9 %.** 435 of the 13,789 moments are left without a box (0.9.11: 1,086). In 129 of them the detector finds nothing there, in
+195 only something weak (score under 0.35), in 111 it finds the object. By cause:
+
+| Cause | Moments |
+|---|---|
+| One clip with very small people (6–9 px high, so 2–3 px wide) | 177: in 153 of them the detector finds nothing or something weak |
+| The object's box is somewhere else: it went with somebody close by, or stayed behind | 91 |
+| The box is there, but covers it badly (somebody half hidden, or two people in one box) | 84 |
+| Its place is known, but the box is not drawn, because nothing shows that it is still there | 44 |
+| Seen, but not yet proven to move | 21 |
+| Not tracked at all / its box counted for somebody else | 13 / 5 |
+
+- The last 2–3 % would need another detector, or more pixels on the object. Every look already uses the whole picture at full size by turns; more
+  pixels mean the camera's zoom, which shows less of the scene.
+- 99.9 % of 13,789 leaves 13 moments. One swap of two people for half a second is 15. The network answers "is this the same person?" rightly in
+  97 % of the questions in `models/validate_models.py`, with people it can see well; people of 10 px show less.
+- Showing newcomers sooner would win some of the 21 moments and bring back noise, which Mark does not want.
+
+**Tried, did not work**
+
+| Tried | What happened |
+|---|---|
+| Only other settings of the old rules (holding longer, bridging longer gaps) | not enough: without knowing the empty scene the box stays on empty places, too |
+| Zoomed looks of the detector at small people | help only the tiniest |
+| The larger detector YOLO26s | no better |
+| Starting new objects from weaker detections (0.10) | too much noise |
+| Drawing hidden people longer | noise |
+| Taking a box away at once when its place looks like the empty scene | no gain |
+| Refusing the detector's boxes where the picture is like the empty scene | no gain |
+| A limit for how fast somebody can walk | no gain |
+| The flow of what is in front, to move hidden people along | no gain |
+| Weak detections (0.1, 0.2) used more freely, or with a looser overlap | no gain |
+| The network's likeness taken as it is | worse than comparing it with how alike somebody usually looks to themselves |
+| "This is a stranger" after unlike looks | no gain |
+| The network for 8 people per pass, or with other weights | no gain |
+| Comparing every new object with the lost ones for its first half second | in a crowd it takes other people's numbers (number kept on the older clips 94.3 → 92.9 %); only slivers are compared again |
+| What stood there since the start may move after 20 % of its place instead of 30 % | parked cars get boxes again (38 moments, turned 69; with 30 %: 0) |
+
+**Limits**
+- People who sit or stand and move their arms (eating, talking) get a box. They move without going anywhere; 0.9.11 did that, too (987 of the
+  1,364 boxes on "standing" people are in one clip, on three people who sit on a wall).
+- There are more boxes on the background and on parts of things than in 0.9.11 (362 + 326 against 290 + 168 in 14 stretches), and none on parked
+  things (0 against 918).
+- The clips are security cameras in daylight, 1280×960, 30 pictures a second. A phone that lies on a table is like that; one held still in the
+  hand is close to it (the scene follows the picture by up to 24 px), but that is not measured on real footage.
+- The gains depend on the network answering in time. On the phone its speed is not measured (check H7). Without it, people crossing on a
+  staircase swap more easily than before (number kept in that clip, in grey: 91 % with it, 73 % without it, 0.9.11 89 %).
+- The network's training pictures (MSMT17) are for research; fine for a private app, to be looked at again before giving it to others.

@@ -13,7 +13,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 1 | — | none (DONE) | — |
 | 2 | 0.2.9-phase2 (D-043) | W1 steps shown, B1 walking false boxes, clip while walking (gray ¼), B2 box stays on a walker | "Phase 2 round 10" below |
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
-| 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone; H1 a person who stops keeps the box and id, fewer noise boxes (0.9.3, D-055); H2 whole boxes, turning round, trailing (any build from 0.9.5) | "Phase 4" below |
+| 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone; H1 a person who stops keeps the box and id, fewer noise boxes (0.9.3, D-055); H2 whole boxes, turning round, trailing (any build from 0.9.5); H3 rate and heat of the detector; H4 full-size detector and pole; H5 finding moving things; H6 who is who in colour; H7 a camera that does not move (0.9.12, D-064: also covers H1) | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054); C9 several objects: farthest from the centre first, each photographed once (0.9.4, D-056) | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
@@ -281,6 +281,17 @@ how many; boxes on the post yes / no; standing people boxed yes / no.
 2. The same person: let the app zoom in for the photo and back. The same number afterwards?
 
 **Paste back (H6):** changes of number: how many in how many crossings; same number after the zoom yes / no.
+
+**H7 — A camera that does not move (new in 0.9.12, D-064).** Lean the phone against something, upright, so that it does not move. `Detect` on, `Det GPU`.
+1. Let people walk past for a minute. Does everybody who moves get a box within a second, and keep it, with the same number?
+2. Somebody walks in, stops for ten seconds and goes on. Does the box stay the whole time?
+3. Two people cross a few times. How many times does a number change?
+4. Parked cars, chairs, people who sat there from the start: no box?
+5. HUD, line with the times of the models: what does it say after `who` (ms)?
+6. The same as 1 for half a minute with the phone in your hand, held as still as you can.
+
+**Paste back (H7):** box kept yes / no; stopped person kept yes / no; changes of number in how many crossings; boxes on things that stand yes / no;
+`who` ms; in the hand: as good yes / no.
 
 ## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
 What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for

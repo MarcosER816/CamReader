@@ -340,3 +340,29 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
 - Local: 65 bench classes, 348 tests, all OK; app build OK, 31 app tests, lint 12 (as before). CI: `11f8855`, run 51091721354 green
   ("BUILD SUCCESSFUL in 17m 39s", "TOTAL tests: 382").
 - Not proven: anything on the phone (H6).
+
+## D-064 (0.9.12): a camera that does not move
+- `FollowReferenceTest.aCameraThatStands` (new; clip `still_transit`, 12 s from a fixed camera, 15 moving objects 9–16 px high, in grey):
+  - "still_transit: objects found 15 of 15, has a box  98.6 % of 3424, keeps its number  98.4 %, changes 5 (more than one: 2 objects), right
+    boxes  97.8 % of 3624 (background 49, piece 30, parked 0, standing 0, …)"
+  - "still_transit, on its side: … has a box  98.7 % of 3424, keeps its number  97.8 %, changes 8 (more than one: 2 objects), right boxes  98.0 %"
+  - without the network the same values; its bounds: 15 objects and 97.5 / 96 / 96.5 %. **Below Mark's 99 / 99.9 %**: D-064 says why.
+- The same test's older sets, bounds unchanged, now with the who-is-who network's recorded answers (`models/who_looks.py`):
+  - "street: objects found 33 of 34, has a box  85.4 % of 1948, keeps its number  92.8 %, changes 5, right boxes  87.5 % of 1996"
+  - "small and indoors: objects found 20 of 20, has a box  96.5 % of 3157, keeps its number  95.9 %, changes 7, right boxes  95.4 % of 3456"
+  - "behind a pole: objects found 20 of 20, has a box  96.1 % of 2547, keeps its number  93.7 %, changes 4, right boxes  90.7 % of 2996"
+  - without the network "small and indoors" keeps 90.6 % of its numbers and would fail its bound of 91 (people crossing on the stairs, in grey).
+- `StillCameraTest` (20, drawn pictures; each rule also fails without itself): among them "a standing camera said to travel for 80 frames: scene
+  known on 80 of them; a walking one taken for standing on 0 of 120"; "part of the scene, not detected for 90 frames: box on 90 of them (without
+  the rule 15); gone from the picture: 0"; "walked off from a place that was part of the scene: box on the empty place for 0 frames; without the
+  rule 152"; "standing behind a pole on the camera, which turns: shown false; without the rule true; somebody who walks out from there: true";
+  "the same person upright and on their side: likeness 1.000; as 0.9.11 looked at it 0.707".
+- `FollowRulesTest` (19, one new): "out from behind a pillar as a sliver first: their number again true, without the rule false; somebody half as
+  tall takes it: false". Three of its drawn worlds said "the camera travels" over a picture that stood; now the background goes by.
+- `DetectionPipelineTest`: people are shown to the network upright, six a pass; a network that fails is asked once and the detections still come.
+- `models/validate_models.py` (CI, Python): the shipped network tells 24 people of the clips apart, right in 97 % of 35 questions.
+  `models/export_who.py` run once: a new export gives the same answers as the shipped file (largest difference 0.0).
+- On the phone: `ObjectFollower`'s self-test (Diagnostics) has a new scene, "lost while standing", with the picture on its side.
+- The tables of D-064 (14 stretches from fixed cameras, 14 older clips, poles) are local runs (`FollowReplayTest.dump`, colour and network on).
+- Local: all 66 classes of the light bench (371 tests), the app build, 31 app tests, lint 12 (baseline), 0 Kotlin warnings. CI: CICODE
+- Not proven: anything on the phone (H7), the network's speed there above all.
