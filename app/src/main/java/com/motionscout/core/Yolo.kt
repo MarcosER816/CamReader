@@ -9,7 +9,9 @@ import kotlin.math.roundToInt
  * Letterbox geometry shared with models/validate_models.py: scale to fit [size], centre,
  * pad with grey 114. Must stay in sync with the Python validator.
  */
-data class Letterbox(val scale: Float, val newW: Int, val newH: Int, val padX: Int, val padY: Int, val size: Int) {
+data class Letterbox(val scale: Float, val newW: Int, val newH: Int, val padX: Int, val padY: Int, val size: Int,
+                     /** Height of the model input ([size]: its width; the same unless the model takes a whole upright picture, D-061). */
+                     val height: Int = size) {
     /** Map a box from model-input pixels back to original-image pixels. */
     fun unmap(box: List<Float>): List<Float> = listOf(
         (box[0] - padX) / scale, (box[1] - padY) / scale,
@@ -19,26 +21,26 @@ data class Letterbox(val scale: Float, val newW: Int, val newH: Int, val padX: I
     companion object {
         const val PAD_VALUE = 114
 
-        fun of(srcW: Int, srcH: Int, size: Int = 640): Letterbox {
-            val s = min(size.toFloat() / srcW, size.toFloat() / srcH)
+        fun of(srcW: Int, srcH: Int, size: Int = 640, height: Int = size): Letterbox {
+            val s = min(size.toFloat() / srcW, height.toFloat() / srcH)
             // Python's round() is banker's rounding; Kotlin roundToInt is half-up. They differ only
             // on exact .5 which cannot occur for these scales with integer inputs except by accident;
             // a 1-px difference is within the device-vs-Python tolerance anyway.
             val nw = (srcW * s).roundToInt()
             val nh = (srcH * s).roundToInt()
-            return Letterbox(s, nw, nh, (size - nw) / 2, (size - nh) / 2, size)
+            return Letterbox(s, nw, nh, (size - nw) / 2, (height - nh) / 2, size, height)
         }
     }
 }
 
 object Yolo {
     /**
-     * Convert ARGB_8888 pixels of an already letterboxed [size]x[size] image into the model input:
+     * Convert ARGB_8888 pixels of an already letterboxed [size]x[height] image into the model input:
      * float32 NCHW, RGB, scaled to 0..1.
      */
-    fun argbToNchw(pixels: IntArray, size: Int): FloatArray {
-        require(pixels.size == size * size)
-        val plane = size * size
+    fun argbToNchw(pixels: IntArray, size: Int, height: Int = size): FloatArray {
+        require(pixels.size == size * height)
+        val plane = size * height
         val out = FloatArray(3 * plane)
         for (i in 0 until plane) {
             val p = pixels[i]

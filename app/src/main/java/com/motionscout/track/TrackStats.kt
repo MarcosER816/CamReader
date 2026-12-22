@@ -18,6 +18,10 @@ class TrackStats(private val keep: Int = 1800) {
     var hintMatches = 0L; internal set
     /** Tracks re-found right after a lens switch or zoom step from Phase 2's unconfirmed candidates (Phase 6 review). */
     var reacquired = 0L; internal set
+    /** D-061: found again after passing behind something ([TrackerConfig.refindS]). */
+    var refoundBehind = 0L; internal set
+    /** D-061: pairs that had swapped numbers while crossing and got them back. */
+    var swapsUndone = 0L; internal set
     var gateMatches = 0L; internal set
     var ocrMatches = 0L; internal set
     /** Phase 2 kept a blob's id but its box jumped beyond the gate: the track's filters started again (same id). */

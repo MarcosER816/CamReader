@@ -11,6 +11,24 @@
       "sha256": "d8d022e2dadf29155a862ac6c1fa833979509fd63307cda904bbc268b694333e",
       "bytes": 9929385
     },
+    "yolo26n_960x1280.tflite": {
+      "source": "yolo26n.pt",
+      "kind": "yolo",
+      "imgsz": [
+        1280,
+        960
+      ],
+      "export": {
+        "format": "litert",
+        "nms": false,
+        "imgsz": [
+          1280,
+          960
+        ]
+      },
+      "sha256": "a3ffc396fcbc054d2ef08227bba942449b541ab70d964310e5a884efd4126183",
+      "bytes": 10130985
+    },
     "yolo26n_w8a32.tflite": {
       "source": "yolo26n.pt",
       "kind": "yolo",

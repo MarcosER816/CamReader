@@ -4,12 +4,18 @@ import com.motionscout.pipeline.Frame
 import kotlinx.serialization.Serializable
 
 /** The shipped models Phase 3 runs (assets/models, pinned in models/manifest.json). */
-enum class DetectModel(val asset: String, val inputSize: Int) {
+enum class DetectModel(val asset: String, val inputSize: Int, val inputHeight: Int = inputSize) {
     /**
      * YOLO26n, 80 COCO classes, NMS-free rows x1, y1, x2, y2, score, class (input px). Also the CPU fallback: the int8
      * weight file (yolo26n_w8a32, twice as fast on the CPU, D-006) loses the easy boat of the Phase 3 check, D-044.
      */
     COCO("yolo26n.tflite", 640),
+
+    /**
+     * D-061: the same YOLO26n for the whole upright 960×1280 picture: twice as sharp as [COCO], which sees the picture at
+     * 480×640 with bars beside it. Finds people of 7–15 px (of 320) that [COCO] misses; about 3.4 times the work.
+     */
+    COCO_FULL("yolo26n_960x1280.tflite", 960, 1280),
 
     /** YOLOE-26n with the words of models/vocabulary.json baked in; rows carry 32 mask coefficients (ignored). */
     OPEN_VOCAB("yoloe26n_seg_custom.tflite", 640),

@@ -15,10 +15,11 @@ import kotlinx.serialization.json.jsonPrimitive
  * Answers from the recorded results of the frame (index by timestamp) as rows in the job's model input.
  */
 internal class RecordedModelRunner(private val rec: JsonObject, private val index: Map<Long, Int>, private val names: Map<DetectModel, List<String>>,
+                                   /** D-061: what the full-size detector found, if it was recorded too. */
+                                   full: JsonObject? = null,
                                    /** D-057: the frame's simulated digital zoom (scale about the centre, 1 = the recorded view): boxes are scaled with it. */
                                    private val zoomOf: (Frame) -> Double = { 1.0 }) : ModelRunner {
-    private val recW = rec.getValue("width").jsonPrimitive.int
-    private val frames = rec.getValue("detections").jsonArray
+    private val recs = listOfNotNull(rec, full).map { it.getValue("width").jsonPrimitive.int to it.getValue("detections").jsonArray }
     private val scenes = rec.getValue("scene").jsonObject
     private val sceneEvery = rec.getValue("scene_every").jsonPrimitive.int
     override fun backend(model: DetectModel) = "replay"
@@ -33,10 +34,11 @@ internal class RecordedModelRunner(private val rec: JsonObject, private val inde
         }
         val stride = if (model == DetectModel.OPEN_VOCAB) 38 else 6
         val out = FloatArray(MAX_DET * stride)
+        val (recW, frames) = if (model == DetectModel.COCO_FULL) recs.last() else recs.first()
         val k = frame.width.toDouble() / recW
         var row = 0
         for (d in frames[i].jsonArray.map { it.jsonArray }) {
-            if (d[0].jsonPrimitive.content != model.name) continue
+            if (d[0].jsonPrimitive.content != (if (model == DetectModel.COCO_FULL) DetectModel.COCO else model).name) continue
             val zs = zoomOf(frame)
             val c = doubleArrayOf((frame.width - 1) / 2.0, (frame.height - 1) / 2.0)
             val b = DoubleArray(4) { c[it % 2] + (d[3 + it].jsonPrimitive.double * k - c[it % 2]) * zs }
@@ -48,7 +50,7 @@ internal class RecordedModelRunner(private val rec: JsonObject, private val inde
             val o = row++ * stride
             for (j in 0 until 4) out[o + j] = m[j].toFloat()
             out[o + 4] = d[2].jsonPrimitive.float
-            out[o + 5] = names.getValue(model).indexOf(d[1].jsonPrimitive.content).toFloat()
+            out[o + 5] = (names[model] ?: names.getValue(DetectModel.COCO)).indexOf(d[1].jsonPrimitive.content).toFloat()
         }
         return out
     }

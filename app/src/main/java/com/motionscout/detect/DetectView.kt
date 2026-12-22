@@ -5,13 +5,15 @@ import com.motionscout.core.Letterbox
 /**
  * What a model is shown (D-044): a crop of the camera frame (sensor orientation, frame pixels), turned upright by the
  * frame's clockwise [rotationDegrees] (the CameraX convention, as in OverlayGeometry), letterboxed into a
- * [size]×[size] input (scale to fit, centred, grey 114: the Ultralytics / validate_models.py spec).
+ * [size]×[sizeH] input (scale to fit, centred, grey 114: the Ultralytics / validate_models.py spec).
  * Maps points both ways, so detection boxes come back in frame pixels. Spec mirrored in models/validate_models.py.
  */
 class DetectView(
     val cropX: Int, val cropY: Int, val cropW: Int, val cropH: Int,
     val rotationDegrees: Int,
     val size: Int,
+    /** Height of the model input; [size] is its width (D-061: the full-size detector takes the upright 3:4 picture without bars). */
+    val sizeH: Int = size,
 ) {
     init {
         require(cropW > 0 && cropH > 0) { "empty crop" }
@@ -21,7 +23,7 @@ class DetectView(
     private val quarter = rotationDegrees == 90 || rotationDegrees == 270
     val uprightW = if (quarter) cropH else cropW
     val uprightH = if (quarter) cropW else cropH
-    val letterbox: Letterbox = Letterbox.of(uprightW, uprightH, size)
+    val letterbox: Letterbox = Letterbox.of(uprightW, uprightH, size, sizeH)
 
     /** Frame (sensor) point → model-input point. */
     fun toModel(x: Double, y: Double): DoubleArray {
@@ -58,10 +60,10 @@ class DetectView(
         return doubleArrayOf(minOf(p[0], q[0]), minOf(p[1], q[1]), maxOf(p[0], q[0]), maxOf(p[1], q[1]))
     }
 
-    override fun toString() = "DetectView(crop $cropX,$cropY ${cropW}x$cropH, rot $rotationDegrees, $size)"
+    override fun toString() = "DetectView(crop $cropX,$cropY ${cropW}x$cropH, rot $rotationDegrees, ${size}x$sizeH)"
 
     companion object {
-        fun full(frameW: Int, frameH: Int, rotationDegrees: Int, size: Int) = DetectView(0, 0, frameW, frameH, rotationDegrees, size)
+        fun full(frameW: Int, frameH: Int, rotationDegrees: Int, size: Int, sizeH: Int = size) = DetectView(0, 0, frameW, frameH, rotationDegrees, size, sizeH)
 
         /**
          * A [side]×[side] crop (frame px) centred on (cx, cy), moved inside the frame; the frame itself if it is smaller.

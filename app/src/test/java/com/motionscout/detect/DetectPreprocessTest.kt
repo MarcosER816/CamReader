@@ -48,17 +48,17 @@ class DetectPreprocessTest {
                 val fmt = PixelFormat.valueOf(c.getValue("fmt").jsonPrimitive.content)
                 val rot = c.getValue("rotation").jsonPrimitive.int
                 val crop = c.getValue("crop").jsonArray.map { it.jsonPrimitive.int }
-                val size = c.getValue("size").jsonPrimitive.int; val step = c.getValue("step").jsonPrimitive.int
+                val size = c.getValue("size").jsonPrimitive.int; val sizeH = c["height"]?.jsonPrimitive?.int ?: size; val step = c.getValue("step").jsonPrimitive.int
                 val want = c.getValue("samples").jsonArray.map { it.jsonPrimitive.int }
                 val f = Frame(1L, w, h, fmt, synthetic(w, h, fmt), rot, null, 0L)
-                val input = pre.prepare(f, DetectView(crop[0], crop[1], crop[2], crop[3], rot, size))
-                assertEquals(3 * size * size, input.size)
+                val input = pre.prepare(f, DetectView(crop[0], crop[1], crop[2], crop[3], rot, size, sizeH))
+                assertEquals(3 * size * sizeH, input.size)
                 val got = ArrayList<Int>()
-                for (ch in 0 until 3) for (y in step / 2 until size step step) for (x in step / 2 until size step step)
-                    got += (input[ch * size * size + y * size + x] * 255f).roundToInt()
+                for (ch in 0 until 3) for (y in step / 2 until sizeH step step) for (x in step / 2 until size step step)
+                    got += (input[ch * size * sizeH + y * size + x] * 255f).roundToInt()
                 assertEquals(want.size, got.size)
                 val maxDiff = want.indices.maxOf { abs(want[it] - got[it]) }
-                println("preprocess $fmt ${w}x$h rot $rot crop $crop → $size: ${want.size} samples, max diff $maxDiff")
+                println("preprocess $fmt ${w}x$h rot $rot crop $crop → ${size}x$sizeH: ${want.size} samples, max diff $maxDiff")
                 assertTrue("max diff $maxDiff", maxDiff <= 1)
             }
         }

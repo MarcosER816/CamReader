@@ -31,6 +31,40 @@ class DetectSchedulerTest {
         assertTrue(kinds.count { it == DetectJob.Kind.FULL } >= 54)
     }
 
+    /** D-061: full passes with the full-size detector on the whole upright 3:4 picture; other shapes, and the crops, stay at 640 px. */
+    @Test fun fullSizeDetectorForUprightPictures() {
+        val s = DetectScheduler(slow.copy(fullRes = true))
+        val j = next(s, 1, emptyList())!!
+        assertEquals(DetectJob.Kind.FULL, j.kind); assertEquals(listOf(DetectModel.COCO_FULL), j.models)
+        val v = j.view!!
+        assertEquals(960, v.size); assertEquals(1280, v.sizeH); assertEquals(0, v.letterbox.padX); assertEquals(0, v.letterbox.padY)
+        // a frame point there and back: portrait, one model pixel per camera pixel
+        val m = v.toModel(400.0, 300.0); val b = v.toFrame(m[0], m[1])
+        assertEquals(400.0, b[0], 1e-6); assertEquals(300.0, b[1], 1e-6); assertEquals(1f, v.letterbox.scale, 1e-6f)
+        // 10×8 work px = 40 frame px: still a crop; 20×18 = 80 px is big enough for the full-size detector
+        val small = next(s, 2, listOf(blob(1, 100.0, 50.0, 10.0, 8.0)))!!
+        assertEquals(DetectJob.Kind.CROP, small.kind); assertEquals(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB), small.models); assertEquals(640, small.view!!.sizeH)
+        assertEquals(DetectJob.Kind.FULL, next(s, 3, listOf(blob(2, 100.0, 50.0, 20.0, 18.0)))!!.kind)
+        // a landscape or 16:9 picture would be half bars: the 640 px detector
+        assertEquals(listOf(DetectModel.COCO), DetectScheduler(slow.copy(fullRes = true)).next(1, emptyList(), 1280, 960, 0, 4.0) { null }!!.models)
+        assertEquals(listOf(DetectModel.COCO), DetectScheduler(slow.copy(fullRes = true)).next(1, emptyList(), 1280, 720, 90, 4.0) { null }!!.models)
+    }
+
+    /** D-061: the full-size detector stays only where it is fast enough, and only on the GPU or NPU. */
+    @Test fun fullSizeDetectorIsGivenUpWhenTooSlow() {
+        fun after(backend: String, ms: (Int) -> Double) = FullResPolicy().also { p -> repeat(40) { p.onPass(ms(it), backend) } }
+        val fast = after("GPU") { if (it < 3) 900.0 else 70.0 + it % 5 }
+        assertTrue(fast.note, fast.on) // the slow first passes (compiling) do not count
+        val slowOne = after("GPU") { 130.0 }
+        assertTrue(slowOne.note, !slowOne.on && "130 ms" in slowOne.note)
+        val spikes = after("GPU") { if (it % 4 == 0) 200.0 else 75.0 }
+        assertTrue(spikes.note, spikes.on)
+        val cpu = after("CPU (failed: GPU: no memory)") { 40.0 }
+        assertTrue(cpu.note, !cpu.on)
+        slowOne.reset(); assertTrue(slowOne.on)
+        println("full-size detector: ${fast.note} → on; ${slowOne.note}; spikes ${spikes.note} → on; ${cpu.note}")
+    }
+
     @Test fun fullPassEveryThirdFrameAndSceneAt2Hz() {
         val s = DetectScheduler(slow)
         val kinds = (1..30).map { f -> next(s, f, emptyList())?.let { "${it.kind}${if (it.sceneView != null) "+scene" else ""}" } ?: "-" }

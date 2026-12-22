@@ -28,7 +28,8 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
     val tracker = ObjectTracker(cfg, ids)
     /** D-059: whole objects, followed by the detector's boxes. */
     val follower = ObjectFollower(follow, ids)
-    private val unknowns = UnknownMovers(unknown)
+    private val attached = AttachedMap(r2 = unknown.fixedRatio)
+    private val unknowns = UnknownMovers(unknown, attached)
     private var lastTravelNs = Long.MIN_VALUE
     /** Motion tracks shown so far (an object found under one keeps its number). */
     private val shownIds = HashSet<Int>()
@@ -48,7 +49,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
         var restarted = false
         if (r.segment != segment) {
-            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0 }
+            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); attached.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0 }
             segment = r.segment; lastMap = emptyMap()
         } else if (sinceBridge < Int.MAX_VALUE) sinceBridge++
         // Phase 2's own motion is px per frame pair: px/s over that pair's interval.
@@ -74,7 +75,8 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val mt = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire, r.work, r.mask, zoomedIn)
         if (r.epipole != null || r.walking == true) lastTravelNs = r.timestampNs
         val travelling = lastTravelNs != Long.MIN_VALUE && r.timestampNs - lastTravelNs <= ObjectFollower.TRAVEL_HOLD_FRAMES * 33_333_333L
-        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole)
+        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work)
+        attached.onFrame(r.flow, h, r.width, r.height)
         val tf = merge(mt, h, travelling, r.flow)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()
@@ -107,9 +109,9 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         var objs = follower.now(mt.timestampNs)
         val host = HashMap<Int, ObjectFollower.Now>()
         for (t in mt.tracks) {
-            val o = objs.filter { it.out.seen || it.out.state == TrackState.LOST }.filter { inside(t, it.out) }.minByOrNull { it.out.w * it.out.h } ?: continue
+            val o = objs.filter { it.out.seen || it.out.state == TrackState.LOST && it.out.unseenS <= LOST_HOST_S }.filter { inside(t, it.out) }.minByOrNull { it.out.w * it.out.h } ?: continue
             host[t.id] = o
-            if (!o.moves && t.state == TrackState.CONFIRMED && t.seen && (o.kind.alive || !travelling) && t.w * t.h >= unknown.proofMinArea * o.out.w * o.out.h) follower.provenBy(o.id, t.id.takeIf { it in shownIds })
+            if (!o.moves && t.state == TrackState.CONFIRMED && t.seen && (o.kind.alive || !travelling) && t.w * t.h >= (if (o.kind.alive) unknown.proofMinArea else unknown.thingProofMinArea) * o.out.w * o.out.h) follower.provenBy(o.id, t.id.takeIf { it in shownIds }, travelling)
         }
         objs = follower.now(mt.timestampNs)
         val out = ArrayList<TrackOut>(); val filters = HashMap<Int, Filters>()
@@ -117,12 +119,21 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val taken = out.mapTo(HashSet()) { it.id }
         for (t in mt.tracks) {
             if (t.id in taken) continue
-            val o = host[t.id]
+            val o = host[t.id] ?: explained(t, objs)
             val own = o == null && t.state != TrackState.TENTATIVE && unknowns.shows(t, travelling)
             if (own) { shownIds += t.id; out += t; mt.filtersOf(t.id)?.let { filters[t.id] = it } }
             else out += t.copy(state = TrackState.TENTATIVE, partOf = o?.out?.id ?: -1)
         }
         return TrackFrame(mt.timestampNs, mt.width, mt.height, mt.intrinsics, out, filters, mt.blobToTrack, tracker.cfg.pathMs, mt.ms)
+    }
+
+    /** D-061: a region over followed objects ([UnknownConfig.explained] of its box, or an object's centre in it) is their motion: two people side by side, someone and their shadow. */
+    private fun explained(t: TrackOut, objs: List<ObjectFollower.Now>): ObjectFollower.Now? {
+        val near = objs.filter { it.out.seen && it.out.x < t.x + t.w && it.out.x + it.out.w > t.x && it.out.y < t.y + t.h && it.out.y + it.out.h > t.y }
+        near.firstOrNull { it.out.cx >= t.x && it.out.cx <= t.x + t.w && it.out.cy >= t.y && it.out.cy <= t.y + t.h && unknown.explained < 1 }?.let { return it }
+        var n = 0
+        for (i in 0 until 6) for (j in 0 until 6) { val x = t.x + (i + 0.5) / 6 * t.w; val y = t.y + (j + 0.5) / 6 * t.h; if (near.any { x >= it.out.x && x <= it.out.x + it.out.w && y >= it.out.y && y <= it.out.y + it.out.h }) n++ }
+        return if (n >= unknown.explained * 36) near.firstOrNull() else null
     }
 
     private fun inside(t: TrackOut, o: TrackOut): Boolean {
@@ -135,6 +146,8 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
     companion object {
         /** Results after a bridge during which Phase 2's candidates may re-find tracks (1 s at 30 fps; the capture's reacquire timeout). */
         const val REACQUIRE_FRAMES = 30
+        /** An object unseen for longer (s) no longer claims the motion where it should be. */
+        const val LOST_HOST_S = 2.0
     }
 }
 
@@ -156,24 +169,84 @@ data class UnknownConfig(
     /** Attached to the phone (a finger, a strap, handlebars): over [window] frames it moved less in the picture than this share of what the background did. */
     val window: Int = 15,
     val attachedShare: Double = 0.6,
+    /**
+     * D-061: parts of the picture that stay where they are while the background moves under them are fixed to the phone
+     * or its owner ([AttachedMap]): a region with this share of its box on them is not a mover. [fixedRatio]: a spot
+     * counts as fixed when it moves less than this share of what the background does.
+     */
+    val fixedShare: Double = 0.4,
+    val fixedRatio: Double = 0.35,
+    /** D-061: a region followed objects cover by this share is theirs, not an unknown mover. */
+    val explained: Double = 0.3,
+    /** D-061: an unknown mover that stopped is shown this many frames more: nothing names it, and it may have gone behind something. */
+    val stoppedFrames: Int = 5,
+    /**
+     * D-061: shown only after this many sightings, as shadows, reflections and leaves come this far too; 0: [minHits] is
+     * enough. With a camera that does not travel, one of at least [quickSide] px (root of the area) that came
+     * [quickSizes] times its size does not wait: a thrown ball crosses the picture in less than a second.
+     */
+    val slowHits: Int = 30,
+    val quickSide: Double = 10.0,
+    val quickSizes: Double = 3.0,
     /** Share of a detected object's box a moving region inside needs to prove that the object moves. */
     val proofMinArea: Double = 0.03,
+    /** D-061: ... for a vehicle or a bicycle: someone walking past a parked one moves a small part of its box. */
+    val thingProofMinArea: Double = 0.25,
 )
 
-internal class UnknownMovers(private val cfg: UnknownConfig) {
+/**
+ * D-061: which parts of the picture are fixed to the camera (a pole, a strap, handlebars, a finger)? Where the camera's
+ * motion says the background moves by at least [minPx] and the picture there moves less than [r2] of that, a spot counts
+ * as fixed; a running mean over the last looks.
+ */
+internal class AttachedMap(private val r2: Double, private val minPx: Double = 0.7, private val rate: Float = 0.08f) {
+    private val gw = 80; private val gh = 60
+    private val a = FloatArray(gw * gh)
+    private var w = 0; private var h = 0
+    fun reset() = a.fill(0f)
+
+    fun onFrame(flow: FloatArray?, hm: DoubleArray?, width: Int, height: Int) {
+        w = width; h = height
+        val st = com.motionscout.motion.MotionResult.FLOW_STEP; val fw = width / st; val fh = height / st
+        if (flow == null || hm == null || flow.size != 2 * fw * fh) return
+        for (j in 0 until gh) for (i in 0 until gw) {
+            val x = (i + 0.5) * width / gw; val y = (j + 0.5) * height / gh
+            val (u, v) = com.motionscout.motion.BlobAssociator.apply(hm, x, y)
+            val ex = u - x; val ey = v - y; val e = kotlin.math.hypot(ex, ey)
+            if (e < minPx) continue
+            val k = 2 * ((y / st).toInt().coerceAtMost(fh - 1) * fw + (x / st).toInt().coerceAtMost(fw - 1))
+            val on = if (kotlin.math.hypot(flow[k] + ex, flow[k + 1] + ey) <= r2 * e) 1f else 0f
+            a[j * gw + i] += rate * (on - a[j * gw + i])
+        }
+    }
+
+    /** Mean over the box: 0 = all of it moves with the background or by itself, 1 = all of it is fixed to the camera. */
+    fun share(x: Double, y: Double, bw: Double, bh: Double): Double {
+        if (w == 0) return 0.0
+        val x0 = (x * gw / w).toInt().coerceIn(0, gw - 1); val x1 = ((x + bw) * gw / w).toInt().coerceIn(x0, gw - 1)
+        val y0 = (y * gh / h).toInt().coerceIn(0, gh - 1); val y1 = ((y + bh) * gh / h).toInt().coerceIn(y0, gh - 1)
+        var s = 0.0; for (j in y0..y1) for (i in x0..x1) s += a[j * gw + i]
+        return s / ((x1 - x0 + 1) * (y1 - y0 + 1))
+    }
+}
+
+internal class UnknownMovers(private val cfg: UnknownConfig, private val map: AttachedMap) {
     /** Where each region was in the picture, and that place moved with the background since. */
     private val past = HashMap<Int, ArrayDeque<DoubleArray>>()
     private val own = HashMap<Int, ArrayDeque<DoubleArray>>()
     private val proven = HashSet<Int>()
+    /** Frames each region has been held (it stopped) without a break. */
+    private val stopped = HashMap<Int, Int>()
     /** How many were ever shown. */
     var count = 0; private set
 
-    fun reset() { past.clear(); own.clear(); proven.clear() }
+    fun reset() { past.clear(); own.clear(); proven.clear(); stopped.clear() }
 
     fun onFrame(f: TrackFrame, h: DoubleArray?, flow: FloatArray?) {
         val ids = f.tracks.mapTo(HashSet()) { it.id }
-        past.keys.retainAll(ids); own.keys.retainAll(ids); proven.retainAll(ids)
+        past.keys.retainAll(ids); own.keys.retainAll(ids); proven.retainAll(ids); stopped.keys.retainAll(ids)
         for (t in f.tracks) {
+            if (t.held) stopped.merge(t.id, 1, Int::plus) else stopped -= t.id
             val q = past.getOrPut(t.id) { ArrayDeque() }
             if (h != null) for (p in q) { val (x, y) = com.motionscout.motion.BlobAssociator.apply(h, p[2], p[3]); p[2] = x; p[3] = y }
             q.addLast(doubleArrayOf(t.cx, t.cy, t.cx, t.cy))
@@ -186,10 +259,12 @@ internal class UnknownMovers(private val cfg: UnknownConfig) {
     /** Is this moving region reported on its own? Proven once, it stays, unless it turns out to be attached to the phone. */
     fun shows(t: TrackOut, travelling: Boolean): Boolean {
         val k = if (travelling) cfg.travellingFactor else 1.0
-        if (attached(t)) { proven -= t.id; return false }
+        if (attached(t) || map.share(t.x, t.y, t.w, t.h) >= cfg.fixedShare) { proven -= t.id; return false }
+        if ((stopped[t.id] ?: 0) > cfg.stoppedFrames) return false
         if (t.id in proven) return true
         val size = kotlin.math.sqrt(t.w * t.h)
         if (!t.seen || t.hits < cfg.minHits || t.travelPx < k * maxOf(cfg.travelPx, cfg.travelSizes * size)) return false
+        if (t.hits < cfg.slowHits && (travelling || size < cfg.quickSide || t.travelPx < cfg.quickSizes * size)) return false
         if ((past[t.id]?.size ?: 0) < cfg.window) return false
         if (minOf(t.w, t.h) >= cfg.minFlowSide) { val o = own[t.id]; if (o == null || o.size < cfg.window / 2 || OwnMotion.mean(o) < k * cfg.ownFlowPx) return false }
         proven += t.id; count++

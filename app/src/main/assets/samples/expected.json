@@ -23,6 +23,28 @@
     ]
    }
   ],
+  "yolo26n_960x1280.tflite": [
+   {
+    "label": "person",
+    "score": 0.804,
+    "box": [
+     181.3,
+     159.6,
+     467.1,
+     541.9
+    ]
+   },
+   {
+    "label": "kite",
+    "score": 0.57,
+    "box": [
+     100.4,
+     55.3,
+     464.0,
+     390.0
+    ]
+   }
+  ],
   "yolo26n_w8a32.tflite": [
    {
     "label": "person",

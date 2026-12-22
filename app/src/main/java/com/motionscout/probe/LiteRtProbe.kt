@@ -37,13 +37,13 @@ class LiteRtProbe(
         val accels = runCatching { env.getAvailableAccelerators().map { it.name } }.getOrElse { listOf("error: ${it.message}") }
         val labels = json.decodeFromString(ModelLabels.serializer(), asset("models/labels.json"))
         val expected = json.decodeFromString(SampleExpectation.serializer(), asset("samples/expected.json"))
-        val inputs = HashMap<Int, Pair<FloatArray, Letterbox>>()
+        val inputs = HashMap<Pair<Int, Int>, Pair<FloatArray, Letterbox>>()
         val runs = ArrayList<LiteRtRun>()
         for (model in labels.models.keys) for (acc in listOf(Accelerator.GPU, Accelerator.CPU)) {
             onProgress("LiteRT $model on ${acc.name}")
             // The scene model (D-044) takes 320 px and outputs region probabilities: timed, not decoded.
             val scene = model == com.motionscout.detect.DetectModel.SCENE.asset
-            val (input, letterbox) = inputs.getOrPut(if (scene) com.motionscout.detect.DetectModel.SCENE.inputSize else 640) { loadSample(expected.image, if (scene) 320 else 640) }
+            val (input, letterbox) = inputs.getOrPut(sizeOf(model)) { loadSample(expected.image, sizeOf(model)) }
             runs += runOne(env, model, acc, input, letterbox, labels.models.getValue(model), if (scene) null else expected.detections[model], scene).also(::logRun)
         }
         env.close()
@@ -62,7 +62,7 @@ class LiteRtProbe(
                 onProgress("LiteRT $model on NPU")
                 com.motionscout.perf.AppLog.i("PROBE", "LiteRT $model on NPU: compiling")
                 val scene = model == com.motionscout.detect.DetectModel.SCENE.asset
-                val (input, letterbox) = inputs.getOrPut(if (scene) com.motionscout.detect.DetectModel.SCENE.inputSize else 640) { loadSample(expected.image, if (scene) 320 else 640) }
+                val (input, letterbox) = inputs.getOrPut(sizeOf(model)) { loadSample(expected.image, sizeOf(model)) }
                 runs += runOne(npuEnv, model, Accelerator.NPU, input, letterbox, labels.models.getValue(model), if (scene) null else expected.detections[model], scene).also(::logRun)
             }
             npuEnv.close()
@@ -130,17 +130,20 @@ class LiteRtProbe(
         }
     }
 
-    private fun loadSample(name: String, size: Int): Pair<FloatArray, Letterbox> {
+    /** Input width and height of a shipped model (the int8 file, which only the probe runs, takes 640). */
+    private fun sizeOf(model: String) = com.motionscout.detect.DetectModel.entries.firstOrNull { it.asset == model }?.let { it.inputSize to it.inputHeight } ?: (640 to 640)
+
+    private fun loadSample(name: String, size: Pair<Int, Int>): Pair<FloatArray, Letterbox> {
         val src = context.assets.open("samples/$name").use { BitmapFactory.decodeStream(it) }
-        val lb = Letterbox.of(src.width, src.height, size)
-        val dst = androidx.core.graphics.createBitmap(lb.size, lb.size)
+        val lb = Letterbox.of(src.width, src.height, size.first, size.second)
+        val dst = androidx.core.graphics.createBitmap(lb.size, lb.height)
         Canvas(dst).apply {
             drawColor(Color.rgb(Letterbox.PAD_VALUE, Letterbox.PAD_VALUE, Letterbox.PAD_VALUE))
             drawBitmap(src, null, Rect(lb.padX, lb.padY, lb.padX + lb.newW, lb.padY + lb.newH), Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        val px = IntArray(lb.size * lb.size)
-        dst.getPixels(px, 0, lb.size, 0, 0, lb.size, lb.size)
-        return Yolo.argbToNchw(px, lb.size) to lb
+        val px = IntArray(lb.size * lb.height)
+        dst.getPixels(px, 0, lb.size, 0, 0, lb.size, lb.height)
+        return Yolo.argbToNchw(px, lb.size, lb.height) to lb
     }
 
     private fun logRun(r: LiteRtRun) = com.motionscout.perf.AppLog.i("PROBE", "LiteRT ${r.model} on ${r.accelerator}: " +

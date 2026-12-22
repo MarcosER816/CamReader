@@ -27,9 +27,9 @@ class DetectPreprocess : AutoCloseable {
     private var lastFrame: Frame? = null
     private var plane = FloatArray(0)
 
-    /** Writes the model input for [view] of [frame] into [out] (3·size² floats; allocated if null or wrong size). */
+    /** Writes the model input for [view] of [frame] into [out] (3 · width · height floats; allocated if null or wrong size). */
     fun prepare(frame: Frame, view: DetectView, out: FloatArray? = null): FloatArray {
-        val n = view.size * view.size
+        val n = view.size * view.sizeH
         val dst = if (out != null && out.size == 3 * n) out else FloatArray(3 * n)
         if (lastFrame !== frame) { // one colour conversion per frame, however many crops are taken from it
             when (frame.format) {
@@ -54,7 +54,7 @@ class DetectPreprocess : AutoCloseable {
         roi.release()
         val lb = view.letterbox
         val p = Letterbox.PAD_VALUE.toDouble()
-        canvas.create(view.size, view.size, CvType.CV_8UC3); canvas.setTo(Scalar(p, p, p))
+        canvas.create(view.sizeH, view.size, CvType.CV_8UC3); canvas.setTo(Scalar(p, p, p))
         val inner = canvas.submat(Rect(lb.padX, lb.padY, lb.newW, lb.newH))
         if (upright.cols() == lb.newW && upright.rows() == lb.newH) upright.copyTo(inner)
         else { Imgproc.resize(upright, resized, Size(lb.newW.toDouble(), lb.newH.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR); resized.copyTo(inner) }

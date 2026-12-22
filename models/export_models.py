@@ -32,6 +32,13 @@ SCENE_CHANNELS = ["sky", "water", "ground", "object", "other"]
 
 MODELS = {
     "yolo26n.tflite": {"source": "yolo26n.pt", "kind": "yolo", "export": {"format": "litert", "nms": False}},
+    # D-061: the whole upright 960x1280 analysis picture (height, width), for people of 7-15 px (of 320).
+    "yolo26n_960x1280.tflite": {
+        "source": "yolo26n.pt",
+        "kind": "yolo",
+        "imgsz": [1280, 960],
+        "export": {"format": "litert", "nms": False, "imgsz": [1280, 960]},
+    },
     "yolo26n_w8a32.tflite": {
         "source": "yolo26n.pt",
         "kind": "yolo",

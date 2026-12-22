@@ -22,8 +22,49 @@ data class SchedulerConfig(
     /** The open-vocabulary model runs on every n-th full pass, and only while some track lacks a COCO class or is in the sky or water. */
     val openVocabEveryPasses: Int = 6,
     val detectSize: Int = 640,
+    /**
+     * D-061: full-frame passes use the full-size detector ([DetectModel.COCO_FULL]) when the upright picture has its shape
+     * (3:4). Off here (replays, other pictures); the app turns it on while [FullResPolicy] finds it fast enough.
+     */
+    val fullRes: Boolean = false,
+    /**
+     * ... and every this many of them is one with the 640 px detector: the full-size one misses what fills much of the
+     * picture (coco128: things of over half its height 55-62 % against 82-83 %), the small one what is tiny.
+     */
+    val smallInputEvery: Int = 2,
+    /** What each of the two finds reliably, larger side as a share of the picture's longer side: the full-size one below, the 640 px one above. */
+    val fullResMaxSide: Double = 0.5,
+    val smallInputMinSide: Double = 0.1,
+    /** Replays of landscape clips: the full-size detector for any shape. */
+    val fullResAnyShape: Boolean = false,
     val sceneSize: Int = 320,
 )
+
+/**
+ * D-061: is the full-size detector fast enough on this phone? It runs on the GPU or NPU only, and while its median pass
+ * takes at most [maxMs]: measured on 14 clips, a full-size pass every 67 ms follows more than the 640 px one every 33 ms
+ * does, one every 100 ms about as much, and slower ones less. Once given up it stays off until [reset] (new accelerator).
+ */
+class FullResPolicy(val maxMs: Double = 95.0, private val warmUp: Int = 3, private val window: Int = 15) {
+    @Volatile var on = true; private set
+    /** Why it is off, or its median time. */
+    @Volatile var note = "not measured yet"; private set
+    private val ms = ArrayDeque<Double>()
+    private var n = 0
+
+    @Synchronized fun onPass(passMs: Double, backend: String) {
+        if (!on) return
+        if (!backend.startsWith("GPU") && !backend.startsWith("NPU") && backend != "replay") { giveUp("it runs on $backend"); return }
+        if (++n <= warmUp) return
+        ms.addLast(passMs); if (ms.size > window) ms.removeFirst()
+        val m = com.motionscout.core.Stats.median(ms.toList()) ?: return
+        note = String.format(java.util.Locale.US, "%.0f ms", m)
+        if (ms.size == window && m > maxMs) giveUp(String.format(java.util.Locale.US, "%.0f ms per pass, over %.0f", m, maxMs))
+    }
+
+    @Synchronized fun giveUp(why: String) { if (on) { on = false; note = "off: $why" } }
+    @Synchronized fun reset() { on = true; note = "not measured yet"; ms.clear(); n = 0 }
+}
 
 /** One detection job: models to run on [view] of one frame, and optionally the scene model on [sceneView]. */
 class DetectJob(
@@ -33,6 +74,9 @@ class DetectJob(
     val kind: Kind,
     /** The track a crop is for. */
     val focusId: Int? = null,
+    /** D-061: what these models find reliably on this view (larger side, share of the picture's longer side; 1 and more: any size). */
+    val minSide: Double = 0.0,
+    val maxSide: Double = 1.0,
 ) {
     enum class Kind { FULL, CROP, SCENE }
 }
@@ -83,14 +127,26 @@ class DetectScheduler(cfg: SchedulerConfig = SchedulerConfig()) {
                 val l = label(b.id)
                 l == null || l.cls == AppClass.UNKNOWN || l.cls == AppClass.OTHER || l.region == Region.SKY || l.region == Region.WATER
             }
-            val models = if (wantOpen) listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB) else listOf(DetectModel.COCO)
-            return DetectJob(DetectView.full(frameW, frameH, rotationDegrees, cfg.detectSize), models, sceneView, DetectJob.Kind.FULL)
+            val both = cfg.fullRes && fits(frameW, frameH, rotationDegrees)
+            val big = both && (cfg.smallInputEvery <= 1 || fullPasses % cfg.smallInputEvery != 0)
+            val coco = if (big) DetectModel.COCO_FULL else DetectModel.COCO
+            val models = if (wantOpen) listOf(coco, DetectModel.OPEN_VOCAB) else listOf(coco)
+            val view = if (big) DetectView.full(frameW, frameH, rotationDegrees, coco.inputSize, coco.inputHeight) else DetectView.full(frameW, frameH, rotationDegrees, cfg.detectSize)
+            return DetectJob(view, models, sceneView, DetectJob.Kind.FULL, minSide = if (both && !big) cfg.smallInputMinSide else 0.0, maxSide = if (big && cfg.smallInputEvery > 1) cfg.fullResMaxSide else 1.0)
         }
         if (sceneView != null) { lastScene = frame; return DetectJob(null, emptyList(), sceneView, DetectJob.Kind.SCENE) }
         return null
     }
 
-    private fun small(b: Blob, scale: Double) = maxOf(b.w, b.h) * scale < cfg.smallSidePx
+    /** The upright picture has the shape of the full-size detector's input (else half of it would be bars). */
+    private fun fits(w: Int, h: Int, rotationDegrees: Int): Boolean {
+        if (cfg.fullResAnyShape) return true
+        val q = rotationDegrees == 90 || rotationDegrees == 270; val uw = if (q) h else w; val uh = if (q) w else h
+        return kotlin.math.abs(uw.toDouble() / uh - DetectModel.COCO_FULL.inputSize.toDouble() / DetectModel.COCO_FULL.inputHeight) < 0.02
+    }
+
+    /** The full-size detector sees things of half that size as well as a crop of the small one would. */
+    private fun small(b: Blob, scale: Double) = maxOf(b.w, b.h) * scale < if (cfg.fullRes) cfg.smallSidePx / 2 else cfg.smallSidePx
 
     fun reset() { seen.clear(); lastCrop.clear(); lastFull = Int.MIN_VALUE / 2; lastCropAt = Int.MIN_VALUE / 2; lastScene = Int.MIN_VALUE / 2; fullPasses = 0 }
 }

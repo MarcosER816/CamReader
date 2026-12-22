@@ -69,6 +69,8 @@ class SurveySession(private val context: Context) {
                 DetectModel.COCO to labels.getValue(DetectModel.COCO.asset),
                 DetectModel.OPEN_VOCAB to labels.getValue(DetectModel.OPEN_VOCAB.asset),
             ),
+            // D-061: the full-size detector for tiny people, while it is fast enough
+            schedCfg = com.motionscout.detect.SchedulerConfig(fullRes = true),
             executor = detectExec,
         )
     }.getOrNull()
@@ -86,7 +88,7 @@ class SurveySession(private val context: Context) {
             ignoreFailure {
                 // Review (D-051): logged first, so a native crash while compiling for the NPU leaves its trace in the log.
                 com.motionscout.perf.AppLog.i("DETECT", "loading the detectors: npu=$npu gpu=$gpu")
-                runner.setAccelerators(npu, gpu); runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE))
+                runner.setAccelerators(npu, gpu); runner.warmUp(WARM_UP); detection?.let { d -> d.fullRes.reset(); d.rates = d.rates.copy(fullRes = perf.policy.knobs.detectFullRes) }
                 npuNote = runner.npuNote
                 com.motionscout.perf.AppLog.i("DETECT", "accelerators npu=$npu gpu=$gpu: " + DetectModel.entries.joinToString { "${it.name} ${runner.backend(it)}" })
             }
@@ -281,7 +283,9 @@ class SurveySession(private val context: Context) {
     )
 
     private fun applyKnobs(k: com.motionscout.perf.PerfKnobs) {
-        detection?.let { d -> d.rates = d.schedCfg.copy(everyFrames = k.detectEveryFrames, sceneEveryFrames = k.sceneEveryFrames, openVocabEveryPasses = k.openVocabEveryPasses) }
+        // D-061: the frame rate fell while the full-size detector shared the GPU: do without it, rather than try again every 30 s
+        if (!k.detectFullRes && perf.policy.reason.startsWith("slow")) detection?.fullRes?.giveUp("the motion stage fell behind")
+        detection?.let { d -> d.rates = d.schedCfg.copy(everyFrames = k.detectEveryFrames, sceneEveryFrames = k.sceneEveryFrames, openVocabEveryPasses = k.openVocabEveryPasses, fullRes = k.detectFullRes) }
         motion?.engine?.changeWidthCap = k.changeMaxWidth
         synchronized(gallery) { gallery.cfg = gallery.cfg.copy(everyFrames = k.embedEveryFrames, perFrame = k.embedPerFrame) }
     }
@@ -352,7 +356,7 @@ class SurveySession(private val context: Context) {
         detection?.let { d ->
             bus.subscribe("detect", d::onFrame)
             // First GPU compiles take ~2 s per model (D-006): do them on the detection thread now, not on the first object.
-            detectExec.execute { ignoreFailure { runner.warmUp(listOf(DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)) } }
+            detectExec.execute { ignoreFailure { runner.warmUp(WARM_UP) } }
         }
         motion?.let { m -> bus.subscribe("motion", m::submit) }
         bus.subscribe("gallery", galleryStage::onFrame)
@@ -498,6 +502,8 @@ class SurveySession(private val context: Context) {
 
     private companion object {
         const val GYRO_MARGIN_NS = 20_000_000L
+        /** Loaded at the start; the full-size detector first, as it leads the following (D-061). */
+        val WARM_UP = listOf(DetectModel.COCO_FULL, DetectModel.COCO, DetectModel.OPEN_VOCAB, DetectModel.SCENE)
         /** Zoom test: a new AF action at most this often (CameraX keeps a lock 3 s). */
         const val FOCUS_EVERY_NS = 2_000_000_000L
         /** Lens-switch latency when the probe measured none (D-005 measured 340 ms median, 379 ms max on Mark's phone). */

@@ -24,11 +24,13 @@ data class PerfKnobs(
     /** Appearance crops (Phase 7): every this many frames, at most [embedPerFrame] tracks. */
     val embedEveryFrames: Int,
     val embedPerFrame: Int,
+    /** D-061: full-frame passes with the full-size detector (else 640 px, a third of the work). */
+    val detectFullRes: Boolean = false,
 ) {
     companion object {
         fun of(level: PerfLevel): PerfKnobs = when (level) {
-            PerfLevel.FULL -> PerfKnobs(1, 15, 6, 1280, 2, 2)
-            // Detection at 15 Hz (it leads the tracking, D-059); the helpers slow down.
+            PerfLevel.FULL -> PerfKnobs(1, 15, 6, 1280, 2, 2, detectFullRes = true)
+            // Detection at 15 Hz (it leads the tracking, D-059) and at 640 px; the helpers slow down.
             PerfLevel.REDUCED -> PerfKnobs(2, 30, 6, 1280, 4, 1)
             // Detection 10 Hz; small-object change stage at 640 (D-036's earlier width).
             PerfLevel.LOW -> PerfKnobs(3, 45, 8, 640, 6, 1)

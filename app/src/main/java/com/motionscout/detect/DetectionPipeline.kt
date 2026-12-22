@@ -32,11 +32,16 @@ class DetectionPipeline(
     /** Phase 8 (D-051): the detection rates in force (the thermal policy lowers them from [schedCfg]). */
     var rates: SchedulerConfig
         get() = scheduler.cfg
-        set(v) { scheduler.cfg = v }
+        set(v) { scheduler.cfg = if (fullRes.on) v else v.copy(fullRes = false) }
     private val pre = DetectPreprocess()
     private val frames = ArrayDeque<Frame>()
     private val busy = AtomicBoolean(false)
     private var inDetect = FloatArray(0)
+    private var inFull = FloatArray(0)
+    /** D-061: whether the full-size detector keeps up on this phone. */
+    val fullRes = FullResPolicy()
+    /** The last job taken runs the full-size detector (tests: how long it keeps the thread). */
+    @Volatile internal var lastJobFullSize = false; private set
     private var inScene = FloatArray(0)
     @Volatile var scene: SceneMap? = null; private set
     /** Newest label per track id (tracks of the last motion frame). */
@@ -85,9 +90,11 @@ class DetectionPipeline(
             stats.onFrame(labels.values)
             if (f == null) { stats.noFrame++; return }
             if (!busy.compareAndSet(false, true)) { stats.busyFrames++; return }
+            if (scheduler.cfg.fullRes && !fullRes.on) scheduler.cfg = scheduler.cfg.copy(fullRes = false)
             scheduler.next(fusion.frame, blobs, f.width, f.height, f.rotationDegrees, f.width.toDouble() / r.width) { fusion.label(it) }
                 ?: run { busy.set(false); return }
         }
+        lastJobFullSize = DetectModel.COCO_FULL in job.models
         val task = Runnable {
             try { execute(job, f!!, r, blobs) } catch (e: Throwable) {
                 lastError = "${e.javaClass.simpleName}: ${e.message}"; stats.errors++
@@ -112,11 +119,18 @@ class DetectionPipeline(
         val dets = ArrayList<ObjectDet>()
         val v = job.view
         if (v != null && job.models.isNotEmpty()) {
-            inDetect = pre.prepare(f, v, inDetect)
+            var ready: DetectView? = null
             for (m in job.models) {
-                val out = runner.run(m, inDetect, f, v) ?: continue
+                val t = System.nanoTime()
+                // the full-size detector and the open-vocabulary model take the same picture at different sizes
+                val mv = if (m == DetectModel.COCO_FULL || v.sizeH == v.size) v else DetectView(v.cropX, v.cropY, v.cropW, v.cropH, v.rotationDegrees, m.inputSize, m.inputHeight)
+                val big = mv.sizeH != mv.size
+                if (big) inFull = pre.prepare(f, mv, inFull) else if (ready !== mv) { inDetect = pre.prepare(f, mv, inDetect); ready = mv }
+                val out = runner.run(m, if (big) inFull else inDetect, f, mv)
+                if (out == null) { if (m == DetectModel.COCO_FULL) fullRes.giveUp("it does not load"); continue }
                 stats.model(m, runner.backend(m), runner.lastMs(m))
-                dets += decode(out, m, v, toWork)
+                dets += decode(out, m, mv, toWork)
+                if (m == DetectModel.COCO_FULL) fullRes.onPass((System.nanoTime() - t) / 1e6, runner.backend(m))
             }
         }
         pre.forget() // the frame's buffers are not needed any more
@@ -125,7 +139,8 @@ class DetectionPipeline(
         val covered = doubleArrayOf(v.cropX * toWork, v.cropY * toWork, (v.cropX + v.cropW) * toWork, (v.cropY + v.cropH) * toWork)
         synchronized(lock) {
             val outcome = fusion.onDetections(blobs, dets, covered)
-            pendingPasses += com.motionscout.track.DetectorPass(r.timestampNs, dets.mapNotNull { d -> kindOf(d.cls)?.let { com.motionscout.track.DetectedBox(d.x0, d.y0, d.x1, d.y1, d.score.toDouble(), it) } }, covered)
+            pendingPasses += com.motionscout.track.DetectorPass(r.timestampNs, dets.mapNotNull { d -> kindOf(d.cls)?.let { com.motionscout.track.DetectedBox(d.x0, d.y0, d.x1, d.y1, d.score.toDouble(), it) } }, covered,
+                job.minSide * maxOf(r.width, r.height), if (job.maxSide >= 1.0) Double.MAX_VALUE else job.maxSide * maxOf(r.width, r.height))
             while (pendingPasses.size > MAX_PENDING_PASSES) pendingPasses.removeAt(0)
             lastDetections = dets.filter { it.score >= LIST_MIN_SCORE }
             stats.pass(job.kind, ms, outcome)
@@ -138,13 +153,13 @@ class DetectionPipeline(
         val labelNames = names[m] ?: names[DetectModel.COCO].orEmpty()
         return Yolo.decode(out, stride, labelNames, decodeMinScore).map { d ->
             val b = v.boxToFrame(doubleArrayOf(d.box[0].toDouble(), d.box[1].toDouble(), d.box[2].toDouble(), d.box[3].toDouble()))
-            ObjectDet(d.label, Taxonomy.map(d.label) ?: AppClass.OTHER, d.score, b[0] * toWork, b[1] * toWork, b[2] * toWork, b[3] * toWork, m)
+            ObjectDet(d.label, Taxonomy.map(d.label) ?: AppClass.OTHER, d.score, b[0] * toWork, b[1] * toWork, b[2] * toWork, b[3] * toWork, if (m == DetectModel.COCO_FULL) DetectModel.COCO else m)
         }
     }
 
     private fun frameBox(b: Blob, scale: Double) = doubleArrayOf(b.x * scale, b.y * scale, (b.x + b.w) * scale, (b.y + b.h) * scale)
 
-    fun summary(): DetectSummary = stats.summary(lastError)
+    fun summary(): DetectSummary = stats.summary(lastError).copy(fullRes = if (schedCfg.fullRes) fullRes.note else "not used")
 
     fun close() { pre.close(); runner.close() }
 
@@ -253,4 +268,6 @@ data class DetectSummary(
     val cameraChanges: Long = 0,
     /** Scene passes that finished after a camera change on a frame from before it: their map was dropped. */
     val staleScenes: Long = 0,
+    /** D-061: the full-size detector: its median pass time, or why it is off. */
+    val fullRes: String? = null,
 )

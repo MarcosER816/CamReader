@@ -35,8 +35,12 @@ internal fun tuned(set: String): Triple<TrackerConfig, FollowConfig, UnknownConf
             "sn" -> f = f.copy(tracker = f.tracker.copy(filter = f.tracker.filter.copy(sizeNoise = d))); "sa" -> f = f.copy(tracker = f.tracker.copy(filter = f.tracker.filter.copy(sizeAccel = d)))
             "an" -> f = f.copy(tracker = f.tracker.copy(filter = f.tracker.filter.copy(aspectNoise = d))); "aw" -> f = f.copy(tracker = f.tracker.copy(filter = f.tracker.filter.copy(aspectWalk = d)))
             "pn" -> f = f.copy(tracker = f.tracker.copy(filter = f.tracker.filter.copy(posNoise = d))); "cv" -> f = f.copy(tracker = f.tracker.copy(filter = f.tracker.filter.copy(cvAccel = d))); "ct" -> f = f.copy(tracker = f.tracker.copy(filter = f.tracker.filter.copy(ctAccel = d)))
+            "al" -> f = f.copy(aloneShare = d); "sw" -> f = f.copy(tracker = f.tracker.copy(swapLooks = d.toInt())); "swm" -> f = f.copy(tracker = f.tracker.copy(swapMargin = d))
             "inertia" -> f = f.copy(tracker = f.tracker.copy(inertia = d)); "imm" -> f = f.copy(tracker = f.tracker.copy(imm = d > 0))
             "uhits" -> u = u.copy(minHits = d.toInt()); "utravel" -> u = u.copy(travelPx = d); "usizes" -> u = u.copy(travelSizes = d); "attached" -> u = u.copy(attachedShare = d); "utrav" -> u = u.copy(travellingFactor = d); "proofS" -> f = f.copy(proofS = d); "uown" -> u = u.copy(ownFlowPx = d); "uwin" -> u = u.copy(window = d.toInt()); "outw" -> f = f.copy(outwardFreePx = d); "gapS" -> f = f.copy(thingGapS = d); "vis" -> f = f.copy(minVisible = d); "uarea" -> u = u.copy(proofMinArea = d)
+            "hold" -> f = f.copy(tracker = f.tracker.copy(hold = d > 0)); "holdNcc" -> f = f.copy(tracker = f.tracker.copy(holdMinNcc = d)); "holdS" -> f = f.copy(tracker = f.tracker.copy(holdMaxS = d)); "holdN" -> f = f.copy(tracker = f.tracker.copy(holdMaxMovingFrames = d.toInt())); "holdR" -> f = f.copy(tracker = f.tracker.copy(holdRadiusSizes = d))
+            "hideC" -> f = f.copy(hideCover = d); "hideN" -> f = f.copy(hideNcc = d); "wayS" -> f = f.copy(wayS = d); "rf" -> f = f.copy(tracker = f.tracker.copy(refindS = d)); "rfa" -> f = f.copy(tracker = f.tracker.copy(refindAlong = d)); "rfw" -> f = f.copy(tracker = f.tracker.copy(refindWay = d)); "rfc" -> f = f.copy(tracker = f.tracker.copy(refindAcross = d)); "tch" -> f = f.copy(touched = d); "agr" -> f = f.copy(agree = d); "ride" -> f = f.copy(ridePasses = d.toInt()); "rdr" -> f = f.copy(rideDrift = d); "st" -> f = f.copy(startScore = d); "agrr" -> f = f.copy(agreeRegion = d > 0); "side" -> f = f.copy(minSidePx = d); "fc" -> f = f.copy(flowCarry = d); "fcm" -> f = f.copy(flowMinSide = d); "back" -> f = f.copy(lookBack = d.toInt()); "hits" -> f = f.copy(tracker = f.tracker.copy(minHits = d.toInt())); "apx" -> f = f.copy(aliveMovePx = d); "asz" -> f = f.copy(aliveMoveSizes = d); "tpx" -> f = f.copy(thingMovePx = d); "tsz" -> f = f.copy(thingMoveSizes = d); "wpx" -> f = f.copy(wayPx = d); "wsz" -> f = f.copy(waySizes = d); "bgr" -> f = f.copy(boxGrow = d); "bm" -> f = f.copy(boxMean = d.toInt())
+            "ufix" -> u = u.copy(fixedShare = d); "urat" -> u = u.copy(fixedRatio = d); "tpa" -> u = u.copy(thingProofMinArea = d); "uexp" -> u = u.copy(explained = d); "ustop" -> u = u.copy(stoppedFrames = d.toInt()); "uslow" -> u = u.copy(slowHits = d.toInt())
             else -> error("unknown setting $k")
         }
     }
@@ -51,31 +55,47 @@ object FollowReplay {
 
     class Clip(val id: String, val frames: List<Frame>, val results: List<MotionResult>, val rec: JsonObject)
 
-    fun load(id: String, zip: File, detections: File): Clip {
+    /** [pole]: an artificial pole of this share (%) of the picture's width is painted over the middle of every frame ([Pole]); the detections must be of the same pictures. */
+    fun load(id: String, zip: File, detections: File, pole: Double = 0.0): Clip {
         TestOpenCv.load()
         val bus = FrameBus(); val frames = ArrayList<Frame>()
-        bus.subscribe("collect") { frames += it }
+        bus.subscribe("collect") { frames += if (pole > 0) Pole.paint(it, pole) else it }
         BundleReader(zip).use { ReplaySource(it, bus).run() }
         val engine = MotionEngine(MotionConfig())
         return Clip(id, frames, frames.mapNotNull { engine.process(it) }, Json.parseToJsonElement(detections.readText()).jsonObject)
     }
 
+    /**
+     * D-061: the app's own order with two detectors, [full]: what the full-size one found. A full-size pass keeps the
+     * detection thread busy for [fullFrames] frames, any other for [smallFrames]; its answer comes one frame after that.
+     */
+    class Mix(val full: JsonObject, val fullFrames: Int, val smallFrames: Int = 1, val sched: SchedulerConfig = SchedulerConfig())
+
     /** One full pass every [every] frames at most, its answer reaching the tracker [late] frames after the frame it looked at. */
-    fun run(c: Clip, cfg: TrackerConfig, every: Int, late: Int, follow: FollowConfig = FollowConfig(), unknown: UnknownConfig = UnknownConfig(), onFrame: (Int, TrackedMotion, DetectionPipeline) -> Unit): TrackSummary {
+    fun run(c: Clip, cfg: TrackerConfig, every: Int, late: Int, follow: FollowConfig = FollowConfig(), unknown: UnknownConfig = UnknownConfig(), looks: StringBuilder? = null, mix: Mix? = null, onFrame: (Int, TrackedMotion, DetectionPipeline) -> Unit): TrackSummary {
         val index = c.frames.withIndex().associate { it.value.timestampNs to it.index }
-        val pipeline = DetectionPipeline(RecordedModelRunner(c.rec, index, modelNames), modelNames, SchedulerConfig(everyFrames = every))
+        // with two detectors each job waits here until the phone would have finished it, and the next one is only taken then
+        var job: Runnable? = null; var free = 0; var n = 0
+        val runner = RecordedModelRunner(c.rec, index, modelNames, full = mix?.full)
+        val pipeline = if (mix == null) DetectionPipeline(runner, modelNames, SchedulerConfig(everyFrames = every))
+            else DetectionPipeline(runner, modelNames, mix.sched.copy(everyFrames = 1, fullRes = true, fullResAnyShape = true), executor = { job = it })
         val stage = TrackingStage(cfg, follow, unknown)
         val byTs = c.frames.associateBy { it.timestampNs }
         val queue = ArrayDeque<List<DetectorPass>>()
+        looks?.let { out -> stage.follower.onLook = { t, k, ts, tr, d, e -> out.append(String.format(Locale.US, "%d,%d,%s,%.2f,%.2f,%.2f,%.2f,%d,%.3f,%.3f,%.3f,%.3f,%.2f,%s\n", index[ts], t.id, k, t.x, t.y, t.w, t.h, if (tr) 1 else 0, d?.get(0) ?: Double.NaN, d?.get(1) ?: Double.NaN, d?.get(2) ?: Double.NaN, d?.get(3) ?: Double.NaN, t.travelPx, e?.joinToString(",") { "%.5f".format(Locale.US, it) } ?: ",,")) } }
         for (r in c.results) {
             byTs[r.timestampNs]?.let { pipeline.onFrame(it) }
             // the pass on frame f is taken here before frame f + 1: late = 1 hands it over then, late = n n − 1 frames later
-            queue.addLast(pipeline.takePasses())
-            if (queue.size >= late) stage.onDetector(queue.removeFirst())
+            if (mix != null) { n++; stage.onDetector(pipeline.takePasses()) }
+            else { queue.addLast(pipeline.takePasses()); if (queue.size >= late) stage.onDetector(queue.removeFirst()) }
             val tm = stage.onMotion(r)
+            // a job taken after frame n's motion ends before the motion of frame n + its length: its answer is used one frame later
+            if (mix != null && n >= free) { job?.run(); job = null }
             pipeline.onMotion(r, tm.blobs)
+            if (mix != null && n >= free) job?.let { free = n + if (pipeline.lastJobFullSize) mix.fullFrames else mix.smallFrames }
             onFrame(index.getValue(r.timestampNs), tm, pipeline)
         }
+        looks?.let { out -> for ((i, w) in stage.follower.why) out.append("#$i,$w\n") }
         return stage.summary()
     }
 }
@@ -176,7 +196,7 @@ class FollowReplayTest {
         }
     }
 
-    /** Local only (MOTIONSCOUT_FOLLOW=dir): CSVs of the shown boxes, for each "name:every:late:detection-file-suffix" in MOTIONSCOUT_RUNS. */
+    /** Local only (MOTIONSCOUT_FOLLOW=dir): CSVs of the shown boxes, for each "name:every:late:detection-file-suffix[:settings[:pole %]]" in MOTIONSCOUT_RUNS. */
     @Test fun dump() {
         val dir = System.getenv("MOTIONSCOUT_FOLLOW")
         assumeTrue(dir != null)
@@ -186,19 +206,27 @@ class FollowReplayTest {
         for (id in ids) {
             val zip = File(pub, "$id.zip").takeIf { it.exists() } ?: File(more, "$id.zip")
             val runs = System.getenv("MOTIONSCOUT_RUNS")!!.split(' ').map { it.split(':') }
-            var clip: FollowReplay.Clip? = null
+            val clips = HashMap<Double, FollowReplay.Clip>()
             for (run in runs) {
                 val (name, every, late, suffix) = run
-                val (tc, fc, uc) = tuned(run.getOrNull(4) ?: "")
-                val det = if (suffix.isEmpty()) File(pub, "detections/$id.json").takeIf { it.exists() } ?: File(more, "detections/$id.json") else File(System.getenv("MOTIONSCOUT_DET_DIR"), "$id$suffix.json")
-                val base = clip ?: FollowReplay.load(id, zip, det).also { clip = it }
+                // "mix=<full-size passes' frames>/<every n-th is a small one>/<largest share>/<smallest share>" and the full-size detections' folder after "&"
+                val opts = (run.getOrNull(4) ?: "").split(',').groupBy { it.startsWith("mix=") }
+                val (tc, fc, uc) = tuned(opts[false].orEmpty().joinToString(","))
+                val mixOf = opts[true]?.single()?.substringAfter('=')?.split('/')
+                val det = if (suffix.isEmpty()) File(pub, "detections/$id.json").takeIf { it.exists() } ?: File(more, "detections/$id.json") else suffix.split("%").let { File(System.getenv("MOTIONSCOUT_DET_DIR"), "${it[0].substringBefore('&')}/$id${it.getOrElse(1) { "" }}.json") }
+                val mix = mixOf?.let { m -> suffix.split("%").let { File(System.getenv("MOTIONSCOUT_DET_DIR"), "${it[0].substringAfter('&')}/$id${it.getOrElse(1) { "" }}.json") }.let { f ->
+                    FollowReplay.Mix(Json.parseToJsonElement(f.readText()).jsonObject, m[0].toInt(), sched = SchedulerConfig(smallInputEvery = m[1].toInt(), fullResMaxSide = m[2].toDouble(), smallInputMinSide = m[3].toDouble())) } }
+                val pole = run.getOrNull(5)?.toDoubleOrNull() ?: 0.0
+                val base = clips.getOrPut(pole) { FollowReplay.load(id, zip, det, pole) }
                 val c = FollowReplay.Clip(id, base.frames, base.results, Json.parseToJsonElement(det.readText()).jsonObject)
                 val csv = StringBuilder("frame,id,x,y,w,h,state,seen,held,cls,whole,hits,travel\n")
-                val s = FollowReplay.run(c, tc, every.toInt(), late.toInt(), fc, uc) { i, tm, p ->
-                    for (t in tm.tracks.shown) csv.append(String.format(Locale.US, "%d,%d,%.1f,%.1f,%.1f,%.1f,%s,%d,%d,%s,%d,%d,%.1f\n", i, t.id, t.x, t.y, t.w, t.h, t.state.name.take(1),
+                val looks = StringBuilder("frame,id,kind,x,y,w,h,travelling,dx,dy,rx,ry,travel,e0,e1,e2\n")
+                val s = FollowReplay.run(c, tc, every.toInt(), late.toInt(), fc, uc, looks, mix) { i, tm, p ->
+                    // also the whole objects it holds but does not show (state T: not proven to move)
+                    for (t in tm.tracks.tracks) if (t.state != TrackState.TENTATIVE || t.whole) csv.append(String.format(Locale.US, "%d,%d,%.1f,%.1f,%.1f,%.1f,%s,%d,%d,%s,%d,%d,%.1f\n", i, t.id, t.x, t.y, t.w, t.h, t.state.name.take(1),
                         if (t.seen) 1 else 0, if (t.held) 1 else 0, p.labels[t.id]?.cls?.name ?: "", if (t.whole) 1 else 0, t.hits, t.travelPx))
                 }
-                File(dir, "$name@$id.csv").writeText(csv.toString())
+                File(dir, "$name@$id.csv").writeText(csv.toString()); File(dir, "$name@$id.looks").writeText(looks.toString())
                 println("$name $id ${s.trackerMs}")
             }
         }
