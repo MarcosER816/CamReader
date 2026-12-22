@@ -135,6 +135,8 @@ data class TrackerConfig(
      */
     val swapLooks: Int = 0,
     val swapMargin: Double = 0.1,
+    /** D-062: with [hold] off: how much the picture still looks like a track that was missed is measured ([lookOf]), nothing else. */
+    val lookAtMiss: Boolean = false,
 )
 
 /**
@@ -383,7 +385,7 @@ class ObjectTracker(
                image: ByteArray? = null, mask: ByteArray? = null,
                /** D-056: the camera is zoomed in past the survey view (see [TrackerConfig.maxOffViewFrames]). */
                zoomedIn: Boolean = false,
-               /** D-059: the part of the picture the boxes were looked for in (x0, y0, x1, y1); tracks outside are neither missed nor aged. Null: all of it. */
+               /** D-059: the part of the picture the boxes were looked for in (x0, y0, x1, y1); tracks not wholly in it are neither missed nor aged. Null: all of it. */
                covered: DoubleArray? = null,
                /** D-061: can this pass see things of this size (larger side, px)? A track it cannot see is neither missed nor aged. Null: all. */
                sees: ((Double) -> Boolean)? = null): TrackFrame {
@@ -440,13 +442,14 @@ class ObjectTracker(
         }
 
         val gone = ArrayList<Track>()
-        val img = image?.takeIf { cfg.hold && it.size == width * height }
+        val img = image?.takeIf { (cfg.hold || cfg.lookAtMiss) && it.size == width * height }
         for (tr in tracks) {
             if (tr.matched >= 0) { apply(tr, back[tr] ?: obs[tr.matched]); takeTemplate(tr, img, mask, width, height); continue }
             val ro = reMatch[tr]
             if (ro != null) { apply(tr, ro); continue }
-            if (img != null && hold(tr, img, width, height, dt)) continue
-            if (covered != null) { val c = tr.centre.mean(); if (c[0] < covered[0] || c[1] < covered[1] || c[0] > covered[2] || c[1] > covered[3]) continue }
+            if (img != null && cfg.hold) { if (hold(tr, img, width, height, dt)) continue } else if (img != null) tr.look = lookAt(tr, img, width, height)
+            // D-062: only in the part all of it lies in could it have been found
+            if (covered != null) { val b = predBox(tr); if (max(b[0], 0.0) < covered[0] || max(b[1], 0.0) < covered[1] || min(b[0] + b[2], width.toDouble()) > covered[2] || min(b[1] + b[3], height.toDouble()) > covered[3]) continue }
             if (sees != null && tr.gapDts.sum() <= (cfg.maxLostS ?: Double.MAX_VALUE)) { val b = predBox(tr); if (!sees(max(b[2], b[3]))) continue }
             when (tr.state) {
                 TrackState.TENTATIVE -> { gone += tr; stats.tentativeDropped++ }
@@ -750,6 +753,13 @@ class ObjectTracker(
         tr.gapDts.clear()
         tr.heldNow = true; stats.heldFrames++
         return true
+    }
+
+    /** D-062: the best NCC of its template near its prediction or its last box; null: no template to compare. */
+    private fun lookAt(tr: Track, img: ByteArray, w: Int, h: Int): Double? {
+        val t = tr.template ?: return null
+        val size = imageSize(tr); val b = tr.lastObs; val m = tr.centre.mean(); val r = max(cfg.holdMinRadiusPx, cfg.holdStillSizes * size)
+        return listOfNotNull(t.find(img, w, h, m[0], m[1], r, tr.templateScale)?.ncc, t.find(img, w, h, b[0] + b[2] / 2, b[1] + b[3] / 2, r, tr.templateScale)?.ncc).maxOrNull()
     }
 
     /** Length scale from the current image to the track's birth view at ([x], [y]). */

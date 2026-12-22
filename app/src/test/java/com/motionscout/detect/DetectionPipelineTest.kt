@@ -110,4 +110,17 @@ class DetectionPipelineTest {
         assertEquals(Region.SKY, p.labels.getValue(1).region)
         assertEquals(AppClass.OTHER, p.labels.getValue(1).cls)
     }
+
+    /** D-062: a model that does not load or run gives no answer: that is not a look at an empty picture. */
+    @Test fun noAnswerIsNotAnEmptyPicture() {
+        val labels = mapOf(DetectModel.COCO to (0 until 80).map { if (it == 2) "car" else "class$it" }, DetectModel.OPEN_VOCAB to listOf("drone"))
+        for (broken in listOf(false, true)) {
+            val fake = Fake(sceneChannel = 2)
+            val p = DetectionPipeline(object : ModelRunner by fake { override fun run(model: DetectModel, input: FloatArray, frame: Frame, view: DetectView) = if (broken && model == DetectModel.COCO) null else fake.run(model, input) }, labels)
+            var looks = 0; val car = intArrayOf(30, 60, 50, 30)
+            for (i in 0 until 12) { val t = 1_000_000_000L + i * 33_333_333L; p.onFrame(frame(t, listOf(car))); p.onMotion(result(t, listOf(blob(1, car)))); looks += p.takePasses().size }
+            println("detector ${if (broken) "gives no answer" else "works"}: $looks looks for the follower, ${p.stats.unanswered} without an answer")
+            assertEquals(broken, looks == 0); assertEquals(broken, p.stats.unanswered > 0)
+        }
+    }
 }

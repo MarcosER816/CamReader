@@ -187,4 +187,92 @@ class FollowRulesTest {
         println("a parked car people walk past in front of: shown on $now frames; without asking its box $before")
         assertEquals(0, now); assertTrue(before > 0)
     }
+
+    /** D-062: the detector misses a walker for a third of a second. While the picture still shows them their box stays; when they are gone from it, the box goes at the first miss. */
+    @Test fun aBoxStaysAsLongAsThePictureShowsTheObject() {
+        fun shown(gone: Boolean, cfg: FollowConfig = FollowConfig()): Int {
+            val o = ObjectFollower(cfg); var n = 0
+            for (f in 0 until 50) {
+                val t = T(60.0 + 1.5 * f, 80.0, 20.0, 50.0, 1.5); val miss = f in 40..49; val s = if (miss && gone) emptyList() else listOf(t)
+                o.onFrame(f * dt, null, null, flow(s), false, 320, 240, null, work = picture(s))
+                o.onPass(DetectorPass(f * dt, if (miss) emptyList() else listOf(DetectedBox(t.x, t.y, t.x + t.w, t.y + t.h, 0.8, t.kind)), doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                if (miss && o.now(f * dt).any { it.out.seen && kotlin.math.abs(it.out.cx - t.x - 10) < 6 }) n++
+            }
+            return n
+        }
+        val c = FollowConfig(); val blind = c.copy(tracker = c.tracker.copy(lookAtMiss = false))
+        println("missed for 10 frames: box on ${shown(false)} while still in the picture, ${shown(true)} when gone from it; without looking (0.9.9) ${shown(false, blind)} and ${shown(true, blind)}")
+        assertEquals(10, shown(false)); assertEquals(0, shown(true))
+        assertTrue("it needs the rule", shown(false, blind) < 10 && shown(true, blind) > 0)
+    }
+
+    /** D-062: a crop shows a part of a person: neither is the piece in it their box, nor were they missed where they were not looked for. */
+    @Test fun aPieceAtTheEdgeOfACropIsNotTheObject() {
+        val o = ObjectFollower(FollowConfig()); var id: Int? = null
+        for (f in 0 until 60) {
+            val t = T(60.0 + 1.0 * f, 80.0, 20.0, 50.0, 1.0); val crop = f in 30..36
+            o.onFrame(f * dt, null, null, flow(listOf(t)), false, 320, 240, null, work = picture(listOf(t)))
+            // the crop ends in the middle of the person: the detector's box ends there too
+            val right = if (crop) t.x + 10 else 320.0
+            o.onPass(DetectorPass(f * dt, listOf(DetectedBox(t.x, t.y, minOf(t.x + t.w, right), t.y + t.h, 0.8, t.kind)), doubleArrayOf(0.0, 0.0, right, 240.0)))
+            val n = o.now(f * dt).filter { it.moves && it.out.seen }
+            if (f == 25) id = n.single().id
+            if (f > 25 && f !in 35..36) { assertEquals("frame $f: one box, the same number", listOf(id), n.map { it.id }); assertEquals("frame $f: as wide as before", 20.0, n[0].out.w, 2.0) }
+        }
+    }
+
+    /** D-062: how far a box has to go: with a camera that stands still, less; a camera that turns adds its error to where the box was. */
+    @Test fun aSmallStepProvesMoreWithASteadyCamera() {
+        fun shown(step: Double, pan: Double, cfg: FollowConfig = FollowConfig()): Boolean {
+            val o = ObjectFollower(cfg); var any = false
+            for (f in 0 until 40) {
+                // the far person shifts their box by [step] in the 20th frame; no flow, as its own noise is larger; the picture goes by [pan] px a frame
+                val x = 150.0 + pan * f + if (f >= 20) step else 0.0; val t = T(x, 80.0, 4.0, 10.0, 0.0)
+                val h = if (pan == 0.0 || f == 0) null else doubleArrayOf(1.0, 0.0, pan, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+                o.onFrame(f * dt, h, null, flow(emptyList()), false, 320, 240, null, work = picture(listOf(t)))
+                o.onPass(DetectorPass(f * dt, listOf(DetectedBox(t.x, t.y, t.x + t.w, t.y + t.h, 0.8, t.kind)), doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                any = any || o.now(f * dt).any { it.moves }
+            }
+            return any
+        }
+        assertTrue("1.2 px, steady", shown(1.2, 0.0)); assertTrue("0.6 px is the detector's own error", !shown(0.6, 0.0))
+        assertTrue("1.2 px while the camera turns", !shown(1.2, 2.0)); assertTrue("3 px while it turns", shown(3.0, 2.0))
+        assertTrue("it needs the rule", !shown(1.2, 0.0, FollowConfig(stillMovePx = 1.5, stillMoveSizes = 0.25)))
+    }
+
+    /** D-062: a car comes closer in a queue: other cars touch its box all the time. Somebody who walks past in front of a parked one takes a part of one side only. */
+    @Test fun aCarThatGrowsInAQueueMoves() {
+        fun shown(queue: Boolean, cfg: FollowConfig = FollowConfig()): Boolean {
+            val o = ObjectFollower(cfg); var any = false
+            for (f in 0 until 60) {
+                val k = if (queue) 1 + 0.5 * f / 60 else 1.0; val w = 24 * k; val h = 16 * k
+                val car = DetectedBox(160 - w / 2, 120 - h / 2, 160 + w / 2, 120 + h / 2, 0.8, ObjectKind.VEHICLE)
+                val px = 140.0 + 0.7 * f; val covers = !queue && px + 8 > car.x0 && px < car.x1
+                val other = if (queue) DetectedBox(car.x1 - 1, car.y0, car.x1 + 20, car.y1, 0.8, ObjectKind.VEHICLE) else DetectedBox(px, 100.0, px + 8, 135.0, 0.8, ObjectKind.PERSON)
+                // the person in front hides the car's left end, then its right one
+                val seen = if (covers && px <= car.x0 + 4) DetectedBox(px + 8, car.y0, car.x1, car.y1, 0.8, car.kind) else if (covers && px + 8 >= car.x1 - 4) DetectedBox(car.x0, car.y0, px, car.y1, 0.8, car.kind) else car
+                o.onFrame(f * dt, null, null, flow(emptyList()), false, 320, 240, null, work = picture(emptyList()))
+                o.onPass(DetectorPass(f * dt, listOf(seen, other), doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                any = any || o.now(f * dt).any { it.moves && it.kind == ObjectKind.VEHICLE && kotlin.math.abs(it.out.cx - 160) < 8 }
+            }
+            return any
+        }
+        assertTrue("comes closer", shown(true)); assertTrue("parked", !shown(false))
+        assertTrue("it needs the rule", !shown(true, FollowConfig(touchedGrow = 0.0)))
+    }
+
+    /** D-062: dropped frames make every step longer; a standing person's noise is not a walk for that. */
+    @Test fun droppedFramesDoNotMakeAStandingPersonWalk() {
+        fun shown(px: Double, every: Int): Boolean {
+            val o = ObjectFollower(FollowConfig()); var any = false
+            for (f in 0 until 60 / every) {
+                val t = T(100.0, 80.0, 20.0, 50.0, px * every) // the flow between two pictures [every] frames apart
+                o.onFrame(f * every * dt, null, null, flow(listOf(t)), true, 320, 240, null, work = picture(listOf(t)), pairS = every / 30.0)
+                o.onPass(DetectorPass(f * every * dt, listOf(DetectedBox(t.x + px * f * every, t.y, t.x + t.w + px * f * every, t.y + t.h, 0.8, t.kind)), doubleArrayOf(0.0, 0.0, 320.0, 240.0)))
+                any = any || o.now(f * every * dt).any { it.moves }
+            }
+            return any
+        }
+        for (every in 1..3) { assertTrue("every $every. frame: 0.25 px a frame is no walk from a travelling camera", !shown(0.25, every)); assertTrue("0.6 is", shown(0.6, every)) }
+    }
 }

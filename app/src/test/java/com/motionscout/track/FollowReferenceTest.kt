@@ -27,16 +27,19 @@ class FollowReferenceTest {
     private class Obj(val state: String?, val person: Boolean, val due: Int, val boxes: Map<Int, DoubleArray>)
 
     private class Score {
+        /** D-062: moving objects with at least five frames to be shown in, and those of them that had a box in at least three. */
+        var objects = 0; var found = 0
         var frames = 0; var covered = 0; var due = 0; var same = 0; var sameOf = 0; var changes = 0; var right = 0; var background = 0; var piece = 0; var parked = 0; var standing = 0; var rig = 0; var unclear = 0; var iou = 0.0; var matched = 0
         val wrong get() = background + piece + parked + standing + rig
         fun add(o: Score) {
-            frames += o.frames; covered += o.covered; due += o.due; same += o.same; sameOf += o.sameOf; changes += o.changes; right += o.right; background += o.background; piece += o.piece
+            objects += o.objects; found += o.found; frames += o.frames; covered += o.covered; due += o.due; same += o.same; sameOf += o.sameOf; changes += o.changes; right += o.right; background += o.background; piece += o.piece
             parked += o.parked; standing += o.standing; rig += o.rig; unclear += o.unclear; iou += o.iou; matched += o.matched
         }
-        fun line() = String.format(Locale.US, "has a box %5.1f %% of %d, keeps its number %5.1f %%, changes %d, right boxes %5.1f %% of %d (background %d, piece %d, parked %d, standing %d, rider's own %d; unclear %d), box IoU %.2f",
-            100.0 * covered / maxOf(1, due), due, 100.0 * same / maxOf(1, sameOf), changes, 100.0 * right / maxOf(1, right + wrong), right + wrong, background, piece, parked, standing, rig, unclear, iou / maxOf(1, matched))
+        fun line() = String.format(Locale.US, "objects found %d of %d, has a box %5.1f %% of %d, keeps its number %5.1f %%, changes %d, right boxes %5.1f %% of %d (background %d, piece %d, parked %d, standing %d, rider's own %d; unclear %d), box IoU %.2f",
+            found, objects, 100.0 * covered / maxOf(1, due), due, 100.0 * same / maxOf(1, sameOf), changes, 100.0 * right / maxOf(1, right + wrong), right + wrong, background, piece, parked, standing, rig, unclear, iou / maxOf(1, matched))
         /** At least these shares (%). */
-        fun atLeast(name: String, box: Double, number: Double, rightBoxes: Double) {
+        fun atLeast(name: String, foundObjects: Int, box: Double, number: Double, rightBoxes: Double) {
+            assertTrue("$name: objects found ${line()}", found >= foundObjects)
             assertTrue("$name: a box ${line()}", 100.0 * covered >= box * due); assertTrue("$name: its number ${line()}", 100.0 * same >= number * sameOf); assertTrue("$name: right boxes ${line()}", 100.0 * right >= rightBoxes * (right + wrong))
         }
     }
@@ -87,7 +90,7 @@ class FollowReferenceTest {
         c.frames = clip.frames.size
         for ((i, o) in objs.withIndex()) if (o.state == "moves") {
             val fs = o.boxes.filter { (f, b) -> seen[i].getValue(f).first >= 0.5 && b[2] - b[0] >= 1.5 && b[3] - b[1] >= 4 }.keys.sorted()
-            fs.filter { it >= o.due + 10 }.let { d -> c.due += d.size; c.covered += d.count { it in had[i] } }
+            fs.filter { it >= o.due + 10 }.let { d -> val n = d.count { it in had[i] }; c.due += d.size; c.covered += n; if (d.size >= 5) { c.objects++; if (n >= 3) c.found++ } }
             val first = had[i].firstEntry()?.key ?: continue
             val rest = fs.filter { it >= first }; val ids = rest.mapNotNull { had[i][it] }
             if (rest.size >= 10 && ids.isNotEmpty()) { c.same += ids.groupingBy { it }.eachCount().values.max(); c.sameOf += rest.size }
@@ -103,13 +106,13 @@ class FollowReferenceTest {
         println("$name: ${t.line()}"); return t.takeIf { sel.size == ids.size }
     }
 
-    /** The bounds are a little below what D-061 reaches. */
-    @Test fun streetClips() { all("street", "public", TrackReplay.PUBLIC + TrackReplay.WALKING)?.atLeast("street", 78.0, 86.0, 79.0) }
+    /** The bounds are a little below what D-062 reaches: boxes 0.1 px different move the street's values by up to a point. */
+    @Test fun streetClips() { all("street", "public", TrackReplay.PUBLIC + TrackReplay.WALKING)?.atLeast("street", 33, 83.5, 89.0, 80.5) }
 
-    @Test fun smallPeopleAndIndoors() { all("small and indoors", "small_indoor", NEW)?.atLeast("small and indoors", 93.0, 87.0, 93.0) }
+    @Test fun smallPeopleAndIndoors() { all("small and indoors", "small_indoor", NEW)?.atLeast("small and indoors", 18, 93.5, 91.0, 94.5) }
 
     /** Mark, 2026-12-22: "try putting an artificial pole (you put it on the middle of the camera)": 12 % of the picture's width ([Pole]). */
-    @Test fun behindAPole() { all("behind a pole", "small_indoor", NEW, pole = 12)?.atLeast("behind a pole", 90.0, 91.0, 89.0) }
+    @Test fun behindAPole() { all("behind a pole", "small_indoor", NEW, pole = 12)?.atLeast("behind a pole", 15, 91.0, 91.0, 89.0) }
 
     private companion object { val NEW = listOf("far_transit", "in_stairs", "in_mall_b") }
 }

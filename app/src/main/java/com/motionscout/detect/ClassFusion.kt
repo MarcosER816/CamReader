@@ -93,15 +93,16 @@ class ClassFusion(val cfg: FusionConfig = FusionConfig()) {
 
     /**
      * A finished detection pass. [blobs] are the reported blobs of the frame the pass looked at (work px), [dets] its
-     * detections (work px), [covered] the part of that frame it saw (x0, y0, x1, y1, work px): blobs outside are not judged.
+     * detections (work px), [covered] the part of that frame it saw (x0, y0, x1, y1, work px): blobs not wholly in it are
+     * not judged. [right], [bottom]: the picture's edges.
      */
-    fun onDetections(blobs: List<Blob>, dets: List<ObjectDet>, covered: DoubleArray): PassOutcome {
+    fun onDetections(blobs: List<Blob>, dets: List<ObjectDet>, covered: DoubleArray, right: Double, bottom: Double): PassOutcome {
         val usable = dets.filter { it.score >= cfg.minScore }
         val used = BooleanArray(usable.size)
         var matched = 0; var unmatched = 0
         for (b in blobs) {
-            val cx = b.x + b.w / 2; val cy = b.y + b.h / 2
-            if (cx < covered[0] || cx > covered[2] || cy < covered[1] || cy > covered[3]) continue
+            // D-062: all of it (as far as it is in the picture): of a thing a crop cuts, the crop shows a piece
+            if (maxOf(b.x, 0.0) < covered[0] || minOf(b.x + b.w, right) > covered[2] || maxOf(b.y, 0.0) < covered[1] || minOf(b.y + b.h, bottom) > covered[3]) continue
             val s = states.getOrPut(b.id) { State(frame) }
             var best = -1; var bestQ = 0.0
             for ((i, d) in usable.withIndex()) {

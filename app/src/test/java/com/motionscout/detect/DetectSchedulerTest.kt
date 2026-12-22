@@ -31,6 +31,12 @@ class DetectSchedulerTest {
         assertTrue(kinds.count { it == DetectJob.Kind.FULL } >= 54)
     }
 
+    /** D-062: a small object the detector already follows needs no crop to learn what it is; a small region that moves does. */
+    @Test fun followedObjectsNeedNoCrop() {
+        fun crops(source: com.motionscout.motion.BlobSource): Int { val s = DetectScheduler(); return (1..60).count { f -> next(s, f, listOf(blob(1, 100.0, 50.0, 10.0, 8.0).copy(source = source)))!!.kind == DetectJob.Kind.CROP } }
+        assertEquals(0, crops(com.motionscout.motion.BlobSource.HELD)); assertTrue(crops(com.motionscout.motion.BlobSource.FLOW) >= 3)
+    }
+
     /** D-061: full passes with the full-size detector on the whole upright 3:4 picture; other shapes, and the crops, stay at 640 px. */
     @Test fun fullSizeDetectorForUprightPictures() {
         val s = DetectScheduler(slow.copy(fullRes = true))

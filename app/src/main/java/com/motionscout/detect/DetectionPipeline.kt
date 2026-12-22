@@ -42,8 +42,8 @@ class DetectionPipeline(
     private var inFull = FloatArray(0)
     /** D-061: whether the full-size detector keeps up on this phone. */
     val fullRes = FullResPolicy()
-    /** The last job taken runs the full-size detector (tests: how long it keeps the thread). */
-    @Volatile internal var lastJobFullSize = false; private set
+    /** The models of the last job taken (tests: how long it keeps the thread). */
+    @Volatile internal var lastJobModels: List<DetectModel> = emptyList(); private set
     private var inScene = FloatArray(0)
     @Volatile var scene: SceneMap? = null; private set
     /** Newest label per track id (tracks of the last motion frame). */
@@ -96,7 +96,7 @@ class DetectionPipeline(
             scheduler.next(fusion.frame, blobs, f.width, f.height, f.rotationDegrees, f.width.toDouble() / r.width) { fusion.label(it) }
                 ?: run { busy.set(false); return }
         }
-        lastJobFullSize = DetectModel.COCO_FULL in job.models
+        lastJobModels = job.models
         val task = Runnable {
             try { execute(job, f!!, r, blobs) } catch (e: Throwable) {
                 lastError = "${e.javaClass.simpleName}: ${e.message}"; stats.errors++
@@ -120,6 +120,8 @@ class DetectionPipeline(
         }
         val dets = ArrayList<ObjectDet>()
         val v = job.view
+        // D-062: did the detector that looks for objects give an answer? None is not "looked, nothing there": every object would count as missed
+        var answered = false
         if (v != null && job.models.isNotEmpty()) {
             var ready: DetectView? = null
             for (m in job.models) {
@@ -130,6 +132,7 @@ class DetectionPipeline(
                 if (big) inFull = pre.prepare(f, mv, inFull) else if (ready !== mv) { inDetect = pre.prepare(f, mv, inDetect); ready = mv }
                 val out = runner.run(m, if (big) inFull else inDetect, f, mv)
                 if (out == null) { if (m == DetectModel.COCO_FULL) fullRes.giveUp("it does not load"); continue }
+                if (m != DetectModel.OPEN_VOCAB) answered = true
                 stats.model(m, runner.backend(m), runner.lastMs(m))
                 dets += decode(out, m, mv, toWork)
                 if (m == DetectModel.COCO_FULL) fullRes.onPass((System.nanoTime() - t) / 1e6, runner.backend(m), r.timestampNs)
@@ -138,9 +141,10 @@ class DetectionPipeline(
         pre.forget() // the frame's buffers are not needed any more
         val ms = (System.nanoTime() - t0) / 1e6
         if (v == null) { stats.pass(job.kind, ms, null); return }
+        if (!answered) { stats.unanswered++; return }
         val covered = doubleArrayOf(v.cropX * toWork, v.cropY * toWork, (v.cropX + v.cropW) * toWork, (v.cropY + v.cropH) * toWork)
         synchronized(lock) {
-            val outcome = fusion.onDetections(blobs, dets, covered)
+            val outcome = fusion.onDetections(blobs, dets, covered, r.width.toDouble(), r.height.toDouble())
             pendingPasses += com.motionscout.track.DetectorPass(r.timestampNs, dets.mapNotNull { d -> kindOf(d.cls)?.let { com.motionscout.track.DetectedBox(d.x0, d.y0, d.x1, d.y1, d.score.toDouble(), it) } }, covered,
                 job.minSide * maxOf(r.width, r.height), if (job.maxSide >= 1.0) Double.MAX_VALUE else job.maxSide * maxOf(r.width, r.height))
             while (pendingPasses.size > MAX_PENDING_PASSES) pendingPasses.removeAt(0)
@@ -200,6 +204,8 @@ class DetectStats(private val keep: Int = 600) {
     var noFrame = 0L
     var busyFrames = 0L
     var errors = 0L
+    /** D-062: passes whose detector gave no answer (it did not load, or failed): they count as no look at all. */
+    @Volatile var unanswered = 0L
     /** Zoom or lens changes that dropped the scene map (Phase 6). */
     @Volatile var cameraChanges = 0L
     /** Scene passes whose frame was before the last camera change: map not installed (review pass, D-049). */
@@ -241,7 +247,7 @@ class DetectStats(private val keep: Int = 600) {
         matchedBlobs = matched, unmatchedBlobs = unmatched, ignoredDetections = ignored, usedDetections = used,
         trackFramesByClass = LinkedHashMap(shownClasses), trackFramesByRegion = LinkedHashMap(regions),
         framesWithoutImage = noFrame, framesWhileBusy = busyFrames, errors = errors, lastError = lastError, cameraChanges = cameraChanges,
-        staleScenes = staleScenes,
+        staleScenes = staleScenes, unanswered = unanswered,
     )
 }
 
@@ -273,6 +279,8 @@ data class DetectSummary(
     val cameraChanges: Long = 0,
     /** Scene passes that finished after a camera change on a frame from before it: their map was dropped. */
     val staleScenes: Long = 0,
+    /** D-062: passes whose detector gave no answer (it did not load, or failed): not counted as a look. */
+    val unanswered: Long = 0,
     /** D-061: the full-size detector: its median pass time, or why it is off. */
     val fullRes: String? = null,
 )

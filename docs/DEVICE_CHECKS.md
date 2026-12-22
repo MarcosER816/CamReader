@@ -267,6 +267,14 @@ the HUD lines; hot yes / no.
 **Paste back (H4):** full-size ms, on / paused; far walkers boxed yes / some / no; same number behind the post: how many of
 how many; boxes on the post yes / no; standing people boxed yes / no.
 
+**H5 — Finding moving things (new in 0.9.10, D-062).** `Detect` on, `Det GPU`.
+1. Walk for 20 s behind somebody at their own speed. Do they get a box within about a second, and keep it?
+2. Stand still while people and cars pass. Count ten that move: how many get a box at some time?
+3. Somebody with a box leaves the picture or goes behind a wall: does the box go at once, or stay on the empty place?
+4. Probe → Save JSON after a minute: `unanswered` must be `0`.
+
+**Paste back (H5):** boxed while walking behind them yes / late / no; how many of ten; empty boxes yes / no; `unanswered`.
+
 ## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
 What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for
 example `#3 person 12.4±0.9m` (straight-line distance from the phone and 1 σ). Two HUD lines:

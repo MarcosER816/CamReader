@@ -2206,7 +2206,7 @@ The figures are from the judge and the version of the moment each was tried: com
 | Idea | Why not |
 |---|---|
 | Models larger than n at full size | s needs 3.7 times the work of n (22.8 against 6.1 GFLOPs, RESEARCH.md): 4–5 passes a second if n takes 60–70 ms, and at a quarter of the rate even m gained nothing |
-| Cutting the picture into tiles | each tile is a pass of its own: the same detail as the full-size pass, at several times its cost |
+| Cutting the picture into tiles | each tile is a pass of its own, at the cost of one. (This row first said "the same detail as the full-size pass": never tested, and wrong. Measured in D-062: an enlarged piece shows more, but costs too many looks at the whole picture) |
 | Zooming in on tiny people all the time | the app sees through one lens at a time; everybody else would be out of the picture (it zooms for the photo) |
 | Training a detector of our own | needs thousands of labelled pictures of this kind, and would still miss: YOLO26x, with 23 times the parameters, does |
 | Remembering faces or clothes | at 5–30 px there are none; larger ones are used already (`swapLooks`) |
@@ -2218,3 +2218,90 @@ The figures are from the judge and the version of the moment each was tried: com
 **Limits:** the reference is a larger detector corrected by one pair of eyes (mine). The clips are not from Mark's phone. A pass of
 60–70 ms for the full-size detector on the phone is an estimate; if it is slower it switches itself off and the values are
 those of the 640 px detector alone: 77.5 / 80.8 / 90.7 % (check H4).
+
+## D-062 Finding as many moving objects as possible; the review of D-061 (Mark, 2026-12-22)
+Mark: "Check for bugs, errors, or misconceptions, make sure it finds as many objects as it can (close to 95%) or at least the
+ones you can locate". People and animals who never moved stay out (Mark's "No", D-061): a box on one still counts as wrong.
+
+**Where it stands** (14 clips without a pole, 80 moving objects, 0.9.9 → 0.9.10 under the same corrected replay):
+
+| | 0.9.9 | 0.9.10 |
+|---|---|---|
+| Moving objects that get a box at some time | 95.0 % (76 of 80) | 95.0 % (the same 76) |
+| Moving objects that have it at least half of their time | 90.0 % | 91.2 % |
+| Moments (every 3rd frame of every object) with a box | 90.1 % | 91.2 % |
+| ... of the moments at which a detector locates the object (98.1 % of all) | 91.8 % | 93.0 % |
+
+So 95 % is reached for "is it found at all", also before this version, and **not** for "has it a box at every moment": 91 %, or
+93 % of what can be located.
+
+**How sure is that?** The same recordings rounded differently (0.1 px) moved a street value by up to a point. Both versions were
+therefore run four times with every detector box shifted at random by up to 0.1 px (mean, range):
+
+| | Has a box | Keeps its number | Boxes that are right |
+|---|---|---|---|
+| all 14, 0.9.9 | 89.3 (89.0–89.6) | 92.1 (91.1–93.0) | 89.2 (88.8–89.5) |
+| all 14, 0.9.10 | **90.7** (90.5–90.8) | **92.8** (92.5–93.0) | 89.1 (88.9–89.3) |
+| street | 79.9 → **85.8** | 91.6 → 92.8 | 81.1 → **82.8** |
+| very small people | 90.8 → 90.8 | 91.5 → 92.3 | 90.9 → 90.2 |
+| closed spaces | 95.0 → 95.2 | 93.5 → 93.7 | 92.6 → 92.2 |
+
+- The gain is in the street clips, and there mostly in two: walking along behind people (81 → 91 %) and a busy crossing (80 → 84 %).
+  The others change by at most 1.4 points.
+- Behind the pole (one run each): 12 % wide 85.8 → 86.6, number 87.5 → 86.4, right 83.2 → 83.8; 20 % wide 86.5 → 87.1, 89.3 → 88.9,
+  86.1 → 85.6: about what chance does. One clip is clearly worse there: walking along behind people with the 12 % pole 86.5 → 80.8 %
+  have a box (right boxes 84.6 → 95.0): a camera known to travel asks people for more proof, and the pole hides the motion.
+- On the 7 stretches kept out of tuning **nothing measurable changed**: boxes on objects 9742 → 9697, on a piece 633 → 654, on
+  background by their coarse reference 1144 → 1143 (the 12 tracks with the most of these, by eye: 11 on people the reference
+  missed, 1 unclear). None of them is filmed walking along behind somebody at a steady distance.
+
+**Bugs found and fixed (app):**
+1. **A rule that never ran.** "A box whose object is no longer in the picture there is dropped at once" (D-061, `hideNcc`) asked
+   the tracker for the object's look, which it only kept when another option was on. It always answered "unknown". Found because
+   six sweep rows with different settings came out identical. Now it works, both ways (`lookAtMiss`): gone from the picture, the
+   box goes at the first pass that misses it; still there (likeness 0.8), it stays up to 0.5 s instead of 0.2. In the test with
+   10 missed frames: box on 10 of 10 while the person is still there, 0 when not (before 6 and 6).
+2. **A person walking at the same speed as the camera** was not believed to move until the epipole or the step sensor had noticed
+   the camera's travel, in the clip that shows it only after a second. `TravelSense` reads it from the picture: with a travelling camera
+   45–81 % of the background still moves after the camera's motion is taken off, with a standing or turning one at most 27 %.
+3. **A piece at the edge of a detector's crop counted as the whole object** (box too small, and as "looked for and not found" for
+   what was half inside). Such boxes are dropped, and an object is only missed by a crop that held all of it.
+4. **Crops for objects already followed** took the place of whole-picture passes and found nothing new: only moving regions
+   without an object get one.
+5. **Dropped frames made things faster:** motion was counted per picture pair, not per time; at half the frame rate a standing
+   person's noise looked twice as fast. Now per 1/30 s.
+6. **A detector that gives no answer** (does not load, or fails) counted as "looked, nothing there", and every object as missed.
+   Now it is no look at all; the export counts them (`unanswered`).
+7. Two proofs were too strict: with a steady camera a living thing needs 0.9 px / 0.15 of its size instead of 1.5 / 0.25 (rising
+   back as the camera turns, whose error is 3 % of the way it turned), and a car in a queue may prove itself by growing 1.3 times.
+
+**Errors in my own measuring (fixed):**
+- The replay cut crops for a 320 px wide picture out of clips of 640 px and more, so a "crop" was nearly the whole picture; and the
+  second model of a job cost no time. D-061's first row is therefore off: 0.9.9 without a pole is 89.6 / 90.4 / 89.4 %, not
+  90.1 / 91.4 / 86.5; its rows with a pole and those of 0.9.8 were measured the same way.
+- D-061 said tiles would give "the same detail as the full-size pass". Not tested then, and wrong: an enlarged crop finds 152 of the 297
+  moments at which both whole-picture passes miss somebody. See the first row below.
+
+### Tried, did not pay (has a box / number / right; the base of these runs was 89.5 / 90.4 / 89.3)
+| Tried | What happened |
+|---|---|
+| A closer look: an enlarged crop where an object was just lost or is tiny | every crop takes the turn of a whole-picture pass: 92.7 → 90.8–91.7 % on the 3 clips it should help most; only after 2–3 misses 90.8–91.6 % |
+| Showing people from 0.1 or 0.2 s after they are found, unproven | 89.8 / 88.0–89.3 / 86.8–87.3 |
+| Weaker detections (0.3) may start an object | 91.3 / 89.0 / 86.4: 220 more boxes on people who stand |
+| Less motion as proof everywhere (own motion of 0.16 or 0.13 px per frame instead of 0.2, the other limits in step) | 90.7 / 91.8 / 89.0 and 91.6 / 91.9 / 87.4 |
+| The smaller box shift of 7. without its rise when the camera turns | 91.2 / 91.9 / 88.4 |
+| Confirming after 2 sightings instead of 3 | 90.7 / 90.0 / 88.2 |
+| Guessing on for 0.3 s instead of 0.2, whatever the picture shows | +0.3 / +0.4 / −0.5 |
+| The picture check at a likeness of 0.65, or for 0.8 s | right boxes 89.5 and 89.8 against 90.0 |
+
+Everything left buys boxes at about one wrong box for each right one. Mark asked for little noise, so it stops here.
+
+### What is still missing
+- **4 of 80 objects never get a box:** a person 6 px tall whom no detector ever sees (13 moments); a bicycle half hidden by booths, seen
+  in 10 of 21 moments and never long enough; a vehicle and a person who are due for only 6 moments before the clip or their
+  way ends.
+- **The other 9 % of the moments:** found but not yet shown to move (about 4 %; the largest: the car a cyclist follows at its own speed, and
+  tiny people whose track starts anew), short gaps after a loss, and what neither detector sees (2 %).
+
+**Limits:** as in D-061: the reference is a larger detector corrected by one pair of eyes, the 14 clips are also those the rules were
+chosen on, none is from Mark's phone, and the full-size detector's time on the phone is an estimate (H4).

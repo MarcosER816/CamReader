@@ -31,6 +31,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
     val follower = ObjectFollower(follow, ids)
     private val attached = AttachedMap(r2 = unknown.fixedRatio)
     private val unknowns = UnknownMovers(unknown, attached)
+    private val travel = TravelSense(follow.travelShare)
     private var lastTravelNs = Long.MIN_VALUE
     /** Motion tracks shown so far (an object found under one keeps its number). */
     private val shownIds = HashSet<Int>()
@@ -50,7 +51,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
         var restarted = false
         if (r.segment != segment) {
-            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); attached.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0 }
+            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); attached.reset(); travel.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0 }
             segment = r.segment; lastMap = emptyMap()
         } else if (sinceBridge < Int.MAX_VALUE) sinceBridge++
         // Phase 2's own motion is px per frame pair: px/s over that pair's interval.
@@ -74,10 +75,11 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         // the replays); meanwhile its unconfirmed candidates may re-find the carried tracks (never start new ones).
         val reacquire = if (sinceBridge <= REACQUIRE_FRAMES) r.candidates.map { Observation(it.x, it.y, it.w, it.h, -1, 0, it.flowDx / dt, it.flowDy / dt) } else emptyList()
         val mt = tracker.update(obs, h, r.timestampNs, r.width, r.height, k, hSize, reacquire, r.work, r.mask, zoomedIn)
-        if (r.epipole != null || r.walking == true) lastTravelNs = r.timestampNs
+        val things = follower.now(r.timestampNs).filter { it.out.seen }.map { doubleArrayOf(it.out.x, it.out.y, it.out.w, it.out.h) }
+        if (travel.onFrame(r.flow, r.width, r.height, things, attached, dt) || r.epipole != null || r.walking == true) lastTravelNs = r.timestampNs
         val travelling = lastTravelNs != Long.MIN_VALUE && r.timestampNs - lastTravelNs <= ObjectFollower.TRAVEL_HOLD_FRAMES * 33_333_333L
         attached.onFrame(r.flow, h, r.width, r.height)
-        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work, attached)
+        follower.onFrame(r.timestampNs, h, hSize, r.flow, travelling, r.width, r.height, k, zoomedIn, r.epipole, r.work, attached, dt)
         val tf = merge(mt, h, travelling, r.flow)
         val alive = tf.shown.map { it.id }.toHashSet()
         val used = HashSet<Int>()

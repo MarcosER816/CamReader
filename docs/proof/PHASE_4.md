@@ -314,3 +314,16 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
 - Code and CI: commit `ec350e9`, CI run [51011276504](https://github.com/MarcosER816/CamReader/actions/runs/51011276504) green, both jobs
   ("BUILD SUCCESSFUL in 17m 45s", "TOTAL tests: 366"; 0 failures, 7 skipped: local tools, switched on by hand).
 - Not proven: anything on the phone (H4).
+
+## D-062 (0.9.10): as many moving objects as possible
+- `FollowReferenceTest` (now also counts objects with a box in at least 3 of their frames; same rules, the replay corrected):
+  - "street: objects found 33 of 34, has a box  86.1 % of 1948, keeps its number  92.2 %, changes 9, right boxes  83.3 % of 2111"
+  - "small and indoors: objects found 20 of 20, has a box  95.2 % of 3157, keeps its number  94.4 %, changes 11, right boxes  96.4 % of 3487"
+  - "behind a pole: objects found 20 of 20, has a box  93.6 % of 2547, keeps its number  92.2 %, changes 4, right boxes  91.0 % of 2880"
+  - its bounds: 33 objects and 83.5 / 89 / 80.5, 18 and 93.5 / 91 / 94.5, 15 and 91 / 91 / 89 %.
+- `FollowRulesTest` (15, five new): "missed for 10 frames: box on 10 while still in the picture, 0 when gone from it; without looking
+  (0.9.9) 6 and 6"; a piece at a crop's edge; a small step with a steady camera; a car that grows in a queue; dropped frames.
+  `TravelSenseTest` (3).
+- All 14 clips, four runs with boxes shifted by up to 0.1 px, both versions: D-062's table (local, `FollowReplayTest.dump`).
+- Code and CI: full test run and CI not recorded yet.
+- Not proven: anything on the phone (H5).

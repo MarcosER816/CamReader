@@ -40,6 +40,8 @@ internal fun tuned(set: String): Triple<TrackerConfig, FollowConfig, UnknownConf
             "uhits" -> u = u.copy(minHits = d.toInt()); "utravel" -> u = u.copy(travelPx = d); "usizes" -> u = u.copy(travelSizes = d); "attached" -> u = u.copy(attachedShare = d); "utrav" -> u = u.copy(travellingFactor = d); "proofS" -> f = f.copy(proofS = d); "uown" -> u = u.copy(ownFlowPx = d); "uwin" -> u = u.copy(window = d.toInt()); "outw" -> f = f.copy(outwardFreePx = d); "gapS" -> f = f.copy(thingGapS = d); "vis" -> f = f.copy(minVisible = d); "uarea" -> u = u.copy(proofMinArea = d)
             "hold" -> f = f.copy(tracker = f.tracker.copy(hold = d > 0)); "holdNcc" -> f = f.copy(tracker = f.tracker.copy(holdMinNcc = d)); "holdS" -> f = f.copy(tracker = f.tracker.copy(holdMaxS = d)); "holdN" -> f = f.copy(tracker = f.tracker.copy(holdMaxMovingFrames = d.toInt())); "holdR" -> f = f.copy(tracker = f.tracker.copy(holdRadiusSizes = d))
             "hideC" -> f = f.copy(hideCover = d); "hideN" -> f = f.copy(hideNcc = d); "wayS" -> f = f.copy(wayS = d); "rf" -> f = f.copy(tracker = f.tracker.copy(refindS = d)); "rfa" -> f = f.copy(tracker = f.tracker.copy(refindAlong = d)); "rfw" -> f = f.copy(tracker = f.tracker.copy(refindWay = d)); "rfc" -> f = f.copy(tracker = f.tracker.copy(refindAcross = d)); "tch" -> f = f.copy(touched = d); "agr" -> f = f.copy(agree = d); "ride" -> f = f.copy(ridePasses = d.toInt()); "rdr" -> f = f.copy(rideDrift = d); "st" -> f = f.copy(startScore = d); "agrr" -> f = f.copy(agreeRegion = d > 0); "fc" -> f = f.copy(flowCarry = d); "fcm" -> f = f.copy(flowMinSide = d); "back" -> f = f.copy(lookBack = d.toInt()); "apx" -> f = f.copy(aliveMovePx = d); "asz" -> f = f.copy(aliveMoveSizes = d); "tpx" -> f = f.copy(thingMovePx = d); "tsz" -> f = f.copy(thingMoveSizes = d); "wpx" -> f = f.copy(wayPx = d); "wsz" -> f = f.copy(waySizes = d); "bgr" -> f = f.copy(boxGrow = d); "bm" -> f = f.copy(boxMean = d.toInt())
+            "spx" -> f = f.copy(stillMovePx = d); "ssz" -> f = f.copy(stillMoveSizes = d); "cerr" -> f = f.copy(cameraError = d)
+            "tgr" -> f = f.copy(touchedGrow = d); "stay" -> f = f.copy(stayS = d); "sncc" -> f = f.copy(stayNcc = d); "lam" -> f = f.copy(tracker = f.tracker.copy(lookAtMiss = d > 0)); "trs" -> f = f.copy(travelShare = d)
             "aft" -> f = f.copy(aliveFlowTravelPx = d); "abs" -> f = f.copy(aliveBoxS = d); "tbs" -> f = f.copy(thingBoxS = d); "wtf" -> f = f.copy(wayTravel = d); "rqh" -> f = f.copy(tracker = f.tracker.copy(reacquireHeight = d)); "rfh" -> f = f.copy(tracker = f.tracker.copy(refindWhole = d > 0)); "lks" -> f = f.copy(tracker = f.tracker.copy(lostKeepsSize = d > 0))
             "ufix" -> u = u.copy(fixedShare = d); "fx" -> { f = f.copy(fixedAware = d > 0); u = u.copy(fixedBeside = d > 0) }; "urat" -> u = u.copy(fixedRatio = d); "tpa" -> u = u.copy(thingProofMinArea = d); "uexp" -> u = u.copy(explained = d); "ustop" -> u = u.copy(stoppedFrames = d.toInt()); "uslow" -> u = u.copy(slowHits = d.toInt())
             else -> error("unknown setting $k")
@@ -72,6 +74,9 @@ object FollowReplay {
      */
     class Mix(val full: JsonObject, val fullFrames: Int, val smallFrames: Int = 1, val sched: SchedulerConfig = SchedulerConfig())
 
+    /** The sizes in camera px for a replay's smaller pictures (the phone's are 1280 px wide). Until D-062 a replay's "crop" was the whole picture. */
+    private fun SchedulerConfig.forWidth(w: Int): SchedulerConfig { val k = 1280 / w; return copy(smallSidePx = smallSidePx / k, cropSide = cropSide / k) }
+
     /** One full pass every [every] frames at most, its answer reaching the tracker [late] frames after the frame it looked at. */
     fun run(c: Clip, cfg: TrackerConfig, every: Int, late: Int, follow: FollowConfig = FollowConfig(), unknown: UnknownConfig = UnknownConfig(), looks: StringBuilder? = null, mix: Mix? = null, onFrame: (Int, TrackedMotion, DetectionPipeline) -> Unit): TrackSummary {
         val index = c.frames.withIndex().associate { it.value.timestampNs to it.index }
@@ -79,7 +84,7 @@ object FollowReplay {
         var job: Runnable? = null; var free = 0; var n = 0
         val runner = RecordedModelRunner(c.rec, index, modelNames, full = mix?.full)
         val pipeline = if (mix == null) DetectionPipeline(runner, modelNames, SchedulerConfig(everyFrames = every))
-            else DetectionPipeline(runner, modelNames, mix.sched.copy(everyFrames = 1, fullRes = true, fullResAnyShape = true), executor = { job = it })
+            else DetectionPipeline(runner, modelNames, mix.sched.copy(everyFrames = 1, fullRes = true, fullResAnyShape = true).forWidth(c.frames[0].width), executor = { job = it })
         val stage = TrackingStage(cfg, follow, unknown)
         val byTs = c.frames.associateBy { it.timestampNs }
         val queue = ArrayDeque<List<DetectorPass>>()
@@ -93,7 +98,8 @@ object FollowReplay {
             // a job taken after frame n's motion ends before the motion of frame n + its length: its answer is used one frame later
             if (mix != null && n >= free) { job?.run(); job = null }
             pipeline.onMotion(r, tm.blobs)
-            if (mix != null && n >= free) job?.let { free = n + if (pipeline.lastJobFullSize) mix.fullFrames else mix.smallFrames }
+            // each further model of the job (the open-vocabulary one) takes a frame too
+            if (mix != null && n >= free) job?.let { val m = pipeline.lastJobModels; free = n + (if (DetectModel.COCO_FULL in m) mix.fullFrames else mix.smallFrames) + maxOf(0, m.size - 1) }
             onFrame(index.getValue(r.timestampNs), tm, pipeline)
         }
         looks?.let { out -> for ((i, w) in stage.follower.why) out.append("#$i,$w\n") }
@@ -103,6 +109,8 @@ object FollowReplay {
 
 /** Local tools (tools/bench); the checks are in [FollowReferenceTest]. */
 class FollowReplayTest {
+    private fun passes(p: DetectionPipeline?) = p?.summary()?.passes
+
     /** Local analysis only (MOTIONSCOUT_FLOW=dir): per result: frame index, camera homography, epipole, residual flow grid (little endian). */
     @Test fun dumpFlow() {
         val dir = System.getenv("MOTIONSCOUT_FLOW")
@@ -147,17 +155,21 @@ class FollowReplayTest {
                 val mix = mixOf?.let { m -> suffix.split("%").let { File(System.getenv("MOTIONSCOUT_DET_DIR"), "${it[0].substringAfter('&')}/$id${it.getOrElse(1) { "" }}.json") }.let { f ->
                     FollowReplay.Mix(Json.parseToJsonElement(f.readText()).jsonObject, m[0].toInt(), sched = SchedulerConfig(smallInputEvery = m[1].toInt(), smallInputProbe = m.getOrNull(4)?.toInt() ?: m[1].toInt(), fullResMaxSide = m[2].toDouble(), smallInputMinSide = m[3].toDouble())) } }
                 val pole = run.getOrNull(5)?.toDoubleOrNull() ?: 0.0
+                val t0 = System.nanoTime()
                 val base = clips.getOrPut(pole) { FollowReplay.load(id, zip, det, pole) }
+                val t1 = System.nanoTime()
                 val c = FollowReplay.Clip(id, base.frames, base.results, Json.parseToJsonElement(det.readText()).jsonObject)
                 val csv = StringBuilder("frame,id,x,y,w,h,state,seen,held,cls,whole,hits,travel\n")
                 val looks = StringBuilder("frame,id,kind,x,y,w,h,travelling,dx,dy,rx,ry,travel,e0,e1,e2\n")
+                var p0: DetectionPipeline? = null
                 val s = FollowReplay.run(c, tc, every.toInt(), late.toInt(), fc, uc, looks, mix) { i, tm, p ->
+                    p0 = p
                     // also the whole objects it holds but does not show (state T: not proven to move)
                     for (t in tm.tracks.tracks) if (t.state != TrackState.TENTATIVE || t.whole) csv.append(String.format(Locale.US, "%d,%d,%.1f,%.1f,%.1f,%.1f,%s,%d,%d,%s,%d,%d,%.1f\n", i, t.id, t.x, t.y, t.w, t.h, t.state.name.take(1),
                         if (t.seen) 1 else 0, if (t.held) 1 else 0, p.labels[t.id]?.cls?.name ?: "", if (t.whole) 1 else 0, t.hits, t.travelPx))
                 }
                 File(dir, "$name@$id.csv").writeText(csv.toString()); File(dir, "$name@$id.looks").writeText(looks.toString())
-                println("$name $id ${s.trackerMs}")
+                println("$name $id passes ${passes(p0)} load ${(t1 - t0) / 1000000} ms, run ${(System.nanoTime() - t1) / 1000000} ms")
             }
         }
     }

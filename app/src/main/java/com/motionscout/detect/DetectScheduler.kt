@@ -1,6 +1,7 @@
 package com.motionscout.detect
 
 import com.motionscout.motion.Blob
+import com.motionscout.motion.BlobSource
 
 /** When and where to run the detectors (D-044). Frames are motion frames; sizes in frame (camera) pixels. */
 data class SchedulerConfig(
@@ -138,10 +139,12 @@ class DetectScheduler(cfg: SchedulerConfig = SchedulerConfig()) {
         }
         val live = blobs.filter { it.missed == 0 }
         val fresh = live.filter { it.id !in seen }
+        // D-062: a followed object ([BlobSource.HELD]) was found by the detector itself: no crop to learn what it is
+        val regions = live.filter { it.source != BlobSource.HELD }
         val mayCrop = frame - lastCropAt >= cfg.minCropGapFrames
-        if (mayCrop) fresh.firstOrNull { small(it, scale) }?.let { return crop(it, "new") }
+        if (mayCrop) regions.firstOrNull { it.id !in seen && small(it, scale) }?.let { return crop(it, "new") }
         // before the full pass: at a full pass every frame it would never get its turn (D-059)
-        if (mayCrop) live.filter { b -> small(b, scale) && label(b.id).let { it == null || it.cls == AppClass.UNKNOWN } && frame - (lastCrop[b.id] ?: Int.MIN_VALUE / 2) >= cfg.cropRevisitFrames }
+        if (mayCrop) regions.filter { b -> small(b, scale) && label(b.id).let { it == null || it.cls == AppClass.UNKNOWN } && frame - (lastCrop[b.id] ?: Int.MIN_VALUE / 2) >= cfg.cropRevisitFrames }
             .minByOrNull { lastCrop[it.id] ?: Int.MIN_VALUE / 2 }?.let { return crop(it, "revisit") }
         if (fresh.any { !small(it, scale) } || frame - lastFull >= cfg.everyFrames) {
             lastFull = frame; fullPasses++
