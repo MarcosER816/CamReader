@@ -2067,7 +2067,10 @@ Same request: "check the way the pictures are taken".
 9. **A bug since D-057:** the size check compared a foot's box with the whole person's and gave up good attempts.
 10. **A photo of a piece counted for the person:** a foot photographed before the person was recognised meant the person never
     got a photo. They do now.
-11. AF and exposure let go of the spot right after the photo (they held the survey's exposure on it for up to 3 s); the crop is
+11. **Found in the review of this change:** if the camera failed to deliver a later still of a burst, the good first one was
+    thrown away (it was 3 s old by then; only 1.5 s of frames were kept). Now 5 s are kept and the first one is saved. And a
+    bicycle cut from someone else's still is filed under its rider.
+12. AF and exposure let go of the spot right after the photo (they held the survey's exposure on it for up to 3 s); the crop is
     saved at JPEG quality 98 (95).
 
 **Measured** (`CaptureReplayTest`, 45 runs: 5 clips × 9 versions; scored against the reference objects):
@@ -2081,7 +2084,7 @@ Same request: "check the way the pictures are taken".
 | Whole object inside the saved crop | 78 % | 83 % |
 
 The replay has no look-alike check (the gallery on the phone does), no real camera delays, and cannot show sharpness.
-`AutoCaptureTest` has 36 tests, 7 of them new, `SharpnessTest` 3.
+`AutoCaptureTest` has 38 tests, 9 of them new, `SharpnessTest` 3.
 
 **Limits:** whether the phone's main lens gives real detail from a zoom without a lens change (sensor crop) is not known; such
 zooms on the ultrawide are certainly useless. Stills of a burst are 0.2–0.4 s apart (C2). A person with a bicycle counts once,

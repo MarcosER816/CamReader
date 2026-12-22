@@ -83,7 +83,7 @@ data class AutoCaptureConfig(
     val aimShowNs: Long = 1_500_000_000L,
     /** The still's timestamp must be this close to the frames' to be on their clock. */
     val maxClockGapNs: Long = 2_000_000_000L,
-    val historyFrames: Int = 45,
+    val historyFrames: Int = 150,
     /**
      * Phase 7 (D-050): while the gallery has not decided whether a new track is an object captured before (it needs a
      * few crops of it), CANDIDATE waits up to this long; past it the track is captured unchecked (counted).
@@ -655,7 +655,9 @@ class AutoCapture(
      */
     private fun place(id: Int, s: Still, why: (String) -> Unit = {}): Placed? {
         if (history.isEmpty()) { why("no frames"); return null }
-        val clockOk = abs(s.timestampNs - history.last().timestampNs) <= cfg.maxClockGapNs
+        // Review of D-060: against the kept frames' whole span, not the newest frame alone: the first still of a burst may be
+        // seconds old by the time the last one arrives (or fails to), and is still on the frames' clock.
+        val clockOk = s.timestampNs >= history.first().timestampNs - cfg.maxClockGapNs && s.timestampNs <= history.last().timestampNs + cfg.maxClockGapNs
         val i = if (clockOk) history.indexOfLast { it.timestampNs <= s.timestampNs }.coerceAtLeast(0) else history.size - 1
         val fr = history[i]
         val t = fr.tracks.tracks.firstOrNull { it.id == id }
@@ -713,7 +715,9 @@ class AutoCapture(
         // D-060: at the survey zoom the still shows everything: others that wait and that no longer lens would show better
         val f = history.last()
         val atSurvey = zoomAsked == null || abs((f.zoom ?: surveyZoom) - surveyZoom) / surveyZoom <= cfg.zoomTolerance
-        if (atSurvey) for (o in waiting(f)) {
+        // a bicycle whose rider is known: the rider's photo, with the bicycle, as in [pick]
+        val others = waiting(f).map { o -> if (f.labels[o.id]?.cls == AppClass.PERSON) o else companion(f, o)?.takeIf { it.id !in captured } ?: o }.distinctBy { it.id }
+        if (atSurvey) for (o in others) {
             if (o.id in captured || dedup?.status(o.id) == com.motionscout.gallery.DedupStatus.PENDING) continue
             val boxes = listOf(zoomLatencyMs, zoomLatencyMs + cfg.captureLatencyMs).mapNotNull { predicted(f, o, it) }
             if (boxes.isNotEmpty() && ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, zoomMax, cfg.zoom).let { it.zooms && longerLens(it.zoom, f) }) continue

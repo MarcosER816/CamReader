@@ -38,6 +38,8 @@ class AutoCaptureTest {
         var zoom = start; private set
         var zoomFrames = 10; var focusFrames = 3; var stillFrames = 4
         var answersZoom = true; var answersFocus = true; var answersStill = true; var stillLateFrames = -1; var hasAf = true
+        /** Stills after this many never arrive. */
+        var stillsAnswered = Int.MAX_VALUE
         val zoomCalls = ArrayList<Double>(); var focusCalls = 0; var stillCalls = 0
         private var pendingZoom: Pair<Double, Int>? = null
         private var pendingFocus: Pair<(Boolean) -> Unit, Int>? = null
@@ -50,7 +52,7 @@ class AutoCaptureTest {
         }
         override fun takePicture(done: (StillResult) -> Unit) {
             stillCalls++; events += "still"
-            if (answersStill) pendingStill = done to stillFrames else if (stillLateFrames >= 0) pendingStill = done to stillLateFrames
+            if (answersStill && stillCalls <= stillsAnswered) pendingStill = done to stillFrames else if (stillLateFrames >= 0) pendingStill = done to stillLateFrames
         }
         // D-054: exposure control. [limits] null: none (the default: the Phase 6 tests run as before). The frames show
         // AE's 1/30 s at ISO 200 (a dim scene) until a plan arrives, [exposureFrames] frames after it is asked for; the
@@ -338,6 +340,28 @@ class AutoCaptureTest {
         assertEquals("three different moments", 3, times.toSet().size)
         for (o in listOf(j) + j.others) assertTrue("each with its own box", iou(o.boxInStill, r.truthAt(o.still.timestampNs, 0)!!) > 0.7)
         assertTrue("not when switched off", run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 200, cfg = AutoCaptureConfig(shots = 1)).jobs.single().others.isEmpty())
+    }
+
+    /**
+     * The second still of a burst never comes: after the 3 s limit the first is saved, with the box the object had when
+     * it was taken (review of D-060: only 1.5 s of frames were kept, so it got the box of 1.5 s later).
+     */
+    @Test fun aStillThatNeverComesLeavesTheFirstWithItsOwnBox() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 250, cfg = AutoCaptureConfig(), setup = { it.stillsAnswered = 1 })
+        val j = r.jobs.first(); val now = r.truthAt(j.still.timestampNs, 0)!!
+        println("second still never came: photos ${r.jobs.size}, stills asked ${r.auto.summary().stills}, box overlap ${iou(j.boxInStill, now)}")
+        assertEquals(1, r.jobs.size); assertTrue(j.others.isEmpty())
+        assertTrue(iou(j.boxInStill, now) > 0.7)
+    }
+
+    /** Someone else's still shows a rider and their bicycle, the bicycle farther from the centre: one photo, the person's. */
+    @Test fun aRiderInSomeoneElsesStillIsThePersonsPhoto() {
+        val alone = Obj(290.0, 60.0, -5.0, 0.0, 10.0, 24.0); val bike = Obj(34.0, 195.0, 5.0, 0.0, 26.0, 22.0, from = 0.12); val person = Obj(46.0, 186.0, 5.0, 0.0, 16.0, 40.0, from = 0.12)
+        val r = run(listOf(alone, bike, person), 200, labelOf = { k -> if (k == 1) AppClass.BICYCLE else AppClass.PERSON }, stage = { f, _ -> whole(f) }, cfg = AutoCaptureConfig(shots = 1, minHits = 8), lenses = phoneLenses, tracker = TrackerConfig(verify = false))
+        val shared = r.jobs.filter { it.sharedStill }
+        println("rider in someone else's still: photos ${r.jobs.map { it.frame.labels[it.trackId]?.cls }}, shared ${shared.size}, with ${r.jobs.map { it.with != null }}")
+        assertEquals(2, r.jobs.size); assertEquals(1, shared.size)
+        assertEquals(AppClass.PERSON, shared.single().frame.labels[shared.single().trackId]?.cls); assertTrue(shared.single().with != null)
     }
 
     /**
