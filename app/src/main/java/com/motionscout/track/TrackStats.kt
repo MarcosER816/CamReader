@@ -134,4 +134,7 @@ data class TrackSummary(
     val objectPassesStale: Long = 0,
     val objectsProven: Long = 0,
     val unknownsShown: Int = 0,
+    /** D-061: objects found again beyond what covered them; pairs of numbers given back after a crossing. */
+    val objectsFoundBehind: Long = 0,
+    val objectSwapsUndone: Long = 0,
 )

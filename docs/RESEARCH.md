@@ -614,3 +614,11 @@ characters) were not re-read in full.
   from its v8.4.0 assets), at a score of 0.4: YOLO26n finds 28 / 46 / 82 / 83 % of objects under 12 / 12–24 / 24–48 / over
   48 px (work px, √area), YOLO26s 59 / 74 / 93 / 96 %; false detections 2.0 % for both.
 
+## Very small people, closed spaces, a pole (checked 2026-12-22, D-061)
+- **Test videos:** MEVA (https://mevadata.org): "All MEVA data is available for use under a CC BY-4.0 license"; KF1 was filmed "with
+  a team of over 100 actors performing in various scenarios". Mall: https://archive.org/details/interior-mall-pan-2022 , CC0 1.0.
+- **Model sizes** (ultralytics 8.4.247, `cfg/models/26/yolo26.yaml`, at 640 px): n 2.57 M parameters, 6.1 GFLOPs; s 10.0 M, 22.8;
+  m 21.9 M, 75.4; l 26.3 M, 93.8; x 59.0 M, 209.5. 960×1280 has three times the pixels of 640×640: about 18 GFLOPs for n.
+- **YOLO26 has two heads** (`end2end: True`): the export with `nms=False` that the app uses gives the one-to-one head's boxes, not
+  those of the one-to-many head. The two score small objects differently, so tests have to use the exported file
+  (`models/detect_clips.py` does).

@@ -170,6 +170,12 @@ data class FollowConfig(
     val boxMean: Int = 3,
     val boxLooks: Int = 90,
     /**
+     * D-061: ... and at most this long (s), living things and the rest: the error of the camera's motion adds up, and after
+     * some seconds everything that stands has "moved". A far walker needs the longer look, a car that drives does not.
+     */
+    val aliveBoxS: Double = 2.5,
+    val thingBoxS: Double = 1.5,
+    /**
      * D-061: between two passes, and while a pass answers late, an object goes where the picture inside its box went
      * ([OwnMotion.core], measured on every frame), not where its last velocity points: 1 = only that, 0 = only the
      * velocity. Not for boxes narrower than [flowMinSide] px: the flow there is that of the background.
@@ -186,11 +192,6 @@ data class FollowConfig(
      * makes the picture there move, but not the car's box. 0: off.
      */
     val agree: Double = 0.4,
-    /**
-     * D-061: a moving region proves that a living thing moves only if the thing itself shows at least this share of what
-     * proves it by itself: a passer-by's region reaches over somebody who stands. 0: the region alone is enough.
-     */
-    val regionShare: Double = 0.8,
     /** ... also asked of a vehicle whose motion a moving region proves. */
     val agreeRegion: Boolean = true,
     /**
@@ -356,7 +357,7 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
                 val alone = boxes.none { it !== b && it.x0 < b.x1 + 2 && it.x1 > b.x0 - 2 && it.y0 < b.y1 + 2 && it.y1 > b.y0 - 2 && !(it.kind == b.kind && it.iou(b) > cfg.sameIou) }
                 val cut = fixed?.cuts(b.x0, b.y0, b.w, b.h) == true; if (cut) o.cut = true
                 val clean = if (cut) -1.0 else if (!alone) 0.0 else if (b.x0 > 2 && b.y0 > 2 && b.x1 < w - 2 && b.y1 < h - 2) 1.0 else 0.5
-                o.boxes.addLast(doubleArrayOf(b.x0, b.y0, b.x1, b.y1, clean, p.atNs / 1e9)); while (o.boxes.size > cfg.boxLooks) o.boxes.removeFirst()
+                o.boxes.addLast(doubleArrayOf(b.x0, b.y0, b.x1, b.y1, clean, p.atNs / 1e9)); while (o.boxes.size > cfg.boxLooks || o.boxes.last()[5] - o.boxes.first()[5] > if (o.kind.alive) cfg.aliveBoxS else cfg.thingBoxS) o.boxes.removeFirst()
             }
             if (o.lastSeenNs != 0L && (p.atNs - o.lastSeenNs) / 1e9 > cfg.thingGapS) { o.own.clear(); o.way.clear(); if (!o.kind.alive) o.moves = false }
             o.lastSeenNs = p.atNs
@@ -376,14 +377,13 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
         return doubleArrayOf(d[0] - drop * ux / n, d[1] - drop * uy / n)
     }
 
-    /** [k]: with this share of what is asked for otherwise. */
-    private fun proof(o: Obj, t: TrackOut, travelling: Boolean, k: Double = 1.0): Boolean {
+    private fun proof(o: Obj, t: TrackOut, travelling: Boolean): Boolean {
         val agreed = travelling || agrees(o)
-        if (agreed && o.own.size >= cfg.proofLooks && o.own.last()[2] - o.own.first()[2] >= cfg.proofS / 2 && OwnMotion.mean(o.own) >= k * if (!o.kind.alive) cfg.thingFlowPx else if (travelling) cfg.aliveFlowTravelPx else cfg.aliveFlowPx) { by = "flow"; return true }
-        if (agreed && (o.kind.alive || !travelling) && o.way.size >= cfg.proofLooks && hypot(o.way.sumOf { it[0] }, o.way.sumOf { it[1] }) >= k * (if (travelling) cfg.wayTravel else 1.0) * max(cfg.wayPx, cfg.waySizes * sqrt(t.w * t.h))) { by = "way"; return true }
+        if (agreed && o.own.size >= cfg.proofLooks && o.own.last()[2] - o.own.first()[2] >= cfg.proofS / 2 && OwnMotion.mean(o.own) >= if (!o.kind.alive) cfg.thingFlowPx else if (travelling) cfg.aliveFlowTravelPx else cfg.aliveFlowPx) { by = "flow"; return true }
+        if (agreed && (o.kind.alive || !travelling) && o.way.size >= cfg.proofLooks && hypot(o.way.sumOf { it[0] }, o.way.sumOf { it[1] }) >= (if (travelling) cfg.wayTravel else 1.0) * max(cfg.wayPx, cfg.waySizes * sqrt(t.w * t.h))) { by = "way"; return true }
         if (travelling) return false
-        if (t.travelPx >= k * max(cfg.travelPx, cfg.travelSizes * sqrt(t.w * t.h)) + if (o.cut) max(t.w, 0.5 * t.h) else 0.0) { by = "travel"; return true }
-        by = "boxes"; return boxesMoved(o, k)
+        if (t.travelPx >= max(cfg.travelPx, cfg.travelSizes * sqrt(t.w * t.h)) + if (o.cut) max(t.w, 0.5 * t.h) else 0.0) { by = "travel"; return true }
+        by = "boxes"; return boxesMoved(o)
     }
 
     /** D-061: does it go with somebody who moves ([FollowConfig.ridePasses])? */
@@ -431,10 +431,10 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
     }
 
     /** D-061: its box moved away ([FollowConfig.aliveMovePx]), or came closer or went away ([FollowConfig.boxGrow]). */
-    private fun boxesMoved(o: Obj, share: Double = 1.0): Boolean {
+    private fun boxesMoved(o: Obj): Boolean {
         val q = means(o); val a = q.firstOrNull() ?: return false; val alive = o.kind.alive
         if (a[4] < 0) return false
-        val need = share * if (alive) max(cfg.aliveMovePx, cfg.aliveMoveSizes * size(a)) else max(cfg.thingMovePx, cfg.thingMoveSizes * size(a))
+        val need = if (alive) max(cfg.aliveMovePx, cfg.aliveMoveSizes * size(a)) else max(cfg.thingMovePx, cfg.thingMoveSizes * size(a))
         for (b in q) {
             if (b[4] < 0) continue
             val k = need * if (alive || a[4] > 0 && b[4] > 0) 1.0 else cfg.touched
@@ -465,7 +465,6 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
     fun provenBy(id: Int, shownId: Int?, travelling: Boolean = true) {
         val o = objs[id] ?: return
         if (o.moves || (o.boxes.lastOrNull()?.get(4) ?: 0.0) < 0 || cfg.agreeRegion && !o.kind.alive && !travelling && !agrees(o)) return
-        if (cfg.regionShare > 0 && o.kind.alive && last?.tracks?.firstOrNull { it.id == id }?.let { !proof(o, it, travelling, cfg.regionShare) } != false) return
         o.moves = true; proven++; why[id] = "region"
         if (shownId != null) shownAs[id] = shownId
     }

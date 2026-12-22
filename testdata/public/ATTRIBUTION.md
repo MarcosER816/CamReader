@@ -13,10 +13,11 @@ Each clip exists twice, from the same excerpt:
   CRF 16, no audio. For detection and object search, which need colour.
 
 `detections/<id>.json` (Phase 3, D-044) holds no images: the shipped models' detections and scene maps for every frame of
-`color/<id>.mp4`, written by `models/detect_clips.py` for the offline replay test.
+`color/<id>.mp4`, written by `models/detect_clips.py` for the offline replay test (since D-061 from a score of 0.10, as in the
+app). `detections_full/<id>.json` (D-061): the same from the app's full-size detector.
 
 `reference/<id>.json` (D-059) holds no images either: objects found by a far larger detector (YOLO26x), linked over time,
-labelled by eye as moving or still; the yardstick for tracking and photos (`tools/bench/objects.py`).
+labelled by eye as moving or still, links that had jumped to somebody else repaired in D-061; the yardstick for tracking and photos (`tools/bench/objects.py`).
 
 Each excerpt keeps its source's licence. The CC BY-SA excerpts are shared under the same licence.
 

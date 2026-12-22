@@ -103,8 +103,8 @@ def values_one(path, cid, percent=0.0, min_visible=0.5):
         for k, (_, b) in enumerate(rows[f]):
             x, y = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
             if k in of:
-                o = objs[of[k]]; person = o["kind"] == "person"
-                c["rig" if o["state"] == "camera_rig" else "parked" if o["state"] == "still" and not person else "right"] += 1; c["standing"] += o["state"] == "still" and person
+                o = objs[of[k]]  # a person who has not moved yet is not to be boxed (Mark, 2026-12-22)
+                c["rig" if o["state"] == "camera_rig" else "unclear" if o["state"] is None else "right" if o["state"] == "moves" else "standing" if o["kind"] == "person" else "parked"] += 1
             elif any(f in o["boxes"] and inside(o["boxes"][f], x, y) for o in objs): c["piece"] += 1
             elif any(inside(q, x, y) or iou(q, b) > 0.3 for q in w): c["unclear"] += 1
             else: c["background"] += 1
@@ -130,7 +130,7 @@ def values(d, names):
             for g in ("small" if cid in FAR else "indoor" if cid in INDOOR else "old", "all"): groups[g] += c
         for g, t in groups.items():
             if not t["frames"]: continue
-            wrong = t["background"] + t["piece"] + t["parked"] + t["rig"]; pc = lambda a, b: 100 * a / max(1, b)
+            wrong = t["background"] + t["piece"] + t["parked"] + t["standing"] + t["rig"]; pc = lambda a, b: 100 * a / max(1, b)
             print(f"{name:14s} {g:6s} has a box {pc(t['covered'], t['due']):5.1f} % of {t['due']:5d} | keeps its number {pc(t['same'], t['same_of']):5.1f} %, changes {t['switches']:2d} | right boxes {pc(t['right'], t['right'] + wrong):5.1f} % "
                   f"(per frame: background {t['background'] / t['frames']:.2f}, piece {t['piece'] / t['frames']:.2f}, parked {t['parked'] / t['frames']:.2f}, rider's own {t['rig'] / t['frames']:.2f}; standing people {t['standing'] / t['frames']:.2f}, unclear {t['unclear'] / t['frames']:.2f}) | box IoU {t['iou'] / max(1, t['good']):.2f}")
 

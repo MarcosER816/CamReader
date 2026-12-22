@@ -296,3 +296,19 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
 - `ObjectFollowerTest` (synthetic, also on the phone): `allPass=true`; stop and go with a detector that misses every 4th pass:
   a box on the person in 143 of 143 frames, one number.
 - Limits: see D-059.
+
+## D-061 (0.9.9): very small people, closed spaces, a pole
+- `FollowReferenceTest` (the app's order of its two detectors, a full-size pass taking two frames; rules in its header; strict: a
+  box on somebody who never moved is wrong), output of the light bench:
+  - "street: has a box  81.4 % of 1948, keeps its number  89.8 %, changes 7, right boxes  82.7 % of 2042"
+  - "small and indoors: has a box  96.0 % of 3157, keeps its number  90.6 %, changes 12, right boxes  95.4 % of 3518"
+  - "behind a pole: has a box  93.8 % of 2547, keeps its number  95.0 %, changes 2, right boxes  92.2 % of 2842"
+  - its bounds: 78 / 86 / 79, 93 / 87 / 93 and 90 / 91 / 89 %. Three of the eight new clips are in it; all fourteen, with every
+    pole, are in D-061's table (local sweep, `FollowReplayTest.dump` + `tools/bench/objects.py values`).
+- `FollowRulesTest` (10, drawn pictures): two who meet and turn back, numbers swapped in a crossing, found again behind a pole of
+  10, 20 and 38 px, covered from below, a sliver not continued by something small, a bicycle that is pushed, somebody passing a
+  parked car, standing people from a travelling camera, a parked car that creeps away. Those with a rule of their own fail without it.
+- `AttachedMapTest`: the camera's motion over 90 frames with a pole of 3, 6, 12, 20 %: off by 2.8, 1.6, 2.4, 3.6 px (before 10.0,
+  10.7, 12.5, 15.0), without a pole 0.8.
+- `SmallIndoorClipsTest`: the clips are those of their lock file and attribution.
+- Not proven: anything on the phone (H4).

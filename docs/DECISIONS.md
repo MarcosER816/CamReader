@@ -2092,3 +2092,129 @@ under "person".
 
 **CI:** 0.9.7 (`a3a863b`, D-059 and D-060) run 50955584389 green, 346 tests; 0.9.8 (`e6b7fad`, item 11) run 50956757560
 green, 348 tests.
+
+## D-061 Very small people, closed spaces and a pole in the middle; why the values stay under 99 % (Mark, 2026-12-22)
+Mark: "make Tests with very small people, closed spaces and try putting an artificial pole (you put it on the middle of the
+camera) with different sizes to make the objects disappear from time to time, make all the values over 99% and if you can't
+tell me why and tell me all the ways that didn't work and that wouldn't work and why." And "No" to boxing and photographing
+people and animals who stand still from the start.
+
+**99 % is not reached.** Over all clips every value is better than in 0.9.8, with every pole and without; split by kind of clip,
+three of nine are worse. The reasons, and everything that was tried, are below.
+
+**New tests.**
+- 8 new clips of 8 s (`testdata/small_indoor`, sources and licences in its ATTRIBUTION.md): very small people (5–30 px tall in
+  the 240 px high work picture) at a bus stop, a roundabout and on a lawn; closed spaces: stairwell, corridor, gym, a mall twice.
+- The pole (`Pole.kt`, `tools/bench/pole.py`): a grey post over the whole height in the middle of the picture, 3, 6, 12 and
+  20 % of its width, painted on what the detector sees and on what the motion stage sees. All 14 clips run with every width.
+- `FollowReferenceTest` holds the 6 street clips, 3 of the new ones, and those 3 behind the 12 % pole in CI.
+
+**The judge was corrected first.** Reference objects whose link had jumped to somebody else were cut and re-joined by eye; an
+object counts from ten frames after it visibly moved; and a box on a person who never moved now counts as **wrong** (Mark's
+"No"), which it did not before. D-059's numbers cannot be compared with these; 0.9.8 was run again under the same rules.
+
+**Measured** (%, 14 clips; the app's own order of its two detectors, a full-size pass taking two frames; before → now):
+
+| Pole | A moving object has a box | It keeps its number | Boxes that are right |
+|---|---|---|---|
+| none | 75.7 → **90.1** | 81.6 → **91.4** | 86.2 → **86.5** |
+| 3 % | 73.4 → **86.1** | 78.4 → **84.6** | 72.9 → **84.1** |
+| 6 % | 74.6 → **84.4** | 81.9 → **89.9** | 72.2 → **87.9** |
+| 12 % | 77.0 → **87.5** | 85.5 → **92.5** | 73.6 → **85.4** |
+| 20 % | 74.0 → **86.8** | 86.4 → **91.3** | 76.4 → **87.3** |
+
+Without a pole, by kind of clip (before → now): street 78.4 → 81.8, 90.9 → 90.2, 81.3 → 83.8; very small people 67.3 → 91.3,
+72.3 → 92.9, 86.4 → 89.6; closed spaces 94.4 → 95.3, 91.0 → 89.2, **89.8 → 83.0** (worse: in one mall clip somebody who stands is
+now found and boxed, 185 boxes, and clothes in a shop are taken for people, 148 boxes).
+
+Boxes on nothing: 0.12 per frame. On 7 stretches kept out of all tuning, the reference of which was made with less detail:
+objects found per frame 2.96 → 5.75, followed under one number 85 → 82 % of the time (108 → 184 objects), changes of number
+46 → 166, boxes on nothing by that reference 0.09 → 0.64 per frame; of 48 of those picked at random, 45 are people, cars or a
+dog the reference missed (by eye), so about 0.03 real ones per frame, as before (10–15 of 48, 0.02–0.03).
+
+Photos (`CaptureReplayTest`, 105 runs on 5 clips, 640 detector alone; before → now): different objects 521 → 530; photos 646 →
+601; on nothing 98 (15 %) → 43 (7 %); of somebody who never moved 55 → 35; the same object again 27 → 28 (5 %).
+
+**What changed in the app:**
+1. **The detector at the phone's own picture size** (`yolo26n_960x1280.tflite`, the same YOLO26n) by turns with the 640 px one.
+   Somebody 10 px tall in the work picture is 20 px tall to the network at 640 px, 40 px at full size. Only on the GPU; if it takes over
+   95 ms it pauses and is tried again later. Things over half the picture's height are found better at 640 px (82–83 % against
+   55–62 % on coco128), so 640 runs every 2nd time while something big is near, else every 10th.
+2. **What is fixed to the camera is learnt** (`AttachedMap`): the pole, handlebars, a finger. Its corners no longer bend the
+   camera's motion (drift over 90 frames with the 6 % pole 10.7 → 1.6 px), it is no background to compare with, and a box it
+   cuts is measured on its free part.
+3. **Found again behind it** (`refind`): where the object should come out, from its way and size while nothing covered it.
+4. **Half covered is not smaller:** a lost box keeps its size, and a sliver is not continued by something far smaller.
+5. **Numbers swapped in a crossing are given back** by what the two look like (`swapLooks`).
+6. **More ways to prove motion** for slow and tiny things: a steady small motion over 1 s, the box itself moving away, growing or
+   shrinking; a bicycle that stays with a moving person moves too.
+7. **And more proof where standing things fooled it:** from a travelling camera a person needs 0.35 px per frame (standing people
+   reached 0.30) or twice the way; a box is compared with its place of at most 2.5 s ago (things 1.5 s), since the camera's
+   error adds up; a car's box has to go where the picture inside it goes.
+
+**Mistakes of mine found on the way:** the bench had tested the wrong output of the network (its training head; the app's file
+uses the other); the full-size detector was switched off for the whole session by one slow stretch (in the app too, and in my
+measurements whenever the computer was busy, which spoilt many of them: all were run again); boxes were compared over the
+last 90 passes, which with the slower detector had become the whole clip; the score did not count boxes on standing people.
+
+### Why not over 99 %
+**A moving object has a box: 90.1 %.** Of the missing 9.9 %, by cause:
+- 3.9 %: found, but it has not yet shown that it moves. Showing everything at once is no way out, tried: 94.0 %, still not 99,
+  and the right boxes fall from 86.5 to 56.7 % (parked cars and standing people). This is the price of Mark's rule that
+  what stands stays out. Hardest: the car a cyclist follows at its own speed, and cars that come straight at the camera.
+- 2.4 %: found and lost again (covered by others, or the detector blinks for longer than it is safe to guess).
+- 2.0 %: the detector sees something, but too weakly to start from (score under 0.5).
+- 1.1 %: neither detector sees it (mostly people of 5–15 px).
+
+**It keeps its number: 91.4 %.** With a perfect detector (the reference's own boxes) today's tracker reaches 99.1 %; so what
+is missing are the detector's gaps: whoever is not seen for a while in a group comes back looking like the others.
+
+**Boxes that are right: 86.5 %.** Wrong ones: on people who never moved 6.2 % (7 people; a quarter of these boxes came
+with the number of somebody who had walked past them), on a piece of something 2.9 %, on background 3.2 % (clothes on a rack,
+reflections in an escalator's glass), on parked cars 1.2 %. Even the perfect detector gets 91.8 %.
+
+**The limit with a perfect detector** (same tracker, clips without a pole): 97.1 / 99.1 / 91.8 %. On the new clips alone
+99.5 / 99.6 / 93.0 %. So 99 % of the first two is possible only with a detector that never misses, and that does not exist: the
+far larger YOLO26x that makes the reference had to be corrected by hand itself.
+
+### Tried, did not work
+The figures are from the judge and the version of the moment each was tried: compare them only within a row.
+
+| Tried | What happened |
+|---|---|
+| Showing everything as soon as it is found | has a box 90 → 94 %, right boxes 86 → 57 % |
+| A bigger detector (YOLO26s, YOLO26m) at the rate it could run | no better than the small one at full rate; m every 4th frame: has a box 77.5 % |
+| Sharper pictures for the detector (originals at 1280×960) | no gain: 76.7 against 75.9 %, number 88.7 against 90.9 % |
+| The full-size detector every 3rd frame or slower | no better than the 640 px one on street and indoor clips |
+| Both detectors strictly by turns | worse with tiny people than 640 px at every 10th pass |
+| Starting from weaker detections (score 0.35, or after 2 sightings) | right boxes on the street 81 → 74 % |
+| Weak detections only for what was seen just before (ByteTrack's own rule) | has a box 90.0 → 88.4 %, number 92.0 → 89.8 % |
+| Matching by looks as well as by place, at any weight | more changes of number: people of 10–30 px look alike |
+| Asking for a like look before finding somebody again, or allowing more room | fewer found, or the wrong one |
+| Holding a box by its look when the detector blinks | nothing gained at any setting |
+| Ignoring all motion while a box touches the pole | street clips with the 6 % pole 80 → 68 % |
+| Proof only from boxes nothing touches | cars 80 → 63 % |
+| Proof for cars from their way towards or away from the camera's heading | a parked car moves as much as a driving one (1.02 against 0.41 sizes) |
+| Proof for cars from the ground at their wheels | the same: driving 0.13, parked 0.38 |
+| Comparing a tiny box with the motion right beside it | the flow of a 5 px person spreads into what is beside them, in the same direction: the walkers would go |
+| A larger step before a person's box counts as moved (2.5 px instead of 1.5) | tiny people 91.6 → 89.3 %; the standing ones stay |
+| The same step seen twice in a row | 90.5 and 87.6 %; the standing ones stay |
+| Own motion as well where a moving region is the proof | right boxes +3 points indoors, but 1–6 points fewer covered behind the pole |
+| Resuming an old number as soon as something appears nearby | wrong people get it (D-057, D-058) |
+
+### Would not work, and why
+| Idea | Why not |
+|---|---|
+| Models larger than n at full size | s needs 3.7 times the work of n (22.8 against 6.1 GFLOPs, RESEARCH.md): 4–5 passes a second if n takes 60–70 ms, and at a quarter of the rate even m gained nothing |
+| Cutting the picture into tiles | each tile is a pass of its own: the same detail as the full-size pass, at several times its cost |
+| Zooming in on tiny people all the time | the app sees through one lens at a time; everybody else would be out of the picture (it zooms for the photo) |
+| Training a detector of our own | needs thousands of labelled pictures of this kind, and would still miss: YOLO26x, with 23 times the parameters, does |
+| Remembering faces or clothes | at 5–30 px there are none; larger ones are used already (`swapLooks`) |
+| Looking through the pole | what is behind the pole is not in the picture. Only guessing where somebody comes out is left (3) |
+| Guessing longer while nobody is seen | boxes on nothing: people stop and turn behind things |
+| Setting the thresholds for these 14 clips | the number would be over what the phone will do; the 7 unseen stretches are there to show that |
+| Leaving the hard cases out of the count | 99 % on paper |
+
+**Limits:** the reference is a larger detector corrected by one pair of eyes (mine). The clips are not from Mark's phone. A pass of
+60–70 ms for the full-size detector on the phone is an estimate; if it is slower it switches itself off and the values are
+those of the 640 px detector alone: 77.5 / 80.8 / 90.7 % (check H4).

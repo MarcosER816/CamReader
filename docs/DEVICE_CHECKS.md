@@ -256,6 +256,17 @@ numbers; noise boxes none / a few / many while still and while walking; the dela
 **Paste back (H3):** whole + one number yes / mostly / no; false boxes: about how many; numbers kept when passing yes / no;
 the HUD lines; hot yes / no.
 
+**H4 — Tiny people and things that hide them (new in 0.9.9, D-061).** `Detect` on, `Det GPU`.
+1. After a minute outdoors look at the HUD's `detect:` line: how many ms does `full size` take? (My estimate is 60–70 ms; over
+   95 ms it pauses by itself; the export's `fullRes` says why.) Is the phone hot after 5 minutes?
+2. People far away (across a square, 50 m or more): do they get boxes once they walk?
+3. Stand so that a post, a tree or a door frame is in the middle of the picture. Somebody walks behind it: the same number on
+   the other side? Do boxes stick to the post?
+4. People who only stand: no box, and no photo?
+
+**Paste back (H4):** full-size ms, on / paused; far walkers boxed yes / some / no; same number behind the post: how many of
+how many; boxes on the post yes / no; standing people boxed yes / no.
+
 ## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
 What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for
 example `#3 person 12.4±0.9m` (straight-line distance from the phone and 1 σ). Two HUD lines:

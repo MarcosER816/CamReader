@@ -139,6 +139,12 @@ In every clip more detections are ignored (parked cars, traffic lights: no motio
 called airplane, helicopter, drone, fish or boat. Seen: in `crosswalk` the nano model reports 75 "teddy bear"s, which
 label some movers "other"; in `appleton` a traffic light against the sky labels a parallax blob "other · sky".
 
+## D-061 (0.9.9): the same detector at the phone's own picture size
+- `yolo26n_960x1280.tflite` is YOLO26n exported at 960×1280 (`models/manifest.json` has its checksum; `ModelAssetsTest`,
+  `AboutTest`). `DetectSchedulerTest` (9): which detector is next, tiny things and big ones, pauses when a pass takes over 95 ms and
+  tries again after 30 s, 60 s, … 8 min, never on the CPU, recorded passes are not timed.
+- Its speed on the phone is an estimate (60–70 ms): device check H4.
+
 ## Device checks (Mark)
 **AWAITING DEVICE VERIFICATION** — D0 start on the GPU, D1 moving people and cars labelled, D2 parked cars not labelled,
 D3 sky bird/plane, D4 detector latency GPU vs CPU from the HUD (and in the export). See DEVICE_CHECKS.md, Phase 3.

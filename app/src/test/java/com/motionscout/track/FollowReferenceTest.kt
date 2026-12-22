@@ -1,0 +1,115 @@
+package com.motionscout.track
+
+import com.motionscout.testing.TestOpenCv
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.util.Locale
+import java.util.TreeMap
+
+/**
+ * D-059, D-061: what the app would show, against reference objects from a far larger detector than its own, checked by eye
+ * (testdata/<set>/reference). The replay runs the app's own order of its two detectors, a full-size pass taking two frames.
+ * The rules are those of tools/bench/objects.py ("values"), which gives the same numbers from the CSVs of [FollowReplayTest.dump]:
+ *  - time with a box: frames from ten after a moving object has visibly moved, at least half of it beside the pole;
+ *  - keeps its number: frames under its most frequent number, of all from the first box on;
+ *  - right boxes: on something that moves. Wrong: on background, on a piece of something, on what stands (a person who has
+ *    not moved yet is not to be boxed: Mark, 2026-12-22) and on the rider's own things. Unclear ones count neither way.
+ */
+class FollowReferenceTest {
+    private class Obj(val state: String?, val person: Boolean, val due: Int, val boxes: Map<Int, DoubleArray>)
+
+    private class Score {
+        var frames = 0; var covered = 0; var due = 0; var same = 0; var sameOf = 0; var changes = 0; var right = 0; var background = 0; var piece = 0; var parked = 0; var standing = 0; var rig = 0; var unclear = 0; var iou = 0.0; var matched = 0
+        val wrong get() = background + piece + parked + standing + rig
+        fun add(o: Score) {
+            frames += o.frames; covered += o.covered; due += o.due; same += o.same; sameOf += o.sameOf; changes += o.changes; right += o.right; background += o.background; piece += o.piece
+            parked += o.parked; standing += o.standing; rig += o.rig; unclear += o.unclear; iou += o.iou; matched += o.matched
+        }
+        fun line() = String.format(Locale.US, "has a box %5.1f %% of %d, keeps its number %5.1f %%, changes %d, right boxes %5.1f %% of %d (background %d, piece %d, parked %d, standing %d, rider's own %d; unclear %d), box IoU %.2f",
+            100.0 * covered / maxOf(1, due), due, 100.0 * same / maxOf(1, sameOf), changes, 100.0 * right / maxOf(1, right + wrong), right + wrong, background, piece, parked, standing, rig, unclear, iou / maxOf(1, matched))
+        /** At least these shares (%). */
+        fun atLeast(name: String, box: Double, number: Double, rightBoxes: Double) {
+            assertTrue("$name: a box ${line()}", 100.0 * covered >= box * due); assertTrue("$name: its number ${line()}", 100.0 * same >= number * sameOf); assertTrue("$name: right boxes ${line()}", 100.0 * right >= rightBoxes * (right + wrong))
+        }
+    }
+
+    private fun box(e: JsonElement, from: Int = 0) = e.jsonArray.let { a -> DoubleArray(4) { a[from + it].jsonPrimitive.content.toDouble() } }
+
+    private fun iou(a: DoubleArray, b: DoubleArray): Double {
+        val x = minOf(a[2], b[2]) - maxOf(a[0], b[0]); val y = minOf(a[3], b[3]) - maxOf(a[1], b[1])
+        return if (x <= 0 || y <= 0) 0.0 else x * y / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - x * y)
+    }
+
+    /** The share of [b]'s width beside a pole of [pole] % in the middle, and the boxes that would be right: whole, or one side. */
+    private fun visible(b: DoubleArray, pole: Double): Pair<Double, List<DoubleArray>> {
+        if (pole <= 0) return 1.0 to listOf(b)
+        val a = 160 - 1.6 * pole; val z = 160 + 1.6 * pole; val hid = maxOf(0.0, minOf(b[2], z) - maxOf(b[0], a)); val ok = arrayListOf(b)
+        if (hid > 0) { if (b[0] < a) ok += doubleArrayOf(b[0], b[1], minOf(a, b[2]), b[3]); if (b[2] > z) ok += doubleArrayOf(maxOf(z, b[0]), b[1], b[2], b[3]) }
+        return 1 - hid / maxOf(b[2] - b[0], 1e-6) to ok
+    }
+
+    private fun score(set: String, id: String, pole: Int = 0): Score {
+        val dir = File(TrackReplay.root, "testdata/$set"); val at = if (pole > 0) "${id}_p$pole" else id
+        val ref = Json.parseToJsonElement(File(dir, "reference/$id.json").readText()).jsonObject
+        fun s(e: JsonElement?) = e?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        val objs = ref.getValue("objects").jsonArray.map { it.jsonObject }.filter { s(it["state"]) != "drop" }.map { j ->
+            Obj(s(j["state"]), s(j["kind"]) == "person", s(j["due"])?.toInt() ?: 0, j.getValue("boxes").jsonObject.map { (f, b) -> f.toInt() to box(b) }.toMap())
+        }
+        val seen = objs.map { o -> o.boxes.mapValues { visible(it.value, pole.toDouble()) } }
+        val weak = ref.getValue("weak").jsonObject.map { (f, l) -> f.toInt() to l.jsonArray.map { box(it, 2) } }.toMap()
+        val had = objs.map { TreeMap<Int, Int>() }; val c = Score()
+        val clip = FollowReplay.load(id, File(dir, "$id.zip"), File(dir, "detections/$at.json"), pole.toDouble())
+        val full = Json.parseToJsonElement(File(dir, "detections_full/$at.json").readText()).jsonObject
+        FollowReplay.run(clip, TrackerConfig(), every = 1, late = 1, mix = FollowReplay.Mix(full, fullFrames = 2)) { f, tm, _ ->
+            val shown = tm.tracks.shown.filter { it.seen }.map { it.id to doubleArrayOf(it.x, it.y, it.x + it.w, it.y + it.h) }; val of = HashMap<Int, Int>()
+            shown.indices.flatMap { k -> objs.indices.mapNotNull { i -> seen[i][f]?.takeIf { it.first > 0.05 }?.let { v -> Triple(v.second.maxOf { iou(shown[k].second, it) }, k, i) } } }
+                .filter { it.first >= 0.4 }.sortedByDescending { it.first }.forEach { (v, k, i) -> if (k !in of && i !in of.values) { of[k] = i; had[i][f] = shown[k].first; c.iou += v; c.matched++ } }
+            val faint = weak.minByOrNull { kotlin.math.abs(it.key - f) }?.value.orEmpty()
+            for ((k, t) in shown.withIndex()) {
+                val b = t.second; val x = (b[0] + b[2]) / 2; val y = (b[1] + b[3]) / 2; val o = of[k]?.let { objs[it] }
+                fun holds(q: DoubleArray) = x in q[0]..q[2] && y in q[1]..q[3]
+                when {
+                    o != null -> when { o.state == "camera_rig" -> c.rig++; o.state == null -> c.unclear++; o.state == "moves" -> c.right++; o.person -> c.standing++; else -> c.parked++ }
+                    objs.any { q -> q.boxes[f]?.let(::holds) == true } -> c.piece++
+                    faint.any { holds(it) || iou(it, b) > 0.3 } -> c.unclear++
+                    else -> c.background++
+                }
+            }
+        }
+        c.frames = clip.frames.size
+        for ((i, o) in objs.withIndex()) if (o.state == "moves") {
+            val fs = o.boxes.filter { (f, b) -> seen[i].getValue(f).first >= 0.5 && b[2] - b[0] >= 1.5 && b[3] - b[1] >= 4 }.keys.sorted()
+            fs.filter { it >= o.due + 10 }.let { d -> c.due += d.size; c.covered += d.count { it in had[i] } }
+            val first = had[i].firstEntry()?.key ?: continue
+            val rest = fs.filter { it >= first }; val ids = rest.mapNotNull { had[i][it] }
+            if (rest.size >= 10 && ids.isNotEmpty()) { c.same += ids.groupingBy { it }.eachCount().values.max(); c.sameOf += rest.size }
+            c.changes += ids.zipWithNext().count { (a, b) -> a != b }
+        }
+        println(String.format(Locale.US, "%-24s %s", at, c.line()))
+        return c
+    }
+
+    private fun all(name: String, set: String, ids: List<String>, pole: Int = 0): Score? {
+        TestOpenCv.load()
+        val t = Score(); val sel = TrackReplay.selected(ids); sel.forEach { t.add(score(set, it, pole)) }
+        println("$name: ${t.line()}"); return t.takeIf { sel.size == ids.size }
+    }
+
+    /** The bounds are a little below what D-061 reaches. */
+    @Test fun streetClips() { all("street", "public", TrackReplay.PUBLIC + TrackReplay.WALKING)?.atLeast("street", 78.0, 86.0, 79.0) }
+
+    @Test fun smallPeopleAndIndoors() { all("small and indoors", "small_indoor", NEW)?.atLeast("small and indoors", 93.0, 87.0, 93.0) }
+
+    /** Mark, 2026-12-22: "try putting an artificial pole (you put it on the middle of the camera)": 12 % of the picture's width ([Pole]). */
+    @Test fun behindAPole() { all("behind a pole", "small_indoor", NEW, pole = 12)?.atLeast("behind a pole", 90.0, 91.0, 89.0) }
+
+    private companion object { val NEW = listOf("far_transit", "in_stairs", "in_mall_b") }
+}

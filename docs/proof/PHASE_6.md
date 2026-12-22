@@ -449,3 +449,8 @@ Code and CI: `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL i
   "two far off-centre: photos 2, stills 1, zooms [], from the same still 1",
   "one object: stills 3, others in the job 2", "person and bicycle: 1 photo, of PERSON with #2".
 - `SharpnessTest`: sharpness at 1, 2, 4, 8 px of smear 0.0752, 0.0620, 0.0445, 0.0289.
+
+## D-061 (0.9.9): what the better following does for the photos
+`CaptureReplayTest`, 105 runs (5 clips × 21 versions), the 640 px detector alone, scored by `tools/bench/objects.py photos` against the
+repaired reference, 0.9.8 → 0.9.9: photos 646 → 601, different objects 521 → 530, on no object 98 → 43 (15 → 7 %), of somebody
+who never moved 55 → 35, the same object again 27 → 28 (5 %). Nothing in how a photo is taken was changed.

@@ -143,6 +143,24 @@ class FollowRulesTest {
         assertTrue(!jumps(c)); assertTrue("it needs the rule", before)
     }
 
+    /** Riding past, somebody who stands nearer than the houses behind them seems to move a little (up to 0.30 px a frame on the clips); a walker moves more. */
+    @Test fun standingPeopleStayOutFromATravellingCamera() {
+        fun shown(px: Double, cfg: FollowConfig = FollowConfig()): Boolean {
+            var any = false; play(World("riding past", 60) { f -> listOf(T(100.0 + px * f, 80.0, 20.0, 50.0, px)) }, cfg, travelling = true) { _, now, _ -> any = any || now.any { it.moves } }; return any
+        }
+        assertTrue("stands", !shown(0.28)); assertTrue("walks", shown(0.6))
+        assertTrue("it needs the rule", shown(0.28, FollowConfig(aliveFlowTravelPx = 0.2, wayTravel = 1.0)))
+    }
+
+    /** The error of the camera's motion adds up: a parked car's box creeps 6 px away in 4 s. One that drives off goes there in one. */
+    @Test fun aParkedCarThatCreepsAwayWithTheErrorOfTheCameraDoesNotMove() {
+        fun shown(px: Double, cfg: FollowConfig = FollowConfig()): Boolean {
+            var any = false; play(World("creeping", 120) { f -> listOf(T(100.0 + px * minOf(f, (6 / px).toInt()), 80.0, 13.0, 7.0, 0.0, ObjectKind.VEHICLE)) }, cfg) { _, now, _ -> any = any || now.any { it.moves } }; return any
+        }
+        assertTrue("creeps", !shown(0.05)); assertTrue("drives", shown(0.2))
+        assertTrue("it needs the rule", shown(0.05, FollowConfig(thingBoxS = 99.0)))
+    }
+
     /** From a camera that travels, a bicycle's own motion proves nothing here (its flow is that of the ground); but it stays with a person who walks. A parked one somebody walks past does not. */
     @Test fun aBicycleThatGoesWithSomebodyMoves() {
         fun moves(parked: Boolean, cfg: FollowConfig = FollowConfig()): Boolean {

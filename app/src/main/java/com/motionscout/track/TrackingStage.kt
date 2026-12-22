@@ -142,7 +142,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         return t.cx in (o.x - mx)..(o.x + o.w + mx) && t.cy in (o.y - my)..(o.y + o.h + my) && t.w * t.h <= 2 * o.w * o.h
     }
 
-    fun summary(): TrackSummary = tracker.stats.summary().copy(objectPasses = follower.passes, objectPassesStale = follower.stalePasses, objectsProven = follower.proven, unknownsShown = unknowns.count)
+    fun summary(): TrackSummary = tracker.stats.summary().copy(objectPasses = follower.passes, objectPassesStale = follower.stalePasses, objectsProven = follower.proven, objectsFoundBehind = follower.tracker.stats.refoundBehind, objectSwapsUndone = follower.tracker.stats.swapsUndone, unknownsShown = unknowns.count)
 
     companion object {
         /** Results after a bridge during which Phase 2's candidates may re-find tracks (1 s at 30 fps; the capture's reacquire timeout). */

@@ -40,7 +40,7 @@ internal fun tuned(set: String): Triple<TrackerConfig, FollowConfig, UnknownConf
             "uhits" -> u = u.copy(minHits = d.toInt()); "utravel" -> u = u.copy(travelPx = d); "usizes" -> u = u.copy(travelSizes = d); "attached" -> u = u.copy(attachedShare = d); "utrav" -> u = u.copy(travellingFactor = d); "proofS" -> f = f.copy(proofS = d); "uown" -> u = u.copy(ownFlowPx = d); "uwin" -> u = u.copy(window = d.toInt()); "outw" -> f = f.copy(outwardFreePx = d); "gapS" -> f = f.copy(thingGapS = d); "vis" -> f = f.copy(minVisible = d); "uarea" -> u = u.copy(proofMinArea = d)
             "hold" -> f = f.copy(tracker = f.tracker.copy(hold = d > 0)); "holdNcc" -> f = f.copy(tracker = f.tracker.copy(holdMinNcc = d)); "holdS" -> f = f.copy(tracker = f.tracker.copy(holdMaxS = d)); "holdN" -> f = f.copy(tracker = f.tracker.copy(holdMaxMovingFrames = d.toInt())); "holdR" -> f = f.copy(tracker = f.tracker.copy(holdRadiusSizes = d))
             "hideC" -> f = f.copy(hideCover = d); "hideN" -> f = f.copy(hideNcc = d); "wayS" -> f = f.copy(wayS = d); "rf" -> f = f.copy(tracker = f.tracker.copy(refindS = d)); "rfa" -> f = f.copy(tracker = f.tracker.copy(refindAlong = d)); "rfw" -> f = f.copy(tracker = f.tracker.copy(refindWay = d)); "rfc" -> f = f.copy(tracker = f.tracker.copy(refindAcross = d)); "tch" -> f = f.copy(touched = d); "agr" -> f = f.copy(agree = d); "ride" -> f = f.copy(ridePasses = d.toInt()); "rdr" -> f = f.copy(rideDrift = d); "st" -> f = f.copy(startScore = d); "agrr" -> f = f.copy(agreeRegion = d > 0); "fc" -> f = f.copy(flowCarry = d); "fcm" -> f = f.copy(flowMinSide = d); "back" -> f = f.copy(lookBack = d.toInt()); "apx" -> f = f.copy(aliveMovePx = d); "asz" -> f = f.copy(aliveMoveSizes = d); "tpx" -> f = f.copy(thingMovePx = d); "tsz" -> f = f.copy(thingMoveSizes = d); "wpx" -> f = f.copy(wayPx = d); "wsz" -> f = f.copy(waySizes = d); "bgr" -> f = f.copy(boxGrow = d); "bm" -> f = f.copy(boxMean = d.toInt())
-            "aft" -> f = f.copy(aliveFlowTravelPx = d); "wtf" -> f = f.copy(wayTravel = d); "rgs" -> f = f.copy(regionShare = d); "rqh" -> f = f.copy(tracker = f.tracker.copy(reacquireHeight = d)); "rfh" -> f = f.copy(tracker = f.tracker.copy(refindWhole = d > 0)); "lks" -> f = f.copy(tracker = f.tracker.copy(lostKeepsSize = d > 0))
+            "aft" -> f = f.copy(aliveFlowTravelPx = d); "abs" -> f = f.copy(aliveBoxS = d); "tbs" -> f = f.copy(thingBoxS = d); "wtf" -> f = f.copy(wayTravel = d); "rqh" -> f = f.copy(tracker = f.tracker.copy(reacquireHeight = d)); "rfh" -> f = f.copy(tracker = f.tracker.copy(refindWhole = d > 0)); "lks" -> f = f.copy(tracker = f.tracker.copy(lostKeepsSize = d > 0))
             "ufix" -> u = u.copy(fixedShare = d); "fx" -> { f = f.copy(fixedAware = d > 0); u = u.copy(fixedBeside = d > 0) }; "urat" -> u = u.copy(fixedRatio = d); "tpa" -> u = u.copy(thingProofMinArea = d); "uexp" -> u = u.copy(explained = d); "ustop" -> u = u.copy(stoppedFrames = d.toInt()); "uslow" -> u = u.copy(slowHits = d.toInt())
             else -> error("unknown setting $k")
         }
@@ -101,79 +101,8 @@ object FollowReplay {
     }
 }
 
+/** Local tools (tools/bench); the checks are in [FollowReferenceTest]. */
 class FollowReplayTest {
-    /** tools/bench/objects.py's "follow" score of one clip: counts, added over the clips. */
-    private class Score {
-        var frames = 0; var cover = 0; var coverOf = 0; var follow = 0; var followOf = 0; var changes = 0; var right = 0; var background = 0; var piece = 0; var parked = 0; var iou = 0.0; var good = 0
-        fun line() = String.format(Locale.US, "movers covered %3.0f %%, keeps its number %3.0f %%, changes %2d, box IoU %.2f | per frame: right %.2f, on background %.2f, piece %.2f, parked or the rider's own %.2f",
-            100.0 * cover / maxOf(1, coverOf), 100.0 * follow / maxOf(1, followOf), changes, iou / maxOf(1, good), right.toDouble() / frames, background.toDouble() / frames, piece.toDouble() / frames, parked.toDouble() / frames)
-        fun add(o: Score) { frames += o.frames; cover += o.cover; coverOf += o.coverOf; follow += o.follow; followOf += o.followOf; changes += o.changes; right += o.right; background += o.background; piece += o.piece; parked += o.parked; iou += o.iou; good += o.good }
-    }
-
-    private fun iou(a: DoubleArray, b: DoubleArray): Double {
-        val x = minOf(a[2], b[2]) - maxOf(a[0], b[0]); val y = minOf(a[3], b[3]) - maxOf(a[1], b[1])
-        return if (x <= 0 || y <= 0) 0.0 else x * y / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - x * y)
-    }
-
-    /**
-     * D-059: the six public clips against reference objects from a far larger detector than the app's
-     * (testdata/public/reference), a pass every frame whose answer comes 2 frames later. The bounds are a little below what
-     * the version of D-059 reaches (movers covered 78 %, number kept 89 %, 0.09 boxes on background per frame; before it:
-     * 25 %, 50 %, 0.41).
-     */
-    @Test fun publicClipsAgainstTheReference() {
-        val pub = File(TrackReplay.root, "testdata/public"); val all = Score()
-        for (id in TrackReplay.selected(TrackReplay.PUBLIC + TrackReplay.WALKING)) {
-            val ref = Json.parseToJsonElement(File(pub, "reference/$id.json").readText()).jsonObject
-            fun box(e: kotlinx.serialization.json.JsonElement, from: Int = 0) = (e as kotlinx.serialization.json.JsonArray).let { a -> DoubleArray(4) { (a[from + it] as kotlinx.serialization.json.JsonPrimitive).content.toDouble() } }
-            class Obj(val moves: Boolean, val hidden: Boolean, val rig: Boolean, val boxes: Map<Int, DoubleArray>)
-            val objs = (ref.getValue("objects") as kotlinx.serialization.json.JsonArray).map { o ->
-                val j = o.jsonObject; val state = (j.getValue("state") as kotlinx.serialization.json.JsonPrimitive).content; val person = (j.getValue("kind") as kotlinx.serialization.json.JsonPrimitive).content == "person"
-                Obj(state == "moves", state == "camera_rig" || (state == "still" && !person), state == "camera_rig", j.getValue("boxes").jsonObject.map { (f, b) -> f.toInt() to box(b) }.toMap())
-            }
-            val weak = ref.getValue("weak").jsonObject.map { (f, l) -> f.toInt() to (l as kotlinx.serialization.json.JsonArray).map { box(it, 2) } }.toMap()
-            val had = objs.map { java.util.TreeMap<Int, Int>() }
-            val s = Score()
-            val clip = FollowReplay.load(id, File(pub, "$id.zip"), File(pub, "detections/$id.json"))
-            FollowReplay.run(clip, TrackerConfig(), every = 1, late = 2) { f, tm, _ ->
-                val shown = tm.tracks.shown.filter { it.seen }.map { it.id to doubleArrayOf(it.x, it.y, it.x + it.w, it.y + it.h) }
-                val here = objs.indices.filter { f in objs[it].boxes }
-                val of = HashMap<Int, Int>()
-                shown.indices.flatMap { k -> here.map { i -> Triple(iou(shown[k].second, objs[i].boxes.getValue(f)), k, i) } }.filter { it.first >= 0.4 }.sortedByDescending { it.first }.forEach { (v, k, i) ->
-                    if (k !in of && i !in of.values) { of[k] = i; had[i][f] = shown[k].first; s.iou += v; s.good++ }
-                }
-                for ((k, t) in shown.withIndex()) {
-                    val b = t.second; val x = (b[0] + b[2]) / 2; val y = (b[1] + b[3]) / 2
-                    fun holds(q: DoubleArray) = x in q[0]..q[2] && y in q[1]..q[3]
-                    when {
-                        k in of -> if (objs[of.getValue(k)].hidden) s.parked++ else s.right++
-                        here.any { holds(objs[it].boxes.getValue(f)) } -> s.piece++
-                        weak[f - f % 2].orEmpty().any { holds(it) || iou(it, b) > 0.3 } -> Unit
-                        else -> s.background++
-                    }
-                }
-            }
-            s.frames = clip.frames.size
-            for ((i, o) in objs.withIndex()) if (!o.rig) {
-                val fs = o.boxes.filterValues { minOf(it[2] - it[0], it[3] - it[1]) >= 6 }.keys.sorted()
-                if (o.moves) { s.coverOf += maxOf(0, fs.size - 10); s.cover += fs.drop(10).count { it in had[i] } }
-                val first = had[i].firstEntry()?.key ?: continue
-                val rest = fs.filter { it >= first }; val seq = rest.mapNotNull { had[i][it] }
-                if (rest.size >= 10) { s.follow += seq.groupingBy { it }.eachCount().values.maxOrNull() ?: 0; s.followOf += rest.size }
-                s.changes += seq.zipWithNext().count { (a, b) -> a != b }
-            }
-            println(String.format(Locale.US, "%-22s %s", id, s.line()))
-            all.add(s)
-        }
-        println("all                    ${all.line()}")
-        if (System.getenv("MOTIONSCOUT_CLIPS").isNullOrBlank()) {
-            org.junit.Assert.assertTrue("moving objects covered: ${all.line()}", all.cover >= 0.70 * all.coverOf)
-            org.junit.Assert.assertTrue("an object keeps its number: ${all.line()}", all.follow >= 0.80 * all.followOf)
-            org.junit.Assert.assertTrue("boxes on background: ${all.line()}", all.background <= 0.15 * all.frames)
-            org.junit.Assert.assertTrue("boxes on parked things: ${all.line()}", all.parked <= 0.25 * all.frames)
-        }
-    }
-
     /** Local analysis only (MOTIONSCOUT_FLOW=dir): per result: frame index, camera homography, epipole, residual flow grid (little endian). */
     @Test fun dumpFlow() {
         val dir = System.getenv("MOTIONSCOUT_FLOW")
