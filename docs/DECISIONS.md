@@ -1985,3 +1985,5 @@ photographed fewer objects overall (53) with 5 repeats, so it is not in the app.
 
 **Limits:** the speed is the object's own, not the phone's: when the phone turns away from someone standing still, they
 do not count as leaving.
+
+**Build:** 0.9.6-phase9, `26f3e61`, CI run 50936672052 green, both jobs ("BUILD SUCCESSFUL in 18m 28s", 335 tests, 0 failures).
