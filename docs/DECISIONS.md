@@ -1987,3 +1987,102 @@ photographed fewer objects overall (53) with 5 repeats, so it is not in the app.
 do not count as leaving.
 
 **Build:** 0.9.6-phase9, `26f3e61`, CI run 50936672052 green, both jobs ("BUILD SUCCESSFUL in 18m 28s", 335 tests, 0 failures).
+
+## D-059 Whole objects are followed by the detector; motion proves that they move (Mark, 2026-12-22)
+Mark: "Check for bugs, errors, or misconceptions, and make it follow objects better, if you need to spend more
+computational power you can since it's for a good phone, and also ensure as little noice as posible on the reading, and
+check the way the pictures are taken".
+
+**A fairer judge first.** Until now the app was scored against its own detector. New: reference objects from YOLO26x, the
+largest of the family, linked over time (`testdata/public/reference/`, numbers only), labelled by eye as moving, still, or
+the rider's own; and 7 further stretches of 8 s from the same licensed videos, kept out of all tuning (not committed).
+Against it, 0.9.6 was much worse than thought: a box on a truly moving object 25 % of the time, the same number half of the
+time, almost half of all boxes on nothing or on a piece of something.
+
+**The misconception.** Since Phase 4 a track could begin only with a moving region, and D-055 to D-057 repaired that
+piece by piece. With a moving phone most people never made a clean region, so most were never followed at all.
+
+**Changed:**
+1. **`ObjectFollower`** (new): every detected person, animal, vehicle, bicycle, aircraft, boat is a track of its own
+   (`ObjectTracker`, OC-SORT, now with ByteTrack's second look at weak detections, and only like matching like). It runs at
+   the time of the frame the detector looked at; the result is carried to the newest frame by the object's and the phone's
+   motion, so late answers leave no box behind. `TrackingStage` merges it with the motion tracker; D-057's repairs are gone.
+2. **Motion proves movement** (`OwnMotion`): the motion inside the box less the motion right beside it, averaged over
+   0.3 s. A walking phone shifts neighbours alike, so what is left is the object's own. On the clips: standing 0.01–0.16 px
+   per frame, walking and driving mostly 0.25 and more. Living things need 0.2, vehicles and bicycles 0.35; for those,
+   drifting away from the point the phone heads for does not count (parked cars do that), and after a gap they prove it again.
+3. **Unknown movers** (nothing the detector names) need more: 12 sightings, 12 px and one size of way, own motion of
+   0.4 px, three times that while the phone travels, and not staying put in the picture while the background moves (a
+   finger, a strap, handlebars).
+4. **Detector as often as it answers** (every frame instead of every 3rd; ~20 ms per pass on the phone's GPU in the Phase 0
+   probe). Heat or a motion rate under 24 per second lowers it first (`PerfKnobs`, `DegradeConfig`).
+5. A lost box is drawn for 0.5 s, not 2 s.
+
+**Measured** (a pass every frame, answers 2 frames late):
+
+| | Movers covered | Keeps its number | Number changes | Right boxes per frame | On background per frame |
+|---|---|---|---|---|---|
+| 6 tuning clips, 0.9.6 | 25 % | 50 % | 41 | 0.90 | 0.41 |
+| 6 tuning clips, now | 78 % | 89 % | 8 | 2.88 | 0.09 |
+| 7 unseen stretches, 0.9.6 | not labelled | 35 % | 69 | 0.63 | 0.26 |
+| 7 unseen stretches, now | not labelled | 85 % | 46 | 2.96 | 0.09 |
+
+Also shown per frame on the unseen stretches: 0.14 boxes on a piece of an object (0.9.6: 0.19), and 0.22 (0.9.6: 0.02) on
+something the reference itself saw only weakly, under its score of 0.35: mostly small far things that may or may not be real.
+
+Every 2nd frame with answers 3 frames late (a slow or warm phone): 73 % covered, 86 % and 84 % keep their number.
+`FollowReplayTest.publicClipsAgainstTheReference` holds the first two rows in CI; `ObjectFollowerTest` (10 synthetic checks:
+turning phone, answers 6 frames late, stop and go with a blinking detector, fast approach, zoom step, parked cars, ball,
+strap, foot) also runs on the phone (probe → tracker self-test, block `follow`).
+
+**Tried and left out:** YOLO26s, four times the size. At the same false-alarm rate it finds 74 % instead of 46 % of the
+small people and cars (12–24 px), but following moving objects at half the rate came out the same as YOLO26n at the full
+rate, it adds 38 MB, and its speed on the phone is unknown.
+
+**Faults found on the way:** the new motion grid read past an empty array when a scene has too few features (a crash on a
+blank wall, caught by `MotionSyntheticTest`); with a full pass every frame the closer look at small unknown things never
+got its turn; the distance estimate would have counted three times as many alike detections as fresh evidence (now at most
+10 per second, as before).
+
+**Limits:** the reference is another detector, not people's judgement; the moving / still labels are mine. Crowds still swap
+numbers (46 changes over 108 objects). A parked car next to moving ones is shown at times (0.13 per frame). A person
+standing still from the start stays hidden until they move. The phone's real rate and heat are not measured (check H3).
+
+## D-060 How the pictures are taken (Mark, 2026-12-22)
+Same request: "check the way the pictures are taken".
+
+**Found and changed** (`AutoCapture`, `CaptureSaver`, `SurveyCamera`):
+1. **Zooms that change nothing:** a zoom that stays on the same lens only enlarges the same picture, as the crop does, and
+   cost half a second and often the object. Now it zooms only if that switches to another lens (`longerLens`).
+2. **Waiting for nothing:** an object far off-centre waited 0.6 s for a better plan that could not come. Now it waits only if
+   a sure prediction would give more. No pause either after a photo without zoom or exposure change.
+3. **One still, one object:** others waiting in the same still, which no longer lens would show better, are cut from it too.
+4. **One try at sharpness:** while nobody else waits, up to 3 stills within 0.9 s; the one with the sharpest object is saved
+   (`Sharpness`), which one and the scores are in the sidecar.
+5. **Speed in the picture:** the shutter, "about to leave" and the aim used the object's speed over the ground. What blurs or
+   leaves is its motion in the picture, the phone's included: someone followed with the phone stands still in it.
+6. **Where the object is in the still:** between the frames before and after it, not guessed from the one before.
+7. **Person and bicycle:** ridden or pushed, one photo with both, instead of one of each.
+8. **Two tries, then never:** up to 4 tries, 0.7 s apart; those tried less often first.
+9. **A bug since D-057:** the size check compared a foot's box with the whole person's and gave up good attempts.
+10. **A photo of a piece counted for the person:** a foot photographed before the person was recognised meant the person never
+    got a photo. They do now.
+11. AF and exposure let go of the spot right after the photo (they held the survey's exposure on it for up to 3 s); the crop is
+    saved at JPEG quality 98 (95).
+
+**Measured** (`CaptureReplayTest`, 45 runs: 5 clips × 9 versions; scored against the reference objects):
+
+| | 0.9.6 | now |
+|---|---|---|
+| Different objects photographed | 59 | 225 |
+| Photos | 81 | 266 |
+| On no reference object | 21 (26 %) | 34 (13 %) |
+| Same object again | 1 (1 %) | 7 (3 %) |
+| Whole object inside the saved crop | 78 % | 83 % |
+
+The replay has no look-alike check (the gallery on the phone does), no real camera delays, and cannot show sharpness.
+`AutoCaptureTest` has 36 tests, 7 of them new, `SharpnessTest` 3.
+
+**Limits:** whether the phone's main lens gives real detail from a zoom without a lens change (sensor crop) is not known; such
+zooms on the ultrawide are certainly useless. Stills of a burst are 0.2–0.4 s apart (C2). A person with a bicycle counts once,
+under "person".

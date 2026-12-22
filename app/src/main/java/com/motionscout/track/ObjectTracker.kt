@@ -103,41 +103,20 @@ data class TrackerConfig(
     val lookMargin: Double = 0.25,
     /** The template is taken only when at least this share of the box is motion (the object, not the background beside a stray box). */
     val templateMinMotion: Double = 0.2,
-    /**
-     * D-057: the detector's looks ([ObjectTracker.onDetector]) feed back into tracking:
-     * - veto: a track held by its look is let go once [detVetoPasses] detection passes in a row covered it and none of
-     *   their detections matched it (a stopped box over background, common with a walking camera);
-     * - keep: a verified track whose look is lost (NCC below [holdMinNcc]) but that the last pass matched with a named
-     *   class is observed at that detection (the object stopped, the detector still sees it);
-     * - box: for [detBoxFrames] frames after a match with a named class, the shown box is the detection's size at its
-     *   offset from the track (the whole object, where motion boxes only a moving part).
-     */
-    val detector: Boolean = true,
-    val detVetoPasses: Int = 2,
-    val detBoxFrames: Int = 30,
-    /** Smoothing of the detection box's offset and size (weight of the newest pass). */
-    val detBoxGain: Double = 0.5,
-    /** A track inside another's detection box and smaller than this share of it is a part of that object ([ObjectTracker.hideParts]). */
-    val partMaxArea: Double = 0.5,
+    /** D-059: a confirmed track unseen this long (s) is deleted, instead of [maxLostFrames] (updates that are not every frame); null: frames. */
+    val maxLostS: Double? = null,
 )
-
-/**
- * D-057: what one detection pass saw of track [trackId] (it covered the track): [box] the matching detection (x0, y0,
- * x1, y1, work px) or null (no detection matched, and none is around its centre); [named]: the detection has a class
- * (not "other"); [around]: the box did not match it but holds its centre (its object, the track too small to match).
- */
-class DetectorLook(val trackId: Int, val box: DoubleArray?, val named: Boolean, val around: Boolean = false,
-                   /** The frame the pass looked at (its answer comes some frames later); [NOW]: the newest one. */
-                   val atNs: Long = NOW) {
-    companion object { const val NOW = Long.MIN_VALUE }
-}
 
 /**
  * One measured box for the tracker, work px, top-left + size. [hint]: the Phase 2 blob id (−1: none); [priorHits]: its
  * Phase 2 sightings; [vx], [vy]: its own motion measured by Phase 2 (px/s; NaN: none), the start velocity of a new track.
  */
 class Observation(val x: Double, val y: Double, val w: Double, val h: Double, val hint: Int = -1, val priorHits: Int = 0,
-                  val vx: Double = Double.NaN, val vy: Double = Double.NaN) {
+                  val vx: Double = Double.NaN, val vy: Double = Double.NaN,
+                  /** D-059: what it is (a person never becomes a car: only equal kinds match); −1: unknown, matches any. */
+                  val kind: Int = -1,
+                  /** D-059: may start a track (false: only continue one). */
+                  val mayStart: Boolean = true) {
     val cx get() = x + w / 2
     val cy get() = y + h / 2
     val size get() = sqrt(max(w * h, 1e-6))
@@ -166,8 +145,14 @@ data class TrackOut(
     val motion: Motion3d,
     /** D-055: found this frame by its look, not by motion (a stopped object). */
     val held: Boolean = false,
-    /** D-057: reported tentative as a moving part of this track's object ([ObjectTracker.hideParts]); −1: none. */
+    /** Reported tentative as a moving part of this track's object ([TrackingStage]); −1: none. */
     val partOf: Int = -1,
+    /** D-059: how far it has come from where it started (px, moved with the camera): the proof an unknown mover needs. */
+    val travelPx: Double = 0.0,
+    /** D-059: its box is the detector's whole object, not a moving region. */
+    val whole: Boolean = false,
+    /** D-059: time since it was last found (s). */
+    val unseenS: Double = 0.0,
 ) {
     val cx get() = x + w / 2
     val cy get() = y + h / 2
@@ -182,10 +167,24 @@ data class PredictedBox(val cx: Double, val cy: Double, val w: Double, val h: Do
 
 /**
  * A track's filters, copied for [TrackFrame.predict]; [stabInv] maps the current image to the track's birth view.
- * D-057 [det]: the shown detection box (dx, dy, w, h: offset from the filtered centre and size) and the filters' own box
- * size now (w, h): predictions are of that box, grown as the filtered size grows.
  */
-class Filters(val centre: CentreFilter, val size: SizeFilter, private val stabInv: DoubleArray, val det: DoubleArray? = null) {
+class Filters(val centre: CentreFilter, val size: SizeFilter, private val stabInv: DoubleArray) {
+    /** D-059: the same filters [dt] s later, seen after the camera moved by [h] (positions) and [hSize] (sizes); null: it did not move. */
+    fun carried(dt: Double, h: DoubleArray?, hSize: DoubleArray?): Filters {
+        val c = centre.copy(); val s = size.copy()
+        val m0 = c.mean()
+        if (dt > 0) { c.predict(dt, s.size / toBirth(m0[0], m0[1])); s.predict(dt) }
+        if (h != null) c.warp(h)
+        val back = hSize?.let { SmallMat.inv(it, 3) }
+        return Filters(c, s, if (back == null) stabInv else SmallMat.mul(stabInv, back, 3, 3, 3))
+    }
+
+    /** The filtered box now [x, y, w, h]. */
+    fun box(): DoubleArray {
+        val m = centre.mean(); val kb = toBirth(m[0], m[1])
+        val w = exp(size.logSize + size.logAspect / 2) / kb; val h = exp(size.logSize - size.logAspect / 2) / kb
+        return doubleArrayOf(m[0] - w / 2, m[1] - h / 2, w, h)
+    }
     fun toBirth(x: Double, y: Double): Double {
         val h = stabInv
         val wz = h[6] * x + h[7] * y + h[8]
@@ -210,6 +209,8 @@ class TrackFrame(
     /** Confirmed tracks, seen or lost (what is drawn and reported). */
     val shown: List<TrackOut> get() = tracks.filter { it.state != TrackState.TENTATIVE }
 
+    internal fun filtersOf(id: Int): Filters? = filters[id]
+
     /** Predictor API: box and covariance of track [id] [dtMs] ms after this frame (null: no such track). */
     fun predict(id: Int, dtMs: Double): PredictedBox? {
         val fl = filters[id] ?: return null
@@ -227,13 +228,6 @@ class TrackFrame(
         val hh = a[2] * a[2] * vls + 2 * a[2] * a[3] * clr + a[3] * a[3] * vlr
         val wh = a[0] * a[2] * vls + (a[0] * a[3] + a[1] * a[2]) * clr + a[1] * a[3] * vlr
         val n = CentreFilter.N
-        val d = fl.det
-        if (d != null) {
-            // D-057: the detection's box at its offset, scaled with the filtered size
-            val kx = d[2] / d[4]; val ky = d[3] / d[5]
-            val cov = listOf(pc[0], pc[1], 0.0, 0.0, pc[n], pc[n + 1], 0.0, 0.0, 0.0, 0.0, ww * kx * kx, wh * kx * ky, 0.0, 0.0, wh * kx * ky, hh * ky * ky)
-            return PredictedBox(m[0] + d[0], m[1] + d[1], w * kx, h * ky, cov)
-        }
         val cov = listOf(pc[0], pc[1], 0.0, 0.0, pc[n], pc[n + 1], 0.0, 0.0, 0.0, 0.0, ww, wh, 0.0, 0.0, wh, hh)
         return PredictedBox(m[0], m[1], w, h, cov)
     }
@@ -241,6 +235,9 @@ class TrackFrame(
     /** Predicted centres at the configured look-ahead times (the overlay's path dots). */
     fun path(id: Int): List<PredictedBox> = pathMs.mapNotNull { predict(id, it.toDouble()) }
 }
+
+/** Track numbers of one session, never used twice (D-059: one source for all trackers). */
+class TrackIds { private var n = 0; @Synchronized fun next() = ++n }
 
 /**
  * Phase 4 tracker (D-046): OC-SORT (Cao et al., CVPR 2023) re-implemented in Kotlin, over the Phase 2 motion blobs.
@@ -257,7 +254,11 @@ class TrackFrame(
  *    frames for re-association) → deleted. A tentative track that misses a frame is dropped.
  * Not thread-safe (one motion thread); the [TrackFrame] it returns is.
  */
-class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
+class ObjectTracker(
+    val cfg: TrackerConfig = TrackerConfig(),
+    /** Where new track numbers come from (shared by the motion and the object tracker, D-059). */
+    private val ids: TrackIds = TrackIds(),
+) {
     private class Track(
         val id: Int,
         var centre: CentreFilter,
@@ -265,6 +266,8 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         val born: Long,
     ) {
         var state = TrackState.TENTATIVE
+        /** D-059: what it is ([Observation.kind]). */
+        var kind = -1
         var hits = 0
         var lostFrames = 0
         var lastHint = -1
@@ -307,57 +310,18 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         var anchorAt = DoubleArray(2)
         var anchorScale = 1.0
         var lookOk = false
-        /** D-057: its template was taken where a detection confirmed it (until motion boxes give a new one). */
-        var lookSeen = false
         /** Frames in a row held away from the last box (moving). */
         var heldMoving = 0
         /** D-056: frames kept out of the zoomed view. */
         var offView = 0
-        /** D-057: passes in a row that covered it and matched nothing; the newest named match (for [hold]), and its box. */
-        var detMiss = 0
-        /** That match as a correction of the track's centre (dx, dy, px), measured in the frame the pass looked at. */
-        var detPending: DoubleArray? = null
-        /** Its centre in the last frames (time ns; x, y in that frame's image; the camera's scale since), to compare a late pass with. */
-        val trail = ArrayDeque<Pair<Long, DoubleArray>>()
-        var detFrame = Long.MIN_VALUE
-        var detAtNs = DetectorLook.NOW
-        /** Detection box: centre offset from the track's centre and size (dx, dy, w, h), smoothed. */
-        var detBox: DoubleArray? = null
     }
 
     private var tracks = ArrayList<Track>()
-    private var nextId = 1
     private var frame = 0L
     private var lastT = Long.MIN_VALUE
     val stats = TrackStats()
 
     @Volatile var latest: TrackFrame? = null; private set
-
-    /**
-     * D-057: the looks of finished detection passes (oldest first), between two [update]s. A box is of the frame the pass
-     * looked at ([DetectorLook.atNs], some frames back on a phone): it is compared with the track's centre in that frame,
-     * so a moving object's box does not trail behind it. A pass older than the track's trail is not used for the box.
-     */
-    fun onDetector(looks: List<DetectorLook>) {
-        if (!cfg.detector || looks.isEmpty()) return
-        val byId = tracks.associateBy { it.id }
-        for (l in looks) {
-            val tr = byId[l.trackId] ?: continue
-            val b = l.box
-            if (b == null) { tr.detMiss++; stats.detectorMisses++; continue }
-            tr.detMiss = 0
-            if (!l.named) continue
-            stats.detectorMatches++
-            val m = if (l.atNs == DetectorLook.NOW) tr.centre.mean() else tr.trail.lastOrNull { it.first == l.atNs }?.second ?: continue
-            val g = if (l.atNs == DetectorLook.NOW) 1.0 else m[2]
-            val now = doubleArrayOf(((b[0] + b[2]) / 2 - m[0]) * g, ((b[1] + b[3]) / 2 - m[1]) * g, (b[2] - b[0]) * g, (b[3] - b[1]) * g)
-            val old = tr.detBox
-            tr.detBox = if (old == null || frame - tr.detFrame > cfg.detBoxFrames) now
-                else DoubleArray(4) { old[it] + cfg.detBoxGain * (now[it] - old[it]) }
-            tr.detFrame = frame; tr.detAtNs = l.atNs
-            tr.detPending = tr.detBox!!.let { doubleArrayOf(now[0] - it[0], now[1] - it[1]) }
-        }
-    }
 
     /** A new camera segment: tracks and the recently-deleted list (boxes of the old view) go. Ids keep counting. */
     fun reset() { tracks.clear(); recentlyGone.clear(); lastT = Long.MIN_VALUE }
@@ -373,7 +337,9 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
                /** D-055: the work image (GRAY8, [width] × [height]) and the motion mask (0/255; empty: unknown), for the appearance hold. */
                image: ByteArray? = null, mask: ByteArray? = null,
                /** D-056: the camera is zoomed in past the survey view (see [TrackerConfig.maxOffViewFrames]). */
-               zoomedIn: Boolean = false): TrackFrame {
+               zoomedIn: Boolean = false,
+               /** D-059: the part of the picture the boxes were looked for in (x0, y0, x1, y1); tracks outside are neither missed nor aged. Null: all of it. */
+               covered: DoubleArray? = null): TrackFrame {
         val t0 = System.nanoTime()
         frame++
         var dt = if (lastT == Long.MIN_VALUE) 0.0 else (timestampNs - lastT) / 1e9
@@ -386,14 +352,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         val hs = hSize?.takeIf { it.size == 9 }
         for (tr in tracks) {
             if (hs != null) { tr.stab = SmallMat.mul(hs, tr.stab, 3, 3, 3); tr.stabInv = SmallMat.inv(tr.stab, 3) ?: tr.stabInv }
-            if (hm != null) {
-                // D-057: detection boxes measured before a zoom step grow with the picture
-                val c = tr.centre.mean(); val g = sqrt(abs(jacDet(hm, c[0], c[1])))
-                tr.detBox?.let { for (i in it.indices) it[i] *= g }
-                tr.detPending?.let { for (i in it.indices) it[i] *= g }
-                for (e in tr.trail) e.second[2] *= g
-                warp(tr, hm)
-            }
+            if (hm != null) warp(tr, hm)
             tr.centre.predict(dt, imageSize(tr)); tr.size.predict(dt)
             tr.gapDts += dt
             tr.matched = -1; tr.restart = false; tr.heldNow = false
@@ -425,7 +384,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
                 var best = -1; var bestIou = cfg.reacquireMinIou
                 for (j in reacquire.indices) if (freeR[j]) {
                     val u = iou(pb, reacquire[j])
-                    if (u >= bestIou && scaleOk(tr, reacquire[j])) { best = j; bestIou = u }
+                    if (u >= bestIou && scaleOk(tr, reacquire[j]) && kindOk(tr, reacquire[j])) { best = j; bestIou = u }
                 }
                 if (best >= 0) { freeR[best] = false; reMatch[tr] = reacquire[best]; stats.reacquired++ }
             }
@@ -434,10 +393,11 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         val gone = ArrayList<Track>()
         val img = image?.takeIf { cfg.hold && it.size == width * height }
         for (tr in tracks) {
-            if (tr.matched >= 0) { tr.detPending = null; apply(tr, obs[tr.matched]); takeTemplate(tr, img, mask, width, height); continue }
+            if (tr.matched >= 0) { apply(tr, obs[tr.matched]); takeTemplate(tr, img, mask, width, height); continue }
             val ro = reMatch[tr]
-            if (ro != null) { tr.detPending = null; apply(tr, ro); continue }
+            if (ro != null) { apply(tr, ro); continue }
             if (img != null && hold(tr, img, width, height)) continue
+            if (covered != null) { val c = tr.centre.mean(); if (c[0] < covered[0] || c[1] < covered[1] || c[0] > covered[2] || c[1] > covered[3]) continue }
             when (tr.state) {
                 TrackState.TENTATIVE -> { gone += tr; stats.tentativeDropped++ }
                 else -> {
@@ -455,7 +415,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
                     val edge = cfg.edgeSizes * s
                     val nearEdge = ox < edge || oy < edge || ox > width - edge || oy > height - edge
                     if (out && nearEdge) { gone += tr; stats.deletedLeft++ }
-                    else if (tr.lostFrames > cfg.maxLostFrames) { gone += tr; stats.deletedExpired++ }
+                    else if (cfg.maxLostS?.let { tr.gapDts.sum() > it } ?: (tr.lostFrames > cfg.maxLostFrames)) { gone += tr; stats.deletedExpired++ }
                 }
             }
         }
@@ -465,38 +425,28 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         }
         while (recentlyGone.isNotEmpty() && frame - recentlyGone.first().second > SUSPECT_FRAMES) recentlyGone.removeFirst()
 
-        for (j in obs.indices) if (free[j]) {
+        for (j in obs.indices) if (free[j] && obs[j].mayStart) {
             val o = obs[j]
-            val tr = Track(nextId++, CentreFilter.start(o.cx, o.cy, o.size, cfg.filter, cfg.imm, o.vx, o.vy), SizeFilter.start(o.w, o.h, cfg.filter), frame)
+            val tr = Track(ids.next(), CentreFilter.start(o.cx, o.cy, o.size, cfg.filter, cfg.imm, o.vx, o.vy), SizeFilter.start(o.w, o.h, cfg.filter), frame)
             tr.matched = j
             stats.births++
             record(tr, o)
             tr.origin = doubleArrayOf(o.cx, o.cy, o.size); tr.originN = 1; tr.pathAt = doubleArrayOf(o.cx, o.cy)
             tr.recent.addLast(doubleArrayOf(o.cx, o.cy, o.size))
-            tr.verified = !cfg.verify
+            tr.verified = !cfg.verify; tr.kind = o.kind
             tr.hits = max(1, o.priorHits)
             if (tr.hits >= cfg.minHits) confirm(tr)
             tracks += tr
         }
 
         val outs = ArrayList<TrackOut>(tracks.size)
-        val anchored = ArrayList<Boolean>(tracks.size)
         val filters = HashMap<Int, Filters>()
         val blobMap = HashMap<Int, Int>()
         for (tr in tracks) {
             val m = tr.centre.mean()
             val s = tr.size
             val kb = toBirth(tr, m[0], m[1])
-            var w = exp(s.logSize + s.logAspect / 2) / kb; var hh = exp(s.logSize - s.logAspect / 2) / kb
-            // D-057: the detection's box (the whole object) while a named match is recent
-            var bx = m[0]; var by = m[1]
-            val db = tr.detBox
-            val anchoredNow = cfg.detector && db != null && frame - tr.detFrame <= cfg.detBoxFrames
-            tr.trail.addLast(timestampNs to doubleArrayOf(m[0], m[1], 1.0))
-            while (tr.trail.size > TRAIL_FRAMES) tr.trail.removeFirst()
-            val det = if (anchoredNow) doubleArrayOf(db[0], db[1], db[2], db[3], w, hh) else null
-            if (anchoredNow) { bx += db[0]; by += db[1]; w = db[2]; hh = db[3] }
-            anchored += anchoredNow
+            val w = exp(s.logSize + s.logAspect / 2) / kb; val hh = exp(s.logSize - s.logAspect / 2) / kb
             val mo = Kinematics.of(m[0], m[1], m[2], m[3], s.rate, s.rateSigma, k, tr.radial, cfg.radial)
             tr.radial = mo.radial
             val seen = tr.matched >= 0 || tr in reMatch || tr.heldNow
@@ -504,11 +454,10 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
             if (blob >= 0) blobMap[blob] = tr.id
             // D-055: not yet verified (has not really moved): tracked, but reported as tentative (not shown).
             val state = if (tr.verified) tr.state else TrackState.TENTATIVE
-            outs += TrackOut(tr.id, state, seen, bx - w / 2, by - hh / 2, w, hh, m[2], m[3], m[4], tr.centre.turnProb,
-                tr.hits, (frame - tr.born).toInt() + 1, tr.lostFrames, blob, mo, tr.heldNow)
-            if (state != TrackState.TENTATIVE) filters[tr.id] = Filters(tr.centre.copy(), tr.size.copy(), tr.stabInv.copyOf(), det)
+            outs += TrackOut(tr.id, state, seen, m[0] - w / 2, m[1] - hh / 2, w, hh, m[2], m[3], m[4], tr.centre.turnProb,
+                tr.hits, (frame - tr.born).toInt() + 1, tr.lostFrames, blob, mo, tr.heldNow, unseenS = tr.gapDts.sum(), travelPx = recentMean(tr).let { hypot(it[0] - tr.origin[0], it[1] - tr.origin[1]) })
+            if (state != TrackState.TENTATIVE || !cfg.verify) filters[tr.id] = Filters(tr.centre.copy(), tr.size.copy(), tr.stabInv.copyOf())
         }
-        if (cfg.detector) hideParts(outs, anchored, filters)
         val ms = (System.nanoTime() - t0) / 1e6
         val tf = TrackFrame(timestampNs, width, height, k, outs, filters, blobMap, cfg.pathMs, ms)
         stats.onFrame(tf)
@@ -687,7 +636,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
             if (all == 0 || on < cfg.templateMinMotion * all) return
         }
         val t = Template.of(img, w, h, b[0], b[1], b[2], b[3]) ?: return
-        tr.template = t; tr.templateScale = 1.0; tr.lookSeen = false
+        tr.template = t; tr.templateScale = 1.0
         tr.heldMoving = 0
         val cx = b[0] + b[2] / 2; val cy = b[1] + b[3] / 2
         val a = tr.anchor
@@ -708,12 +657,9 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
      * observed there at its template's size (the object stopped, or its motion was missed this frame). True if found.
      */
     private fun hold(tr: Track, img: ByteArray, w: Int, h: Int): Boolean {
-        val pending = tr.detPending.also { tr.detPending = null }
         if (!tr.verified || tr.state == TrackState.TENTATIVE) return false
-        // D-057: passes looked here and saw nothing: not an object (a box over background), let it go
-        if (cfg.detector && tr.detMiss >= cfg.detVetoPasses) { stats.detectorVetoes++; return false }
-        val t = tr.template ?: return pending != null && cfg.detector && holdAtDetection(tr, pending, img, w, h)
-        if (cfg.lookCheck && !tr.lookOk && !tr.lookSeen) return pending != null && cfg.detector && holdAtDetection(tr, pending, img, w, h)
+        val t = tr.template ?: return false
+        if (cfg.lookCheck && !tr.lookOk) return false
         val size = imageSize(tr)
         val b = tr.lastObs
         // stopped: at its last box
@@ -726,10 +672,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
             best = t.find(img, w, h, m[0], m[1], max(cfg.holdMinRadiusPx, cfg.holdRadiusSizes * size), tr.templateScale)?.takeIf { it.ncc >= cfg.holdMinNcc }
             if (best != null) tr.heldMoving++
         }
-        if (best == null) {
-            if (pending != null && cfg.detector && holdAtDetection(tr, pending, img, w, h)) return true
-            stats.holdMisses++; return false
-        }
+        if (best == null) { stats.holdMisses++; return false }
         val bw = t.boxW * tr.templateScale; val bh = t.boxH * tr.templateScale
         val wasLost = tr.lostFrames > 0
         // stopped (not just slow): its velocity goes, so the box stays on it
@@ -745,64 +688,6 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         tr.savedCentre = tr.centre.copy(); tr.savedSize = tr.size.copy()
         tr.gapDts.clear()
         tr.heldNow = true; stats.heldFrames++
-        return true
-    }
-
-    /**
-     * D-057: a shown track whose centre is inside another shown track's detection box (the whole object), that is less
-     * than [TrackerConfig.partMaxArea] of it and has no detection box of its own (or the same one: IoU ≥ 0.5, and it is
-     * the younger) is a moving part of that object (a foot, a wheel): reported as tentative (not drawn, not captured on
-     * its own). It is still tracked, and shown again once it is outside (an object of its own passing by).
-     */
-    private fun hideParts(outs: MutableList<TrackOut>, anchored: List<Boolean>, filters: MutableMap<Int, Filters>) {
-        val wholes = outs.indices.filter { anchored[it] && outs[it].state != TrackState.TENTATIVE }
-        if (wholes.isEmpty()) return
-        for (i in outs.indices) {
-            val b = outs[i]
-            if (b.state == TrackState.TENTATIVE) continue
-            val whole = wholes.firstOrNull { j ->
-                val a = outs[j]
-                j != i && b.cx in a.x..(a.x + a.w) && b.cy in a.y..(a.y + a.h) && b.w * b.h < cfg.partMaxArea * a.w * a.h &&
-                    (!anchored[i] || (iouBox(a, b) >= 0.5 && b.ageFrames < a.ageFrames))
-            } ?: continue
-            outs[i] = b.copy(state = TrackState.TENTATIVE, partOf = outs[whole].id); filters.remove(b.id)
-            stats.partsHidden++
-        }
-    }
-
-    private fun iouBox(a: TrackOut, b: TrackOut): Double {
-        val ix = min(a.x + a.w, b.x + b.w) - max(a.x, b.x); val iy = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
-        if (ix <= 0 || iy <= 0) return 0.0
-        return ix * iy / (a.w * a.h + b.w * b.h - ix * iy)
-    }
-
-    /**
-     * D-057: observe [tr] where the newest detection pass saw it: its prediction moved by [by] (the pass's correction of
-     * its centre, [Track.detPending]), its size unchanged (sizes stay those of its motion box; the detection's is shown).
-     */
-    private fun holdAtDetection(tr: Track, by: DoubleArray, img: ByteArray, w: Int, h: Int): Boolean {
-        val size = imageSize(tr)
-        val m = tr.centre.mean()
-        val cx = m[0] + by[0]; val cy = m[1] + by[1]
-        // the detection must be where the track can be (not a neighbour's)
-        if (hypot(cx - m[0], cy - m[1]) > max(cfg.holdMinRadiusPx, cfg.holdRadiusSizes * size)) return false
-        val b = tr.lastObs
-        if (hypot(cx - b[0] - b[2] / 2, cy - b[1] - b[3] / 2) <= max(1.0, 0.05 * size)) tr.centre.settle(cfg.holdSettle)
-        tr.centre.update(cx, cy, size)
-        val wasLost = tr.lostFrames > 0
-        if (wasLost) stats.refoundByLook++
-        tr.lostFrames = 0
-        if (tr.state == TrackState.LOST) tr.state = TrackState.CONFIRMED
-        tr.lastObs = doubleArrayOf(cx - b[2] / 2, cy - b[3] / 2, b[2], b[3])
-        tr.history.addLast(doubleArrayOf(frame.toDouble(), cx, cy))
-        while (tr.history.size > cfg.deltaT + 1) tr.history.removeFirst()
-        tr.savedCentre = tr.centre.copy(); tr.savedSize = tr.size.copy()
-        tr.gapDts.clear()
-        // its look now (it turned round, or its motion box was mostly background): holds it until the next pass
-        // (only if it cannot have moved far since the frame the pass looked at: a late answer says nothing about a fast car's place now)
-        val sinceS = if (tr.detAtNs == DetectorLook.NOW) 0.0 else (lastT - tr.detAtNs) / 1e9
-        if (hypot(m[2], m[3]) * sinceS <= cfg.holdStillSizes * size) Template.of(img, w, h, tr.lastObs[0], tr.lastObs[1], tr.lastObs[2], tr.lastObs[3])?.let { tr.template = it; tr.templateScale = 1.0; tr.heldMoving = 0; tr.lookSeen = true }
-        tr.heldNow = true; stats.heldFrames++; stats.heldByDetector++
         return true
     }
 
@@ -831,6 +716,8 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         val m = tr.centre.mean()
         return SmallMat.mahalanobis2(o.cx - m[0], o.cy - m[1], tr.centre.innovationCov(o.size))
     }
+
+    private fun kindOk(tr: Track, o: Observation) = tr.kind < 0 || o.kind < 0 || tr.kind == o.kind
 
     private fun scaleOk(tr: Track, o: Observation) = abs(ln(o.size / imageSize(tr))) <= ln(cfg.maxScaleRatio)
 
@@ -866,7 +753,7 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         val cost = Array(ts.size) { DoubleArray(cols.size) { NO } }
         for ((i, tr) in ts.withIndex()) for ((jj, j) in cols.withIndex()) {
             val o = obs[j]
-            if (!scaleOk(tr, o)) continue
+            if (!scaleOk(tr, o) || !kindOk(tr, o)) continue
             if (recovery) {
                 val b = tr.lastObs
                 val ov = iou(b, o)
@@ -897,7 +784,5 @@ class ObjectTracker(val cfg: TrackerConfig = TrackerConfig()) {
         const val SUSPECT_SIZES = 1.5
         /** ... deleted at most this many frames ago. */
         const val SUSPECT_FRAMES = 15L
-        /** D-057: frames a detection pass may take (2 s at 30 fps) for its box still to be compared with the track. */
-        const val TRAIL_FRAMES = 60
     }
 }

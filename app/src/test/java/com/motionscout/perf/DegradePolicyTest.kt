@@ -80,7 +80,7 @@ class DegradePolicyTest {
         val p = DegradePolicy()
         var t = run(p, 0, 6_000, NONE, fps = 15.0)
         assertEquals(PerfLevel.REDUCED, p.level)
-        t = run(p, t, 120_000, NONE, fps = 22.0) // ≥ 20 but < 25: no reason to go either way
+        t = run(p, t, 120_000, NONE, fps = 25.5) // ≥ 24 but < 27: no reason to go either way
         assertEquals(PerfLevel.REDUCED, p.level)
         run(p, t, 10_000, NONE, fps = null) // no frames (camera closed): nothing changes
         assertEquals(PerfLevel.REDUCED, p.level)
@@ -96,10 +96,10 @@ class DegradePolicyTest {
 
     @Test fun knobsKeepDetectionUpWhileTheyCan() {
         val full = PerfKnobs.of(PerfLevel.FULL)
-        assertEquals(3, full.detectEveryFrames) // 10 Hz at 30 fps
+        assertEquals(1, full.detectEveryFrames) // as fast as the detector answers (D-059)
         assertEquals(1280, full.changeMaxWidth)
         val reduced = PerfKnobs.of(PerfLevel.REDUCED)
-        assertEquals("REDUCED keeps 10 Hz detection", 3, reduced.detectEveryFrames)
+        assertEquals("REDUCED keeps 15 Hz detection (it leads the tracking, D-059)", 2, reduced.detectEveryFrames)
         assertTrue(reduced.sceneEveryFrames > full.sceneEveryFrames && reduced.embedEveryFrames > full.embedEveryFrames)
         // every level costs no more than the one above it
         for ((a, b) in PerfLevel.entries.zipWithNext()) {

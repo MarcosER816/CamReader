@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
 
 /**
  * Phase 6 tasks 5–6 (D-049), on its own thread: the crop (BitmapRegionDecoder reads only that region of the JPEG),
- * turned upright and upscaled only below the minimum size, JPEG 95 with the app's EXIF; the full still (setting,
+ * turned upright and upscaled only below the minimum size, JPEG 98 with the app's EXIF; the full still (setting,
  * default on) keeps the camera's JPEG bytes, its EXIF replaced by the app's (orientation tag instead of re-encoding);
  * both in Pictures/MotionScout via MediaStore (no storage permission needed for the app's own files on Android 10+).
  * The JSON sidecar goes to Download/MotionScout/captures (MediaStore keeps non-image files out of Pictures/).
@@ -45,7 +45,27 @@ class CaptureSaver(
     @Volatile var location: (() -> com.motionscout.capture.GpsFix?)? = null
     private val exec: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "capture-save") }
 
-    fun enqueue(job: CaptureJob) { exec.execute { onSaved(save(job)) } }
+    fun enqueue(job: CaptureJob) { exec.execute { onSaved(save(sharpest(job))) } }
+
+    /** D-060: of the stills of one attempt, the one in which the object is sharpest (compared at the same, reduced size). */
+    private fun sharpest(job: CaptureJob): CaptureJob {
+        if (job.others.isEmpty()) return job
+        val all = listOf(job) + job.others
+        val scores = all.map { j -> runCatching { sharpness(j) }.getOrElse { e -> com.motionscout.perf.AppLog.e("CAPTURE", "sharpness: ${e.javaClass.simpleName}: ${e.message}"); 0.0 } }
+        val i = com.motionscout.capture.Sharpness.best(scores)
+        return all[i].chosen(i, scores)
+    }
+
+    private fun sharpness(j: CaptureJob): Double {
+        val p = com.motionscout.capture.CropPlanner.plan(j.boxInStill, j.still.width, j.still.height, j.still.rotationDegrees, margin = 0.0)
+        val dec = BitmapRegionDecoder.newInstance(j.still.jpeg, 0, j.still.jpeg.size)
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit(maxOf(1, maxOf(p.width, p.height) / COMPARE_LONG_SIDE)) }
+        val b = try { dec.decodeRegion(Rect(p.left, p.top, p.right, p.bottom), opts) } finally { dec.recycle() } ?: return 0.0
+        val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        val w = b.width; val h = b.height; b.recycle()
+        for (k in px.indices) { val c = px[k]; px[k] = (77 * (c shr 16 and 255) + 151 * (c shr 8 and 255) + 28 * (c and 255)) shr 8 }
+        return com.motionscout.capture.Sharpness.of(px, w, h)
+    }
     fun shutdown() = exec.shutdown()
 
     private fun save(job: CaptureJob): CaptureRecord {
@@ -59,7 +79,7 @@ class CaptureSaver(
         val time = ZonedDateTime.ofInstant(Instant.ofEpochMilli(wallMs), ZoneId.systemDefault())
         val lens = lensFor(job)
         val out = try {
-            CaptureOutputs.of(job, sensorAspect, lens, time, android.os.Build.MANUFACTURER, android.os.Build.MODEL, software, appVersion, gitSha, saveFull)
+            CaptureOutputs.of(job, sensorAspect, lens, time, android.os.Build.MANUFACTURER, android.os.Build.MODEL, software, appVersion, gitSha, saveFull && !job.sharedStill)
         } catch (e: Exception) {
             return CaptureRecord("?", job.trackId, null, null, null, job.frame.zoom, job.frame.lensId, null, null, null, emptyList(), ms(t0), "plan: ${e.message}")
         }
@@ -67,7 +87,8 @@ class CaptureSaver(
         var crop: Uri? = null; var full: Uri? = null; var side: Uri? = null
         val error = try {
             crop = insertImage(CaptureNames.crop(out.base), cropJpeg(job, out, gps), wallMs)
-            if (saveFull) full = insertImage(CaptureNames.full(out.base), ExifWriter.replaceExif(job.still.jpeg, ExifWriter.app1(out.fullExif.copy(gps = gps))), wallMs)
+            // D-060: a photo cut from a still taken for another object: that one saves the full picture
+            if (saveFull && !job.sharedStill) full = insertImage(CaptureNames.full(out.base), ExifWriter.replaceExif(job.still.jpeg, ExifWriter.app1(out.fullExif.copy(gps = gps))), wallMs)
             side = insertDownload(CaptureNames.sidecar(out.base), ProbeJson.encodeToString(CaptureSidecar.serializer(), out.sidecar).toByteArray())
             null
         } catch (e: Exception) {
@@ -136,7 +157,10 @@ class CaptureSaver(
     private fun ms(t0: Long) = (System.nanoTime() - t0) / 1e6
 
     companion object {
-        const val JPEG_QUALITY = 95
+        /** The crop is cut from a JPEG and compressed again: 98 keeps that second loss out of sight (95 before D-060). */
+        const val JPEG_QUALITY = 98
+        /** Longer side (px) at which the stills of a burst are compared. */
+        const val COMPARE_LONG_SIDE = 640
         const val MAX_STILL_AGE_NS = 60_000_000_000L
     }
 }

@@ -42,8 +42,6 @@ object HoldScenarios {
 
     private val background by lazy { texture(W + 200, H, 1L, 400) }
     private val objectTex by lazy { texture(OW, OH, 2L, 25) }
-    /** The same person turned round: another look (D-057, [DetectorScenarios]). */
-    internal val turnedTex by lazy { texture(OW, OH, 77L, 25) }
 
     /** The frame: background shifted by [pan] px (the camera turned), the object (if any) at image ([ox], [oy]) top-left, pixel noise. */
     internal fun frame(ox: Double?, oy: Double, pan: Int, noise: Random, tex: FloatArray = objectTex): ByteArray {

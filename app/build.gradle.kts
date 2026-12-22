@@ -18,8 +18,8 @@ android {
         applicationId = "com.motionscout"
         minSdk = 34
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.9.6-phase9"
+        versionCode = 26
+        versionName = "0.9.7-phase9"
         ndk { abiFilters += "arm64-v8a" } // one device: POCO F7 Ultra (arm64)
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         // Phase 9 (D-052): the About screen's library versions, straight from gradle/libs.versions.toml.

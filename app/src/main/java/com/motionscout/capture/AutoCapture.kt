@@ -3,6 +3,7 @@ package com.motionscout.capture
 import com.motionscout.detect.AppClass
 import com.motionscout.detect.TrackLabel
 import com.motionscout.distance.TrackDistance
+import com.motionscout.track.PredictedBox
 import com.motionscout.track.TrackFrame
 import com.motionscout.track.TrackOut
 import com.motionscout.track.TrackState
@@ -27,8 +28,12 @@ data class AutoCaptureConfig(
      * "unknown" class switch in the settings (on by default) turns unknown movers off (review, D-053).
      */
     val requireLabel: Boolean = true,
-    /** Attempts per track (aborted ones count) before it is left alone. */
-    val maxAttempts: Int = 2,
+    /**
+     * Attempts per track (aborted ones count) before it is left alone, at least [retryAfterNs] apart (D-060: 2 at once until
+     * then: two failures in a second, and the object never got its photo). Those tried less often go first.
+     */
+    val maxAttempts: Int = 4,
+    val retryAfterNs: Long = 700_000_000L,
     /** Exit times beyond this (s) count as "not leaving" (order: an object leaving sooner goes first, D-058; the exposure plan's "leaving the frame"). */
     val exitHorizonS: Double = 3.0,
     /** D-058: an object about to leave (within [exitHorizonS]) goes before those farther from the centre. */
@@ -84,6 +89,17 @@ data class AutoCaptureConfig(
      * few crops of it), CANDIDATE waits up to this long; past it the track is captured unchecked (counted).
      */
     val dedupWaitNs: Long = 1_000_000_000L,
+    /**
+     * D-060: stills per object, of which the sharpest is saved: while no other object waits, it is not leaving within
+     * [burstMinExitS], and the first was asked at most [burstNs] ago.
+     */
+    val shots: Int = 3,
+    val burstNs: Long = 900_000_000L,
+    val burstMinExitS: Double = 0.8,
+    /** D-060: other waiting objects at least this far inside a still, that a longer lens would not show better, are cut from it too. */
+    val shareInside: Double = 0.98,
+    /** D-060: how far back (s) the phone's own movement is measured, for speeds in the picture. */
+    val driftS: Double = 0.25,
     val zoom: ZoomConfig = ZoomConfig(),
     /** D-054: shutter, ISO and metering for each object's still (Mark's request of 2026-12-21). */
     val exposure: ExposureConfig = ExposureConfig(),
@@ -110,6 +126,8 @@ interface CaptureCamera {
      * [applied]: once, any thread, when the camera has taken them (true) or refused them (false); not called if never.
      */
     fun setExposure(plan: ExposurePlan?, applied: (Boolean) -> Unit) {}
+    /** D-060: the attempt is over: AF and AE stop looking at the object's place (else the survey is exposed for that spot for seconds). */
+    fun releaseFocus() {}
 }
 
 /**
@@ -140,6 +158,8 @@ class CaptureFrame(
     val exposureNs: Long? = null,
     val iso: Int? = null,
     val aeState: Int? = null,
+    /** D-060: the camera's motion: the last frame's picture → this one (row-major 3×3, work px); null: unknown or restarted. */
+    val camera: DoubleArray? = null,
 ) {
     val timestampNs get() = tracks.timestampNs
 }
@@ -163,7 +183,20 @@ class CaptureJob(
     val lastDistance: TrackDistance? = null,
     /** D-054: the settings planned for this object's still (null: none planned). */
     val exposure: ExposurePlan? = null,
+    /** D-060: the other stills of this attempt with the object in them, for the saver to pick the sharpest. */
+    val others: List<CaptureJob> = emptyList(),
+    /** D-060: cut from a still taken for another object, which saves the full picture. */
+    val sharedStill: Boolean = false,
+    /** D-060: photographed together with [track]: a rider's bicycle, the person who pushes one. */
+    val with: TrackOut? = null,
+    /** Which of how many stills this is, and how sharp the object is in each (set by the saver). */
+    val shot: Int = 0,
+    val sharpness: List<Double> = emptyList(),
 ) {
+    /** This still as the one to save, chosen by [sharpness]. */
+    fun chosen(shot: Int, sharpness: List<Double>) = CaptureJob(still, trackId, frame, track, boxInStill, predictedMs, predictSigmaPx, clockMismatch, plan, stateMs, aimed, lastLabel, lastDistance,
+        exposure, emptyList(), sharedStill, with, shot, sharpness)
+
     val label: TrackLabel? get() = frame.labels[trackId] ?: lastLabel
     val distance: TrackDistance? get() = frame.distances[trackId] ?: lastDistance
 }
@@ -217,6 +250,11 @@ data class CaptureSummary(
     val exposureRefused: Int = 0,
     /** D-057: targets followed to the whole object they turned out to be a part of. */
     val retargeted: Int = 0,
+    /** D-060: stills taken; photos cut from a still taken for another object; zooms not made as they would not have changed the lens; person and bicycle photographed together. */
+    val stills: Int = 0,
+    val fromSameStill: Int = 0,
+    val sameLensZoomsSkipped: Int = 0,
+    val together: Int = 0,
 )
 
 /**
@@ -229,9 +267,10 @@ data class CaptureSummary(
  *  - CANDIDATE: waits (≤ candidateTimeout) for the prediction to settle, then [ZoomSolver] on the boxes predicted at the
  *    zoomed frame's arrival and at the still. Too far off-centre for any zoom: the aim arrow, capture at survey zoom.
  *  - ZOOMING: until the frames show the zoom (on the expected lens), and the track is seen again (Phase 6 task 3).
- *  - CAPTURING: AF on the object if the lens can focus (≤ focusTimeout), then the still (≤ captureTimeout). The box at
- *    the still's timestamp comes from the Phase 4 predictor on the analysed frame just before it, mapped into the still
- *    ([StillMapping]); a track lost there, or a box mostly outside the still, saves nothing.
+ *  - CAPTURING: AF on the object if the lens can focus (≤ focusTimeout), then up to three stills (≤ captureTimeout each,
+ *    D-060) while nobody else waits; the sharpest is saved. The box at a still's time lies between the analysed frames
+ *    around it, mapped into the still ([StillMapping]); a track lost there, or a box mostly outside, saves nothing.
+ *    Other waiting objects in the same still that a longer lens would not show better are cut from it too.
  *  - COOLDOWN: back to the survey zoom.
  * Driven by [onFrame] (motion thread); camera callbacks may come on any thread: everything is synchronised, and a
  * callback from an attempt that has ended (token) is ignored.
@@ -294,6 +333,8 @@ class AutoCapture(
     /** The target's √(w·h) at [planZoom], refreshed while the frames are at the plan's zoom. */
     private var planSize: Double? = null
     private var planZoom: Double? = null
+    /** Whether [planSize] is of the whole object (a detection's box) or of a moving region: only like is compared with like. */
+    private var planWhole = false
     private var lastLabel: TrackLabel? = null
     private var lastDistance: TrackDistance? = null
     private var focusing = false
@@ -318,6 +359,12 @@ class AutoCapture(
     /** D-057: earlier ids of the current target (parts of its object it was followed from); captured with it. */
     private val partsOfTarget = HashSet<Int>()
     private val attemptsBy = HashMap<Int, Int>()
+    /** When a failed target may be tried again (frame time). */
+    private val retryAt = HashMap<Int, Long>()
+    /** D-060: the stills of this attempt, and when the first was asked for. */
+    private val shots = ArrayList<Still>()
+    private var burstFromNs = 0L
+    private var focusAsked = false
     private val stats = Stats()
 
     @Synchronized fun setEnabled(on: Boolean) {
@@ -327,7 +374,7 @@ class AutoCapture(
     }
 
     /** Session reset: forget the captured tracks. */
-    @Synchronized fun clearCaptured() { captured.clear(); attemptsBy.clear(); publish() }
+    @Synchronized fun clearCaptured() { captured.clear(); attemptsBy.clear(); retryAt.clear(); publish() }
     @Synchronized fun isCaptured(id: Int) = id in captured
     @Synchronized fun summary(): CaptureSummary = stats.summary()
 
@@ -341,7 +388,12 @@ class AutoCapture(
             val whole = f.tracks.tracks.firstOrNull { it.id == id }?.partOf ?: -1
             if (whole >= 0 && f.tracks.tracks.any { it.id == whole && it.state != TrackState.TENTATIVE }) {
                 partsOfTarget += id; target = whole; stats.retargeted++; note = "#$id is part of #$whole"
+                planSize = null; planZoom = null // the plan's size was the part's
             }
+        }
+        // D-060: the target is a bicycle and its rider has come into view (or got a name): the photo is the person's, with it
+        track(f)?.takeIf { f.labels[it.id]?.cls == AppClass.BICYCLE || f.labels[it.id]?.cls == AppClass.MOTORCYCLE }?.let { b ->
+            companion(f, b)?.takeIf { it.id !in captured }?.let { rider -> partsOfTarget += b.id; target = rider.id; planSize = null; planZoom = null; note = "#${b.id} is ridden by #${rider.id}" }
         }
         target?.let { id -> f.labels[id]?.let { lastLabel = it }; f.distances[id]?.let { lastDistance = it } }
         when (state) {
@@ -350,6 +402,7 @@ class AutoCapture(
                 lastLabel = f.labels[t.id]; lastDistance = f.distances[t.id]
                 focusing = false; stillAsked = false; aimed = false; stateMs.clear(); note = "new #${t.id}"
                 settling = false; exposing = false; exposurePlan = null
+                shots.clear(); focusAsked = false
                 attemptsBy.merge(t.id, 1, Int::plus); stats.attempts++
                 go(CaptureState.CANDIDATE, now)
                 candidate(f, now)
@@ -374,14 +427,19 @@ class AutoCapture(
         // the 1 s gallery wait in front, one unseen frame aborted at once ("not seen while planning" in the replay).
         val planning = now - (planFromNs ?: now.also { planFromNs = it })
         if (!t.seen) { if (planning > cfg.candidateTimeoutNs) abort("not seen while planning"); return }
-        val boxes = listOf(zoomLatencyMs, zoomLatencyMs + cfg.captureLatencyMs).mapNotNull { f.tracks.predict(t.id, it) }
+        val boxes = listOf(zoomLatencyMs, zoomLatencyMs + cfg.captureLatencyMs).mapNotNull { predicted(f, t, it) }
         if (boxes.isEmpty()) return abort("no prediction")
         val zMax = zoomMax
         val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, zMax, cfg.zoom)
-        // Short of the zoom limit with time to spare: wait a frame, the prediction may narrow (it costs nothing yet).
-        if (p.zoom < zMax - 1e-9 && planning < cfg.candidateTimeoutNs && exitTime(t, f.tracks.width, f.tracks.height) > cfg.settleExitS) return
+        val zooms = p.zooms && longerLens(p.zoom, f)
+        // Short of the zoom limit with time to spare: wait a frame, the prediction may narrow. D-060: only if a sure
+        // prediction would give more (an object far off-centre used to wait 0.6 s for nothing).
+        val best = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, zMax, cfg.zoom.copy(sigmas = 0.0))
+        val worthWaiting = best.zooms && longerLens(best.zoom, f) && (!zooms || best.zoom >= p.zoom * (1 + cfg.replanDrop))
+        if (worthWaiting && planning < cfg.candidateTimeoutNs && exitTime(f, t) > cfg.settleExitS) return
         plan = p; stats.plan(p); noteSize(t, p.fromZoom)
-        if (p.zooms) {
+        if (p.zooms && !zooms) stats.sameLens++
+        if (zooms) {
             zoomAsked = p.zoom
             camera.setZoom(p.zoom)
             note = String.format(java.util.Locale.US, "zoom %.2f× (%s)", p.zoom, p.limit)
@@ -429,23 +487,24 @@ class AutoCapture(
         val z = f.zoom ?: return
         if (!t.seen || replans >= cfg.maxReplans || abs(z - p0.fromZoom) / p0.fromZoom > cfg.zoomTolerance) return
         val left = max(0.0, zoomLatencyMs - waitedNs / 1e6)
-        val boxes = listOf(left, left + cfg.captureLatencyMs).mapNotNull { f.tracks.predict(t.id, it) }
+        val boxes = listOf(left, left + cfg.captureLatencyMs).mapNotNull { predicted(f, t, it) }
         if (boxes.isEmpty()) return
         val p = ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, z, surveyZoom, zoomMax, cfg.zoom)
         if (p.zoom >= asked * (1 - cfg.replanDrop)) return
         replans++; stats.replans++
-        val next = if (p.zooms) p.zoom else z
+        val next = if (p.zooms && longerLens(p.zoom, f)) p.zoom else z // D-060: no zoom left that changes the lens: stay
         plan = p; stats.plan(p); zoomAsked = next
         camera.setZoom(next)
         note = String.format(java.util.Locale.US, "re-plan %.2f× → %.2f× (%s)", asked, next, p.limit)
         if (!p.zooms && p.aimX != null && p.aimY != null) { aim = p.aimX to p.aimY; aimUntilNs = lastNow + cfg.aimShowNs; aimed = true; stats.aimed++ }
     }
 
-    private fun noteSize(t: TrackOut, zoom: Double) { planSize = sqrt(max(t.w * t.h, 1e-9)); planZoom = zoom }
+    private fun noteSize(t: TrackOut, zoom: Double) { planSize = sqrt(max(t.w * t.h, 1e-9)); planZoom = zoom; planWhole = t.whole }
 
     /** [t]'s size against the plan's, scaled by the zoom since (true when there is nothing to compare). */
     private fun sizeOk(t: TrackOut, zoom: Double?): Boolean {
         val s0 = planSize ?: return true
+        if (t.whole != planWhole) return true // a foot's box against the person's says nothing (D-060: it aborted good attempts)
         val z0 = planZoom ?: return true
         if (zoom == null || abs(zoom - z0) / z0 <= cfg.zoomTolerance) return true
         val r = sqrt(max(t.w * t.h, 1e-9)) / (s0 * zoom / z0)
@@ -460,6 +519,7 @@ class AutoCapture(
             focusAskedNs = now
             // D-054: the AF / AE region is the object's box (a 10 % square took the background around small objects)
             val size = (1.2 * max(t.w / f.tracks.width, t.h / f.tracks.height)).coerceIn(0.04, 0.5)
+            focusAsked = true
             focusing = camera.focus(t.id, (t.cx / f.tracks.width).coerceIn(0.0, 1.0), (t.cy / f.tracks.height).coerceIn(0.0, 1.0), size) { ok -> onFocus(tok, ok) }
         }
         if (!focusing && !stillAsked && state == CaptureState.CAPTURING) afterFocus(now)
@@ -473,7 +533,7 @@ class AutoCapture(
                 settling -> settle(now)
                 exposing -> waitExposure(now)
             }
-        } else if (now - stillAskedNs > cfg.captureTimeoutNs) abort("no still within ${cfg.captureTimeoutNs / 1_000_000} ms")
+        } else if (now - stillAskedNs > cfg.captureTimeoutNs) { if (shots.isNotEmpty()) finish() else abort("no still within ${cfg.captureTimeoutNs / 1_000_000} ms") }
     }
 
     @Synchronized private fun onFocus(tok: Int, ok: Boolean) {
@@ -551,16 +611,19 @@ class AutoCapture(
         val t = track(f) ?: return null
         val w = f.tracks.width; val h = f.tracks.height
         // an object about to leave the frame gets no wait for new settings: the still at once, with AE's
-        val te = exitTime(t, w, h)
+        val te = exitTime(f, t)
         val crop = max(t.w, t.h) * (1 + 2 * CROP_MARGIN)
         val scale = camera.stillLongSide?.let { it.toDouble() / max(w, h) }
-        val p = ExposurePlanner.plan(hypot(t.vx, t.vy), crop, scale, f.exposureNs, f.iso, camera.exposureLimits(f.lensId), cfg.exposure)
+        // D-060: what blurs is the motion in the picture: its own and the phone's (a person followed with the phone stands still in it)
+        val d = drift(f, t.cx, t.cy)
+        val p = ExposurePlanner.plan(hypot(t.vx + d[0], t.vy + d[1]), crop, scale, f.exposureNs, f.iso, camera.exposureLimits(f.lensId), cfg.exposure)
         return if (p.mode != ExposureMode.AUTO && te < cfg.exposure.minExitS) p.copy(mode = ExposureMode.AUTO, exposureNs = null, iso = null, planBlurPx = p.aeBlurPx, reason = "leaving the frame")
         else p
     }
 
     private fun requestStill(now: Long) {
-        stillAsked = true; stillAskedNs = now
+        stillAsked = true; stillAskedNs = now; stats.stills++
+        if (shots.isEmpty()) burstFromNs = now
         val tok = token
         camera.takePicture { r -> onStill(tok, r) }
     }
@@ -568,46 +631,104 @@ class AutoCapture(
     @Synchronized private fun onStill(tok: Int, r: StillResult) {
         if (tok != token || state != CaptureState.CAPTURING) { stats.late++; return }
         when (r) {
-            is StillResult.Failed -> abort("still failed: ${r.reason}")
-            is StillResult.Ok -> still(r.still)
+            is StillResult.Failed -> if (shots.isNotEmpty()) finish() else abort("still failed: ${r.reason}")
+            is StillResult.Ok -> { shots += r.still; stats.stillDelay((r.still.timestampNs - stillAskedNs) / 1e6); if (another()) requestStill(lastNow) else finish() }
         }
         publish()
     }
 
-    private fun still(s: Still) {
-        val id = target ?: return abort("no target")
-        if (history.isEmpty()) return abort("no frames")
+    /** D-060: one more still of this object? Not when others wait, when it is leaving, or out of sight. */
+    private fun another(): Boolean {
+        if (shots.size >= cfg.shots || lastNow - burstFromNs > cfg.burstNs) return false
+        val f = history.lastOrNull() ?: return false
+        val t = track(f) ?: return false
+        return t.seen && exitTime(f, t) > cfg.burstMinExitS && waiting(f).none { it.id != t.id }
+    }
+
+    /** Where an object is in a still: the job without the attempt's own data, or why there is none. */
+    private class Placed(val frame: CaptureFrame, val track: TrackOut, val with: TrackOut?, val box: RectD, val dtMs: Double, val sigmaPx: Double, val clockOk: Boolean, val inside: Double)
+
+    /**
+     * The object [id] at the moment of still [s]. The still's time lies between two analysed frames: its box is taken between
+     * the two (D-060; when the later one is not there yet, or lost it, predicted from the earlier one). Off the frames'
+     * clock: the newest frame.
+     */
+    private fun place(id: Int, s: Still, why: (String) -> Unit = {}): Placed? {
+        if (history.isEmpty()) { why("no frames"); return null }
         val clockOk = abs(s.timestampNs - history.last().timestampNs) <= cfg.maxClockGapNs
-        // The analysed frame just before the still (its box predicted forward to the still); off the clock: the newest.
-        val fr = if (clockOk) history.lastOrNull { it.timestampNs <= s.timestampNs } ?: history.first() else history.last()
+        val i = if (clockOk) history.indexOfLast { it.timestampNs <= s.timestampNs }.coerceAtLeast(0) else history.size - 1
+        val fr = history[i]
         val t = fr.tracks.tracks.firstOrNull { it.id == id }
-        if (t == null || t.state == TrackState.TENTATIVE || t.lostFrames > cfg.maxLostAtCapture) return abort("lost at the still")
-        if (!sizeOk(t, fr.zoom)) return abort("size changed after zooming")
+        if (t == null || t.state == TrackState.TENTATIVE || (if (t.whole) !t.seen else t.lostFrames > cfg.maxLostAtCapture)) { why("lost at the still"); return null }
+        if (id == target && !sizeOk(t, fr.zoom)) { why("size changed after zooming"); return null }
         val dtMs = if (clockOk) max(0.0, (s.timestampNs - fr.timestampNs) / 1e6) else 0.0
-        val pb = fr.tracks.predict(id, dtMs) ?: return abort("no prediction at the still")
+        val pb = predicted(fr, t, dtMs, together = false) ?: run { why("no prediction at the still"); return null }
+        fun rect(b: PredictedBox) = RectD(b.cx - b.w / 2, b.cy - b.h / 2, b.cx + b.w / 2, b.cy + b.h / 2)
+        val next = if (clockOk && s.timestampNs > fr.timestampNs) history.getOrNull(i + 1) else null
+        fun at(o: TrackOut, p: PredictedBox): RectD {
+            val n = next?.takeIf { it.zoom == null || fr.zoom == null || abs(it.zoom - fr.zoom) / fr.zoom <= cfg.zoomTolerance }?.tracks?.tracks?.firstOrNull { it.id == o.id && it.state != TrackState.TENTATIVE && it.seen && it.whole == o.whole }
+            if (n == null || !o.seen) return rect(p)
+            val q = (s.timestampNs - fr.timestampNs).toDouble() / (next.timestampNs - fr.timestampNs)
+            fun mix(a: Double, b: Double) = a + (b - a) * q
+            return RectD(mix(o.x, n.x), mix(o.y, n.y), mix(o.x + o.w, n.x + n.w), mix(o.y + o.h, n.y + n.h))
+        }
+        var r = at(t, pb)
+        val with = companion(fr, t)
+        if (with != null) predicted(fr, with, dtMs, together = false)?.let { r = union(r, at(with, it)) }
         val zoom = fr.zoom ?: zoomAsked ?: surveyZoom
         // The still is taken with the frames' crop region (same zoom request): only aspect, size and rotation differ.
         val from = StreamGeom(fr.tracks.width, fr.tracks.height, fr.rotationDegrees, zoom)
         val to = StreamGeom(s.width, s.height, s.rotationDegrees, zoom)
         val uprightAspect = CaptureOutputs.uprightAspect(sensorAspect, fr.rotationDegrees)
-        val box = StillMapping.map(RectD(pb.cx - pb.w / 2, pb.cy - pb.h / 2, pb.cx + pb.w / 2, pb.cy + pb.h / 2), from, to, uprightAspect)
+        val box = StillMapping.map(r, from, to, uprightAspect)
         val inside = box.intersect(RectD(0.0, 0.0, s.width.toDouble(), s.height.toDouble())).area() / max(box.area(), 1e-9)
-        if (inside < cfg.minInside) return abort("left the frame")
+        if (inside < cfg.minInside) { why("left the frame"); return null }
         val pxScale = StillMapping.unitsPerPx(from, uprightAspect) / StillMapping.unitsPerPx(to, uprightAspect)
-        stats.stillDelay((s.timestampNs - stillAskedNs) / 1e6)
+        return Placed(fr, t, with, box, dtMs, hypot(pb.sigmaX, pb.sigmaY) * pxScale, clockOk, inside)
+    }
+
+    private fun union(a: RectD, b: RectD) = RectD(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom))
+
+    /** The stills are in: the object's photo (the sharpest is picked when saving), and those of others in the same stills. */
+    private fun finish() {
+        val id = target ?: return abort("no target")
+        var reason = "no still"
+        val mine = shots.mapNotNull { s -> place(id, s) { reason = it }?.let { s to it } }
+        if (mine.isEmpty()) return abort(reason)
         if (lensFallback) stats.lensFallbacks++
         go(CaptureState.CAPTURING, lastNow) // close the CAPTURING time for the sidecar
-        val job = CaptureJob(s, id, fr, t, box, dtMs, hypot(pb.sigmaX, pb.sigmaY) * pxScale, !clockOk, plan, LinkedHashMap(stateMs), aimed, lastLabel, lastDistance, exposurePlan)
-        captured += id; captured += partsOfTarget; stats.captures++
+        fun job(id: Int, s: Still, p: Placed, main: Boolean) = CaptureJob(s, id, p.frame, p.track, p.box, p.dtMs, p.sigmaPx, !p.clockOk, if (main) plan else null, LinkedHashMap(stateMs), main && aimed,
+            if (main) lastLabel else null, if (main) lastDistance else null, exposurePlan, sharedStill = !main, with = p.with)
+        fun emit(id: Int, l: List<Pair<Still, Placed>>, main: Boolean) {
+            val jobs = l.map { (s, p) -> job(id, s, p, main) }
+            val first = jobs.first()
+            captured += id; first.with?.let { captured += it.id; stats.together++ }
+            stats.captures++
+            sink(CaptureJob(first.still, id, first.frame, first.track, first.boxInStill, first.predictedMs, first.predictSigmaPx, first.clockMismatch, first.plan, first.stateMs, first.aimed, first.lastLabel, first.lastDistance,
+                first.exposure, jobs.drop(1), first.sharedStill, first.with))
+        }
+        captured += partsOfTarget
         note = "captured #$id"
+        emit(id, mine, true)
+        // D-060: at the survey zoom the still shows everything: others that wait and that no longer lens would show better
+        val f = history.last()
+        val atSurvey = zoomAsked == null || abs((f.zoom ?: surveyZoom) - surveyZoom) / surveyZoom <= cfg.zoomTolerance
+        if (atSurvey) for (o in waiting(f)) {
+            if (o.id in captured || dedup?.status(o.id) == com.motionscout.gallery.DedupStatus.PENDING) continue
+            val boxes = listOf(zoomLatencyMs, zoomLatencyMs + cfg.captureLatencyMs).mapNotNull { predicted(f, o, it) }
+            if (boxes.isNotEmpty() && ZoomSolver.solve(boxes, f.tracks.width, f.tracks.height, f.zoom ?: surveyZoom, surveyZoom, zoomMax, cfg.zoom).let { it.zooms && longerLens(it.zoom, f) }) continue
+            val theirs = shots.mapNotNull { s -> place(o.id, s)?.takeIf { it.inside >= cfg.shareInside }?.let { s to it } }
+            if (theirs.isNotEmpty()) { stats.fromSameStill++; emit(o.id, theirs, false) }
+        }
         toCooldown()
-        sink(job)
     }
 
     private fun cooldown(f: CaptureFrame, now: Long) {
         val back = zoomAsked == null || (f.zoom != null && abs(f.zoom - surveyZoom) / surveyZoom <= cfg.zoomTolerance)
         val waited = now - enteredNs
-        if ((back && waited >= cfg.cooldownMinNs) || waited > cfg.cooldownTimeoutNs) {
+        // D-060: nothing to go back from (no zoom, no exposure set): the next object at once
+        val least = if (zoomAsked == null && exposurePlan?.exposureNs == null) 0L else cfg.cooldownMinNs
+        if ((back && waited >= least) || waited > cfg.cooldownTimeoutNs) {
             if (!back) stats.abort("zoom did not return")
             go(CaptureState.SURVEY, now)
             stats.finished(stateMs)
@@ -618,12 +739,14 @@ class AutoCapture(
     private fun abort(reason: String) {
         stats.abort(reason)
         note = "abort #${target ?: "-"}: $reason"
+        target?.let { retryAt[it] = lastNow + cfg.retryAfterNs }
         toCooldown()
     }
 
     private fun toCooldown() {
         token++ // later callbacks of this attempt are ignored
-        settling = false; exposing = false
+        settling = false; exposing = false; shots.clear()
+        if (focusAsked) { camera.releaseFocus(); focusAsked = false }
         if (exposureSet) { camera.setExposure(null) {}; exposureSet = false } // back to the camera's AE (D-054)
         go(CaptureState.COOLDOWN, lastNow)
         if (zoomAsked != null) camera.setZoom(surveyZoom)
@@ -637,23 +760,90 @@ class AutoCapture(
 
     private fun track(f: CaptureFrame): TrackOut? = target?.let { id -> f.tracks.tracks.firstOrNull { it.id == id && it.state != TrackState.TENTATIVE } }
 
-    private fun pick(f: CaptureFrame): TrackOut? {
-        val w = f.tracks.width; val h = f.tracks.height
+    /**
+     * D-060: a person and the bicycle or motorcycle they ride or push are one thing to photograph: [t]'s other half, if the
+     * two overlap and stand on the same ground.
+     */
+    private fun companion(f: CaptureFrame, t: TrackOut): TrackOut? {
+        val c = f.labels[t.id]?.cls ?: return null
+        val want = when (c) { AppClass.PERSON -> setOf(AppClass.BICYCLE, AppClass.MOTORCYCLE); AppClass.BICYCLE, AppClass.MOTORCYCLE -> setOf(AppClass.PERSON); else -> return null }
+        fun overlap(a: TrackOut, b: TrackOut): Double {
+            val ix = min(a.x + a.w, b.x + b.w) - max(a.x, b.x); val iy = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+            return if (ix <= 0 || iy <= 0) 0.0 else ix * iy / min(a.w * a.h, b.w * b.h)
+        }
+        return f.tracks.shown.filter { o -> o.id != t.id && o.whole && o.seen && f.labels[o.id]?.cls in want && abs((o.y + o.h) - (t.y + t.h)) <= 0.3 * max(o.h, t.h) && overlap(o, t) >= 0.25 }.maxByOrNull { overlap(it, t) }
+    }
+
+    /**
+     * D-060: how the phone's own movement shifts the picture at ([x], [y]), px/s, over the last [AutoCaptureConfig.driftS]
+     * (hand tremor averages out; turning or walking stays). Tracks carry their speed against the background; what leaves the
+     * picture, blurs, or lies elsewhere at the still is the sum of the two.
+     */
+    private fun drift(f: CaptureFrame, x: Double, y: Double): DoubleArray {
+        var dx = 0.0; var dy = 0.0; var t = 0.0
+        val i0 = history.indexOfLast { it === f }.takeIf { it >= 0 } ?: return doubleArrayOf(0.0, 0.0)
+        for (i in i0 downTo 1) {
+            val a = history[i - 1]; val b = history[i]
+            val h = b.camera ?: break
+            if (a.zoom != null && b.zoom != null && abs(a.zoom - b.zoom) / a.zoom > cfg.zoomTolerance) break
+            val w = h[6] * x + h[7] * y + h[8]
+            if (abs(w) < 1e-9) break
+            dx += (h[0] * x + h[1] * y + h[2]) / w - x; dy += (h[3] * x + h[4] * y + h[5]) / w - y
+            t += (b.timestampNs - a.timestampNs) / 1e9
+            if (t >= cfg.driftS) break
+        }
+        return if (t < 0.05) doubleArrayOf(0.0, 0.0) else doubleArrayOf(dx / t, dy / t)
+    }
+
+    /** [t]'s box [ms] ms after frame [f] in the picture then: its own motion and the phone's; [together]: with its [companion]. */
+    private fun predicted(f: CaptureFrame, t: TrackOut, ms: Double, together: Boolean = true): PredictedBox? {
+        val p = f.tracks.predict(t.id, ms) ?: return null
+        val d = drift(f, p.cx, p.cy)
+        val q = p.copy(cx = p.cx + d[0] * ms / 1000, cy = p.cy + d[1] * ms / 1000)
+        val o = (if (together) companion(f, t) else null)?.let { predicted(f, it, ms, together = false) } ?: return q
+        val l = min(q.cx - q.w / 2, o.cx - o.w / 2); val r = max(q.cx + q.w / 2, o.cx + o.w / 2)
+        val a = min(q.cy - q.h / 2, o.cy - o.h / 2); val b = max(q.cy + q.h / 2, o.cy + o.h / 2)
+        return q.copy(cx = (l + r) / 2, cy = (a + b) / 2, w = r - l, h = b - a)
+    }
+
+    /**
+     * D-060: does zooming to [zoom] switch to another lens than the frame's? On the same lens a zoom only cuts and enlarges
+     * the same picture, which the crop does as well, and costs the time and often the object. Unknown lenses: assumed so.
+     */
+    private fun longerLens(zoom: Double, f: CaptureFrame): Boolean {
+        val then = expectedLens(zoom) ?: return true
+        val now = f.lensId ?: f.zoom?.let(expectedLens) ?: return true
+        return then != now
+    }
+
+    /** The objects that may be photographed now, in no order. */
+    private fun waiting(f: CaptureFrame): List<TrackOut> {
+        val w = f.tracks.width
         val fl = filter
         // Phase 9: the smallest side in px of the reference width (the settings speak of a 1280-wide frame)
         val minSide = fl.minObjectPx.toDouble() * w / CaptureFilter.REFERENCE_WIDTH
-        // D-057: an object one of whose parts was photographed (before it got its whole box) is photographed
-        for (p in f.tracks.tracks) if (p.partOf >= 0 && p.id in captured) captured += p.partOf
+        // D-060: a photo of a moving piece (a foot, before the detector named the person) is not a photo of the person: the
+        // whole object still gets its own (D-057 counted it as done)
         return f.tracks.shown.filter { t ->
             t.state == TrackState.CONFIRMED && t.seen && t.hits >= cfg.minHits && t.id !in captured && (attemptsBy[t.id] ?: 0) < cfg.maxAttempts &&
+                f.timestampNs >= (retryAt[t.id] ?: Long.MIN_VALUE) &&
                 (!cfg.requireLabel || f.labels[t.id]?.cls != null) &&
                 min(t.w, t.h) >= minSide && f.labels[t.id].let { l -> fl.allow(l?.cls, l?.region) } &&
-                dedup?.status(t.id) != com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE
+                dedup?.status(t.id) != com.motionscout.gallery.DedupStatus.CAPTURED_BEFORE &&
+                companion(f, t)?.let { it.id in captured } != true // the bicycle of a rider who has a photo is in it
+        }
+    }
+
+    private fun pick(f: CaptureFrame): TrackOut? {
+        val w = f.tracks.width; val h = f.tracks.height
         // Review D-053: unknown movers after every labelled candidate (on the public clips all 5 unknown captures were
         // false motion: the bike's own wheel, a road stripe, a pole's parallax), so they never take a labelled object's turn.
         // D-058 (Mark's yes): the one about to leave (within exitHorizonS) goes first, the soonest gone before the others;
-        // among the rest the farthest from the centre (D-056, Mark: "Farthest to the center first").
-        }.minWithOrNull(compareBy<TrackOut>({ f.labels[it.id]?.cls == AppClass.UNKNOWN }, { if (cfg.exitOrder) exitTime(it, w, h) else 0.0 }, { -hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
+        // among the rest the farthest from the centre (D-056, Mark: "Farthest to the center first"), those tried before last.
+        val t = waiting(f).minWithOrNull(compareBy<TrackOut>({ f.labels[it.id]?.cls == AppClass.UNKNOWN }, { if (cfg.exitOrder) exitTime(f, it) else 0.0 }, { attemptsBy[it.id] ?: 0 }, { -hypot(it.cx - w / 2.0, it.cy - h / 2.0) }))
+            ?: return null
+        // a bicycle with its rider: the photo is the person's, with the bicycle
+        return if (f.labels[t.id]?.cls == AppClass.PERSON) t else companion(f, t)?.takeIf { it.id !in captured && (attemptsBy[it.id] ?: 0) < cfg.maxAttempts } ?: t
     }
 
     companion object {
@@ -663,10 +853,11 @@ class AutoCapture(
         const val CROP_MARGIN = 0.2
     }
 
-    /** Seconds until the box centre reaches the frame's edge at its own velocity; ∞ beyond the horizon. */
-    internal fun exitTime(t: TrackOut, w: Int, h: Int): Double {
+    /** Seconds until the box centre reaches the picture's edge, by its own motion and the phone's (D-060); ∞ beyond the horizon. */
+    internal fun exitTime(f: CaptureFrame, t: TrackOut): Double {
+        val d = drift(f, t.cx, t.cy)
         fun axis(c: Double, v: Double, n: Int) = when { v > 1e-6 -> (n - c) / v; v < -1e-6 -> c / -v; else -> Double.POSITIVE_INFINITY }
-        val te = min(axis(t.cx, t.vx, w), axis(t.cy, t.vy, h))
+        val te = min(axis(t.cx, t.vx + d[0], f.tracks.width), axis(t.cy, t.vy + d[1], f.tracks.height))
         return if (te > cfg.exitHorizonS) Double.POSITIVE_INFINITY else te
     }
 
@@ -676,7 +867,7 @@ class AutoCapture(
     }
 
     private class Stats {
-        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0; var dedupUnchecked = 0; var retargeted = 0
+        var attempts = 0; var captures = 0; var aimed = 0; var lensFallbacks = 0; var late = 0; var focusTimeouts = 0; var replans = 0; var dedupUnchecked = 0; var retargeted = 0; var stills = 0; var fromSameStill = 0; var sameLens = 0; var together = 0
         var exposureNotSeen = 0; var aeNotSettled = 0; var exposureRefused = 0
         val exposurePlans = LinkedHashMap<String, Int>()
         val aborts = LinkedHashMap<String, Int>()
@@ -691,7 +882,7 @@ class AutoCapture(
         fun finished(ms: Map<String, Double>) { for ((k, v) in ms) perState.getOrPut(k) { ArrayList() }.let { l -> l += v; if (l.size > 200) l.removeAt(0) } }
         fun summary() = CaptureSummary(attempts, captures, LinkedHashMap(aborts), aimed, lensFallbacks, late, LinkedHashMap(focus), focusTimeouts,
             plans.toList(), perState.mapValues { median(it.value) }, delays.takeIf { it.isNotEmpty() }?.let(::median), replans, dedupUnchecked,
-            LinkedHashMap(exposurePlans), exposureNotSeen, aeNotSettled, exposureRefused, retargeted)
+            LinkedHashMap(exposurePlans), exposureNotSeen, aeNotSettled, exposureRefused, retargeted, stills, fromSameStill, sameLens, together)
         private fun median(v: List<Double>) = v.sorted().let { s -> if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2 }
     }
 }

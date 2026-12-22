@@ -22,8 +22,8 @@ class DetectionPipeline(
     val schedCfg: SchedulerConfig = SchedulerConfig(),
     fusionCfg: FusionConfig = FusionConfig(),
     private val executor: Executor? = null,
-    /** Raw detections below this score are dropped right after decoding. */
-    private val decodeMinScore: Float = 0.25f,
+    /** Raw detections below this score are dropped right after decoding (labels need [FusionConfig.minScore]; the follower uses weak ones too, D-059). */
+    private val decodeMinScore: Float = 0.1f,
 ) {
     private val lock = Any()
     private val fusion = ClassFusion(fusionCfg)
@@ -45,11 +45,11 @@ class DetectionPipeline(
     @Volatile var lastDetections: List<ObjectDet> = emptyList(); private set
     @Volatile var lastError: String? = null; private set
     val stats = DetectStats()
-    /** D-057: the passes' per-track looks not yet handed to the tracker ([takeLooks]). */
-    private val pendingLooks = ArrayList<com.motionscout.track.DetectorLook>()
+    /** D-059: the finished passes not yet handed to the object follower ([takePasses]). */
+    private val pendingPasses = ArrayList<com.motionscout.track.DetectorPass>()
 
-    /** D-057: the looks of the passes finished since the last call (oldest first), for [com.motionscout.track.TrackingStage.onDetector]. */
-    fun takeLooks(): List<com.motionscout.track.DetectorLook> = synchronized(lock) { ArrayList(pendingLooks).also { pendingLooks.clear() } }
+    /** D-059: the passes finished since the last call (oldest first), for [com.motionscout.track.TrackingStage.onDetector]. */
+    fun takePasses(): List<com.motionscout.track.DetectorPass> = synchronized(lock) { ArrayList(pendingPasses).also { pendingPasses.clear() } }
 
     /**
      * Phase 6 (D-049): the zoom or the lens changed. The scene map (sky / water / ground) is in the old view's pixels:
@@ -124,10 +124,10 @@ class DetectionPipeline(
         if (v == null) { stats.pass(job.kind, ms, null); return }
         val covered = doubleArrayOf(v.cropX * toWork, v.cropY * toWork, (v.cropX + v.cropW) * toWork, (v.cropY + v.cropH) * toWork)
         synchronized(lock) {
-            val outcome = fusion.onDetections(blobs, dets, covered, r.timestampNs)
-            pendingLooks += fusion.lastLooks
-            while (pendingLooks.size > MAX_PENDING_LOOKS) pendingLooks.removeAt(0)
-            lastDetections = dets
+            val outcome = fusion.onDetections(blobs, dets, covered)
+            pendingPasses += com.motionscout.track.DetectorPass(r.timestampNs, dets.mapNotNull { d -> kindOf(d.cls)?.let { com.motionscout.track.DetectedBox(d.x0, d.y0, d.x1, d.y1, d.score.toDouble(), it) } }, covered)
+            while (pendingPasses.size > MAX_PENDING_PASSES) pendingPasses.removeAt(0)
+            lastDetections = dets.filter { it.score >= LIST_MIN_SCORE }
             stats.pass(job.kind, ms, outcome)
         }
     }
@@ -150,8 +150,21 @@ class DetectionPipeline(
 
     companion object {
         const val KEEP_FRAMES = 8
-        /** D-057: looks kept for the tracker if it falls behind (a few passes of a busy frame). */
-        const val MAX_PENDING_LOOKS = 256
+        /** D-059: passes kept for the follower if it falls behind. */
+        const val MAX_PENDING_PASSES = 8
+        /** Weaker detections only help the follower keep objects it has; they are not listed. */
+        const val LIST_MIN_SCORE = 0.25f
+
+        /** What is followed as an object: things that can move by themselves. Null (a bag, a bench, a glove taken for something): only a motion can make it a track. */
+        fun kindOf(c: AppClass): com.motionscout.track.ObjectKind? = when (c) {
+            AppClass.PERSON -> com.motionscout.track.ObjectKind.PERSON
+            AppClass.CAR, AppClass.BUS, AppClass.TRUCK, AppClass.TRAILER -> com.motionscout.track.ObjectKind.VEHICLE
+            AppClass.BICYCLE -> com.motionscout.track.ObjectKind.BICYCLE
+            AppClass.MOTORCYCLE -> com.motionscout.track.ObjectKind.MOTORCYCLE
+            AppClass.DOG, AppClass.CAT, AppClass.BIRD, AppClass.OTHER_ANIMAL, AppClass.FISH -> com.motionscout.track.ObjectKind.ANIMAL
+            AppClass.AIRPLANE, AppClass.HELICOPTER, AppClass.DRONE, AppClass.BOAT, AppClass.FLOATING_PLANT -> com.motionscout.track.ObjectKind.CRAFT
+            AppClass.OTHER, AppClass.UNKNOWN -> null
+        }
     }
 }
 

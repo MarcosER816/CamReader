@@ -77,7 +77,8 @@ class SurveyCamera(
     /**
      * Main thread. Phase 5 (D-048): puts the AF region on ([xNorm], [yNorm]) of the analysis frame (0–1, sensor
      * orientation, like the frames) and triggers an AF scan that locks focus. [onDone] gets whether AF converged and
-     * the elapsedRealtime of the answer; CameraX keeps the lock for 3 s, then returns to continuous AF.
+     * the elapsedRealtime of the answer; CameraX keeps the lock for [FOCUS_HOLD_S], then returns to
+     * continuous AF; auto-capture gives it back as soon as it is done (D-060).
      */
     fun focusOn(xNorm: Float, yNorm: Float, size: Float = 0.1f, meterExposure: Boolean = false, onDone: (Boolean, Long) -> Unit) {
         // Every path calls onDone once: the caller waits for it before it asks again.
@@ -94,7 +95,7 @@ class SurveyCamera(
             val point = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f, use).createPoint(xNorm, yNorm, size.coerceIn(0.01f, 1f))
             val flags = androidx.camera.core.FocusMeteringAction.FLAG_AF or (if (meterExposure) androidx.camera.core.FocusMeteringAction.FLAG_AE else 0)
             val action = androidx.camera.core.FocusMeteringAction.Builder(point, flags)
-                .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build()
+                .setAutoCancelDuration(FOCUS_HOLD_S, java.util.concurrent.TimeUnit.SECONDS).build()
             val f = cam.cameraControl.startFocusAndMetering(action)
             f.addListener({
                 val ok = runCatching { f.get().isFocusSuccessful }.getOrDefault(false)
@@ -110,7 +111,7 @@ class SurveyCamera(
 
     /**
      * Main thread. D-054: AE metering only (no AF) on a region of the analysis frame, for lenses without autofocus: the
-     * object, not the scene around it, sets the exposure. Fire and forget (CameraX cancels it after 3 s).
+     * object, not the scene around it, sets the exposure. Fire and forget (CameraX cancels it after [FOCUS_HOLD_S]).
      */
     fun meterOn(xNorm: Float, yNorm: Float, size: Float) {
         val cam = camera ?: return
@@ -119,7 +120,7 @@ class SurveyCamera(
             val point = androidx.camera.core.SurfaceOrientedMeteringPointFactory(1f, 1f, use).createPoint(xNorm, yNorm, size.coerceIn(0.01f, 1f))
             cam.cameraControl.startFocusAndMetering(
                 androidx.camera.core.FocusMeteringAction.Builder(point, androidx.camera.core.FocusMeteringAction.FLAG_AE)
-                    .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS).build(),
+                    .setAutoCancelDuration(FOCUS_HOLD_S, java.util.concurrent.TimeUnit.SECONDS).build(),
             )
         } catch (e: Exception) {
             lastError = "meter: ${e.javaClass.simpleName}: ${e.message}"
@@ -382,6 +383,8 @@ class SurveyCamera(
          * runs at this resolution; the flow path still downsizes to 320×240.
          */
         val ANALYSIS_SIZE = Size(1280, 960)
+        /** Longest an AF / AE point is held (s): the waits of one attempt and its burst fit in it (3 s could end inside a burst, D-060). */
+        const val FOCUS_HOLD_S = 6L
         /** Fixed 30 fps: in the probe's AE range list ("30-30"); prevents low-light drops to 15 fps. */
         const val FPS = 30
         /** One frame at the survey's 30 fps (ns): the frame duration kept while the exposure is manual (D-054). */

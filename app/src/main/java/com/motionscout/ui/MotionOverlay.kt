@@ -33,6 +33,8 @@ private val LabelPaint = android.graphics.Paint().apply { color = android.graphi
 private val LabelBack = android.graphics.Paint().apply { color = 0xAA000000.toInt() }
 private val UnknownPaint = android.graphics.Paint(LabelPaint).apply { color = 0xFFFFB300.toInt() }
 private val PathDot = Color(0xFFFFFFFF)
+/** A lost track is drawn (dashed) this long (s). */
+private const val LOST_SHOWN_S = 0.5
 private val LostDash = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))
 private val Target = Color(0xFF76FF03)
 private val Aim = Color(0xFFFFEA00)
@@ -106,10 +108,12 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
             drawLine(Aim, tip, Offset(tip.x - ux * 60f + uy * 40f, tip.y - uy * 60f - ux * 40f), strokeWidth = 14f)
         }
         // Phase 4 (D-046): tracks instead of blobs: "#id class ▲ τ", own velocity (where it is in 0.5 s), path dots for the
-        // next second (every 0.2 s); a lost track (unseen, waiting to be re-found) is dashed at its predicted place.
+        // next second (every 0.2 s); a track just lost is dashed at its predicted place for LOST_SHOWN_S
+        // (D-059: longer, the guesses only litter the picture; it is still waited for and keeps its number).
         if (tracks != null && tracks.timestampNs == r.timestampNs) {
             for (t in tracks.shown) {
                 val lost = t.state == TrackState.LOST
+                if (lost && t.unseenS > LOST_SHOWN_S) continue
                 val b = g.boxToView(t.x, t.y, t.w, t.h, minSide = 36f)
                 // Phase 6: the auto-capture target, in green around the box
                 if (capture != null && capture.targetId == t.id) drawRect(Target, Offset(b[0] - 10f, b[1] - 10f), Size(b[2] - b[0] + 20f, b[3] - b[1] + 20f), style = Stroke(6f))

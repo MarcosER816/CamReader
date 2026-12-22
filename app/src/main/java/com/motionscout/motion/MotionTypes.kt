@@ -331,4 +331,11 @@ class MotionResult(
     var bridgeFrom: Int = -1
     /** D-055: the work image of this frame (GRAY8, [width] × [height]), for the tracker's appearance hold; null: none (fixtures). */
     var work: ByteArray? = null
+    /**
+     * D-059: the residual flow (own motion after the camera's, work px per frame pair, forward in time) at every
+     * [FLOW_STEP]-th pixel and row: dx, dy interleaved, ([width] / step) × ([height] / step) points; null: none (fixtures).
+     */
+    var flow: FloatArray? = null
+
+    companion object { const val FLOW_STEP = 2 }
 }

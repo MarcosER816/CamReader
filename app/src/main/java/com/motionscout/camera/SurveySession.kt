@@ -146,6 +146,7 @@ class SurveySession(private val context: Context) {
         override fun exposureLimits(lensId: String?) = if (settings.objectExposure) camera.exposureLimits(lensId) else null
         override val stillLongSide: Int? get() = camera.stillSize?.let { maxOf(it.width, it.height) }
         override fun setExposure(plan: com.motionscout.capture.ExposurePlan?, applied: (Boolean) -> Unit) { main.post { camera.setExposure(plan, applied) } }
+        override fun releaseFocus() { main.post { camera.cancelFocus() } }
     }
 
     /** Width / height of the sensor in sensor orientation (the main lens's active array; 4:3 on Mark's phone). */
@@ -224,7 +225,7 @@ class SurveySession(private val context: Context) {
         captureCamera, surveyZoom = camera.surveyZoom.toDouble(), opticalMax = profile.opticalMaxZoomRatio.toDouble(),
         zoomLatencyMs = profile.maxSwitchLatencyMs ?: DEFAULT_ZOOM_LATENCY_MS, sensorAspect = sensorAspect,
         expectedLens = { z -> cameraModel.lensFor(null, z)?.id },
-        sink = { job -> galleryStage.onCaptured(job); saver.enqueue(job) },
+        sink = { job -> galleryStage.onCaptured(job); job.with?.let { galleryStage.onCapturedWith(job, it) }; saver.enqueue(job) },
     ).also { a ->
         a.dedup = gallery
         val s = settings
@@ -309,8 +310,8 @@ class SurveySession(private val context: Context) {
             val meta = camera.metaCache.get(r.timestampNs)
             // D-056: zoomed in past the survey view (a capture): tracks out of the narrower view are kept, not deleted
             val zoomedIn = meta?.zoomRatio?.let { it > camera.surveyZoom * 1.03f } ?: false
-            // D-057: what the detector saw of the tracks since the last frame (veto, keep, whole-object box)
-            if (detectEnabled) detection?.let { tracking.onDetector(it.takeLooks()) }
+            // D-059: the detections of the passes finished since the last frame: the objects are followed by them
+            if (detectEnabled) detection?.let { tracking.onDetector(it.takePasses()) }
             val t = tracking.onMotion(r, zoomedIn)
             if (detectEnabled) detection?.onMotion(r, t.blobs)
             // Phase 5 (D-048): distances from this frame's labels and camera metadata.
@@ -331,7 +332,7 @@ class SurveySession(private val context: Context) {
             // Phase 7 (D-050): the gallery follows the camera and the tracks; new tracks' crops are embedded and checked.
             galleryStage.onTracks(t, labels)
             autoCapture.onFrame(com.motionscout.capture.CaptureFrame(t.tracks, meta?.zoomRatio?.toDouble(), meta?.physicalCameraId,
-                meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks, meta?.exposureTimeNs, meta?.sensitivityIso, meta?.aeState))
+                meta?.focalLengthMm?.toDouble(), r.rotationDegrees, labels, df.tracks, meta?.exposureTimeNs, meta?.sensitivityIso, meta?.aeState, t.camera))
             // Phase 8 (D-051): heat and speed policy, soak record, storage guard.
             perf.onFrame(r.stageMs["total"])
             autoCapture.hold = if (perf.storageState == com.motionscout.perf.StorageGuard.State.FULL) "storage full" else null

@@ -15,6 +15,9 @@ Each clip exists twice, from the same excerpt:
 `detections/<id>.json` (Phase 3, D-044) holds no images: the shipped models' detections and scene maps for every frame of
 `color/<id>.mp4`, written by `models/detect_clips.py` for the offline replay test.
 
+`reference/<id>.json` (D-059) holds no images either: objects found by a far larger detector (YOLO26x), linked over time,
+labelled by eye as moving or still; the yardstick for tracking and photos (`tools/bench/objects.py`).
+
 Each excerpt keeps its source's licence. The CC BY-SA excerpts are shared under the same licence.
 
 | Bundle | Source | Author | Date | Licence | Excerpt | Source SHA-1 |

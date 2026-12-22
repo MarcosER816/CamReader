@@ -102,6 +102,11 @@ data class CaptureSidecar(
     val stillExposureMs: Double? = null,
     val stillIso: Int? = null,
     val stillFNumber: Double? = null,
+    /** D-060: which still of the burst this is (0: the first), how sharp the object was in each; cut from a still taken for another object; what else is in it (a rider's "bicycle"). */
+    val shot: Int = 0,
+    val sharpness: List<Double> = emptyList(),
+    val sharedStill: Boolean = false,
+    val togetherWith: String? = null,
     /** The object was too far off-centre to zoom: the still is at the survey zoom and the aim arrow was shown. */
     val aimed: Boolean,
 ) {

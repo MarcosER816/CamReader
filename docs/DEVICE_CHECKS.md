@@ -241,9 +241,20 @@ numbers; noise boxes none / a few / many while still and while walking; the dela
    walls or ground?
 2. Someone walks into view, stops, and slowly turns round. Does the box stay on them the whole time, without blinking?
 3. Someone walks fast across the picture. Does the box sit on them, or trail behind? By about how much?
-4. Probe → tracker self-test → Save JSON: `detector.allPass` must be `true`.
+4. Probe → tracker self-test → Save JSON: `follow.allPass` must be `true` (0.9.5–0.9.6: `detector.allPass`).
 
 **Paste back (H2):** whole / pieces; stuck boxes yes / no; box stays while turning yes / no; trails yes / no; `allPass`.
+
+**H3 — Following and noise with the new tracking (new in 0.9.7, D-059).** `Detect` on, `Det GPU`.
+1. Walk with the phone for 30 s where people and parked cars are. Is each moving person boxed whole, with one number? Are
+   parked cars, walls, ground, your own hand free of boxes? Roughly how many false boxes did you see?
+2. Stand still and let people pass each other. Do they keep their numbers?
+3. After 2 minutes copy the HUD lines with the motion frames per second, `tracks` (its `looks` twice, 10 s apart: how often
+   the detector answered), `detect:` (ms) and the level (FULL / REDUCED / …).
+   Does the phone get hot?
+
+**Paste back (H3):** whole + one number yes / mostly / no; false boxes: about how many; numbers kept when passing yes / no;
+the HUD lines; hot yes / no.
 
 ## Phase 5 — distance with uncertainty (build 0.5.0-phase5, D-048; also runs the Phase 2–4 checks)
 What is new on the screen: a box with a known class (person, car, bus, truck) gets its distance after the label, for
@@ -355,10 +366,17 @@ What is new on the screen:
       centre.) Let one person hurry out through the middle: were they photographed in time?
     - Was each person photographed exactly once (Gallery)? Count the photos per person.
     - Was a person who had stopped photographed too? yes / no.
-11. Phases 2–5 checks as listed above.
+11. **C10 — How the photos come out (new in 0.9.7, D-060).** `Auto` on.
+    - Two or three people walk in at the sides: does each get a photo within a second or two?
+    - One person alone walks across: is the photo sharp? (Up to 3 stills are taken, the sharpest is kept: `shot` and
+      `sharpness` in the JSON file next to the photo in Download/MotionScout/captures.)
+    - Someone rides or pushes a bicycle: one photo, with both in it?
+    - Is the whole person in the crop, not cut off or shifted?
+12. Phases 2–5 checks as listed above.
 
 **Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did C6), and for C9: who went first,
-photos per person, the stopped person photographed yes / no:
+photos per person, the stopped person photographed yes / no;
+for C10: everyone got one yes / no, sharp yes / no, bicycle with its rider yes / no, whole person yes / no:
 
 | Run | What walked by | States seen | Zoom used | Back to survey? | Whole object in the crop? | Centred / shifted (side) |
 |---|---|---|---|---|---|---|

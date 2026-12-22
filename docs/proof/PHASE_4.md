@@ -288,3 +288,11 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
   ~0.17 s later. Real behaviour is device check H1.
 - On the phone, only the self-test (T3) measures the tracker's time; the desktop JVM takes 0.07–0.38 ms per frame
   (median).
+
+## D-059 (0.9.7): whole objects followed by the detector
+- `FollowReplayTest.publicClipsAgainstTheReference` (6 public clips, reference objects of YOLO26x, a pass every frame, answers
+  2 frames late): "all: movers covered  78 %, keeps its number  89 %, changes  8, box IoU 0.82 | per frame: right 2.88, on
+  background 0.09, piece 0.20, parked or the rider's own 0.13". 0.9.6 by the same measure: 25 %, 50 %, 41, 0.74 | 0.90, 0.41, 0.24.
+- `ObjectFollowerTest` (synthetic, also on the phone): `allPass=true`; stop and go with a detector that misses every 4th pass:
+  a box on the person in 143 of 143 frames, one number.
+- Limits: see D-059.

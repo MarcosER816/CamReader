@@ -259,6 +259,8 @@ class MotionEngine(
         result.rotationH = gyroArr
         result.segment = segment
         result.work = ByteArray(curr.cols() * curr.rows()).also { curr.get(0, 0, it) } // D-055: the tracker's appearance hold
+        // none without a camera motion (too few features): the arrays then hold nothing, or an older frame
+        result.flow = if (result.ego.method == EgoMethod.NONE || rx.size != result.width * result.height) null else flowGrid(result.width, result.height) // D-059: does a detected object move against what is beside it?
         result.prevTimestampNs = prevTs
         pendingBridge?.let { b -> result.bridge = b; result.bridgeFrom = pendingBridgeFrom; pendingBridge = null }
         stats.add(result)
@@ -369,6 +371,15 @@ class MotionEngine(
             DoubleArray(9).also { m.get(0, 0, it); m.release() }
         } ?: doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
         return scaleAboutCentre(a, s, curr.cols(), curr.rows())
+    }
+
+    /** The residual flow of this frame ([arrows] just read it) at every [MotionResult.FLOW_STEP]-th pixel and row. */
+    private fun flowGrid(w: Int, h: Int): FloatArray {
+        val st = MotionResult.FLOW_STEP; val gw = w / st; val gh = h / st
+        val out = FloatArray(2 * gw * gh)
+        var k = 0
+        for (y in 0 until gh) { var i = y * st * w; for (x in 0 until gw) { out[k++] = rx[i]; out[k++] = ry[i]; i += st } }
+        return out
     }
 
     /** Residual vectors on a grid inside the motion mask (x, y, dx, dy). */

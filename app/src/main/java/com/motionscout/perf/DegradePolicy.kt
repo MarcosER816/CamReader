@@ -13,7 +13,7 @@ enum class PerfLevel { FULL, REDUCED, LOW, MINIMAL }
 /** What a level sets. Frames are analysis frames (30 fps on this phone). */
 @Serializable
 data class PerfKnobs(
-    /** A full-frame detection pass every this many frames (3 = 10 Hz at 30 fps). */
+    /** A full-frame detection pass every this many frames (1 = up to 30 Hz, as fast as the detector answers). */
     val detectEveryFrames: Int,
     /** Scene model every this many frames. */
     val sceneEveryFrames: Int,
@@ -27,11 +27,11 @@ data class PerfKnobs(
 ) {
     companion object {
         fun of(level: PerfLevel): PerfKnobs = when (level) {
-            PerfLevel.FULL -> PerfKnobs(3, 15, 2, 1280, 2, 2)
-            // Detection stays at 10 Hz; the helpers slow down.
-            PerfLevel.REDUCED -> PerfKnobs(3, 30, 4, 1280, 4, 1)
-            // Detection 7.5 Hz; small-object change stage at 640 (D-036's earlier width).
-            PerfLevel.LOW -> PerfKnobs(4, 45, 6, 640, 6, 1)
+            PerfLevel.FULL -> PerfKnobs(1, 15, 6, 1280, 2, 2)
+            // Detection at 15 Hz (it leads the tracking, D-059); the helpers slow down.
+            PerfLevel.REDUCED -> PerfKnobs(2, 30, 6, 1280, 4, 1)
+            // Detection 10 Hz; small-object change stage at 640 (D-036's earlier width).
+            PerfLevel.LOW -> PerfKnobs(3, 45, 8, 640, 6, 1)
             // Detection 5 Hz, open vocabulary rarely: the phone is hot.
             PerfLevel.MINIMAL -> PerfKnobs(6, 90, 12, 640, 10, 1)
         }
@@ -39,11 +39,14 @@ data class PerfKnobs(
 }
 
 data class DegradeConfig(
-    /** Motion FPS below this for [slowForMs] → one level down (MASTER_PROMPT: flow + tracking ≥ 20 FPS). */
-    val minFps: Double = 20.0,
+    /**
+     * Motion FPS below this for [slowForMs] → one level down (MASTER_PROMPT: flow + tracking ≥ 20 FPS). D-059: 24, since the
+     * detector now uses the GPU as often as it can and the motion stage shares it: the detector gives way first.
+     */
+    val minFps: Double = 24.0,
     val slowForMs: Long = 5_000,
     /** Motion FPS at or above this for [fastForMs] gives one performance step back. */
-    val recoverFps: Double = 25.0,
+    val recoverFps: Double = 27.0,
     val fastForMs: Long = 30_000,
     /** Performance alone lowers at most to this level (heat may go further). */
     val maxPerfLevel: PerfLevel = PerfLevel.LOW,

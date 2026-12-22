@@ -4,6 +4,7 @@ import com.motionscout.detect.AppClass
 import com.motionscout.detect.Region
 import com.motionscout.detect.TrackLabel
 import com.motionscout.track.ObjectTracker
+import com.motionscout.track.TrackFrame
 import com.motionscout.track.TrackerConfig
 import com.motionscout.track.Observation
 import org.junit.Assert.assertEquals
@@ -93,19 +94,23 @@ class AutoCaptureTest {
      * Runs [frames] frames. Observations: each visible object's box at the frame's zoom (centre inside the frame), a
      * Phase 2 id per zoom step, reported once Phase 2 has seen it 3 frames (it restarts its tracks on a lens switch).
      */
-    private fun run(objs: List<Obj>, frames: Int, cfg: AutoCaptureConfig = AutoCaptureConfig(), label: Boolean = true, labelCls: AppClass = AppClass.PERSON,
+    private fun run(objs: List<Obj>, frames: Int, /** One still per attempt here, so its steps are easy to read; [threeStillsForOneObjectAlone] has the shipped number. */ cfg: AutoCaptureConfig = AutoCaptureConfig(shots = 1), label: Boolean = true, labelCls: AppClass = AppClass.PERSON,
                     /** The class of each object by its index (the track's nearest object); null: [labelCls] for all. */
                     labelOf: ((Int) -> AppClass)? = null, vanishOnZoom: Boolean = false,
                     shrinkAfterZoom: Double = 0.0, dedup: com.motionscout.gallery.DedupCheck? = null, filter: CaptureFilter = CaptureFilter(),
                     /** D-055: the tracker's config; still or crawling objects (under ~1 px/frame) need the gate off to be shown. */
                     tracker: TrackerConfig = TrackerConfig(),
-                    /** D-057: the detector's box (index of the object it is matched by, survey-zoom px box at time t); a pass every 3rd frame. */
-                    detection: ((Double) -> Pair<Int, RectD>?)? = null,
+                    /** D-060: the lens at a zoom ratio, as the zoom sweep saw it (null: not known, every zoom counts). */
+                    lenses: ((Double) -> String?)? = null,
+                    /** D-060: the phone turns: the picture shifts left by this (px/s at the survey zoom); objects keep their own speed against the ground. */
+                    turn: Double = 0.0,
+                    /** D-060: what the tracking stage makes of the tracker's frame (whole objects, parts), at time t (s). */
+                    stage: (TrackFrame, Double) -> TrackFrame = { f, _ -> f },
                     setup: (FakeCamera) -> Unit = {}): Run {
         val cam = FakeCamera(survey).also(setup)
         val jobs = ArrayList<CaptureJob>()
         val states = arrayListOf(CaptureState.SURVEY)
-        val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, cfg = cfg, onTransition = { _, to -> states += to }) { jobs += it }
+        val auto = AutoCapture(cam, survey, tele, zoomLatencyMs = 340.0, sensorAspect = 4.0 / 3.0, cfg = cfg, expectedLens = lenses ?: { null }, onTransition = { _, to -> states += to }) { jobs += it }
         auto.setEnabled(true)
         auto.dedup = dedup
         auto.filter = filter
@@ -118,7 +123,7 @@ class AutoCaptureTest {
         var framesZoomed = 0
         fun boxAt(o: Obj, t: Double, z: Double): RectD {
             val c = o.at(t); val s = z / survey
-            val cx = w / 2.0 + (c[0] - w / 2.0) * s; val cy = h / 2.0 + (c[1] - h / 2.0) * s
+            val cx = w / 2.0 + (c[0] - turn * t - w / 2.0) * s; val cy = h / 2.0 + (c[1] - h / 2.0) * s
             return RectD(cx - o.bw * s / 2, cy - o.bh * s / 2, cx + o.bw * s / 2, cy + o.bh * s / 2)
         }
         for (i in 0 until frames) {
@@ -131,6 +136,10 @@ class AutoCaptureTest {
                 val s = z / lastZoom; val cx = w / 2.0; val cy = h / 2.0
                 hm = doubleArrayOf(s, 0.0, cx * (1 - s), 0.0, s, cy * (1 - s), 0.0, 0.0, 1.0)
                 epoch++; seenIn.fill(0); lastZoom = z
+            }
+            if (turn != 0.0 && i > 0) {
+                val d = -turn * dtNs / 1e9 * z / survey
+                hm = hm?.let { doubleArrayOf(it[0], 0.0, it[2] + d, 0.0, it[4], it[5], 0.0, 0.0, 1.0) } ?: doubleArrayOf(1.0, 0.0, d, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
             }
             if (z != survey) framesZoomed++ else framesZoomed = 0
             val obs = ArrayList<Observation>()
@@ -150,19 +159,12 @@ class AutoCaptureTest {
                 // with the blob's own motion, px/s at this zoom, as Phase 2's residual flow gives it
                 obs += Observation(l, tp, r - l, bt - tp, hint = 1000 * epoch + k, priorHits = seenIn[k], vx = o.vx * z / survey, vy = o.vy * z / survey)
             }
-            val tf = tracker.update(obs, hm, ts, w, h, null, hm, zoomedIn = z > survey * 1.03)
-            if (i % 3 == 0) detection?.invoke(t)?.let { (k, b) ->
-                val s = z / survey; val o = boxAt(objs[k], t, z)
-                fun mx(v: Double) = w / 2.0 + (v - w / 2.0) * s
-                fun my(v: Double) = h / 2.0 + (v - h / 2.0) * s
-                val near = tf.tracks.filter { it.seen }.minByOrNull { hypot(it.x - o.left, it.y - o.top) }?.takeIf { hypot(it.x - o.left, it.y - o.top) < 8 * s }
-                if (near != null) tracker.onDetector(listOf(com.motionscout.track.DetectorLook(near.id, doubleArrayOf(mx(b.left), my(b.top), mx(b.right), my(b.bottom)), true, atNs = ts)))
-            }
+            val tf = stage(tracker.update(obs, hm, ts, w, h, null, hm, zoomedIn = z > survey * 1.03), t)
             fun clsOf(tr: com.motionscout.track.TrackOut): AppClass = labelOf?.let { f ->
                 f(objs.indices.minBy { k -> val b = boxAt(objs[k], t, z); hypot(b.cx - tr.cx, b.cy - tr.cy) })
             } ?: labelCls
             val labels = if (label) tf.tracks.associate { tr -> val c = clsOf(tr); tr.id to TrackLabel(c, if (c == AppClass.UNKNOWN) 0.0 else 3.0, Region.GROUND, c.label, 0) } else emptyMap()
-            auto.onFrame(CaptureFrame(tf, z, if (z >= tele) "4" else if (z >= 1.0) "2" else "3", 9.0, 90, labels, exposureNs = cam.frameExposureNs, iso = cam.frameIso, aeState = cam.aeState))
+            auto.onFrame(CaptureFrame(tf, z, if (z >= tele) "4" else if (z >= 1.0) "2" else "3", 9.0, 90, labels, exposureNs = cam.frameExposureNs, iso = cam.frameIso, aeState = cam.aeState, camera = hm ?: doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)))
             cam.endFrame(ts)
         }
         // true box of object k at the frame time ts, in the still (× 12.8)
@@ -316,42 +318,102 @@ class AutoCaptureTest {
         assertEquals(4, r.jobs.map { it.trackId }.toSet().size)
     }
 
-    /**
-     * D-057: a walking person whose foot moves first (0) and whose upper body follows 0.35 s later (1), boxed whole by the
-     * detector: one photo, of the whole person. Without the detector's boxes the two parts are two objects, two photos.
-     */
-    @Test fun footAndBodyOfOnePersonAreOnePhoto() {
-        val foot = Obj(150.0, 137.0, 12.0, 0.0, 9.0, 10.0)
-        val body = Obj(150.0, 106.0, 12.0, 0.0, 20.0, 26.0, from = 0.35)
-        val person = { t: Double -> if (t < 0.35) null else 1 to RectD(138.0 + 12 * t, 92.0, 162.0 + 12 * t, 144.0) }
-        val r = run(listOf(foot, body), 400, detection = person)
-        val s = r.auto.summary()
-        println("with the detector: ${r.jobs.size} photos, tracks ${r.jobs.map { it.trackId }}, followed to the whole ${s.retargeted}, aborts ${s.aborts}")
-        assertEquals(1, r.jobs.size)
-        assertEquals("followed from the foot to the person", 1, s.retargeted)
-        val z = r.jobs.single().frame.zoom!! / survey; val b = r.jobs.single().boxInStill
-        assertEquals("the whole person's height in the still", 52.0 * z * 12.8, b.height, 52.0 * z * 12.8 * 0.15)
-        val without = run(listOf(foot, body), 400)
-        println("without: ${without.jobs.size} photos, tracks ${without.jobs.map { it.trackId }}")
-        assertEquals(2, without.jobs.size)
+    // ---- D-060: how the pictures are taken ----
+
+    /** Lens "3" below 1×, "2" from 1×, "4" from the tele's ratio, as on Mark's phone. */
+    private val phoneLenses = { z: Double -> if (z >= tele - 1e-6) "4" else if (z >= 1.0) "2" else "3" }
+
+    /** The tracker's frame with every track marked as a whole object (what the detector-led tracking gives). */
+    private fun whole(f: TrackFrame) = remade(f, f.tracks.map { it.copy(whole = true) })
+    private fun remade(f: TrackFrame, t: List<com.motionscout.track.TrackOut>) =
+        TrackFrame(f.timestampNs, f.width, f.height, f.intrinsics, t, t.mapNotNull { o -> f.filtersOf(o.id)?.let { o.id to it } }.toMap(), f.blobToTrack, listOf(200), f.ms)
+
+    /** Nobody else waits: three stills, one photo; the saver picks the sharpest. */
+    @Test fun threeStillsForOneObjectAlone() {
+        val r = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 200, cfg = AutoCaptureConfig())
+        val j = r.jobs.single()
+        println("one object: stills ${r.auto.summary().stills}, others in the job ${j.others.size}")
+        assertEquals(3, r.auto.summary().stills); assertEquals(2, j.others.size)
+        val times = (listOf(j) + j.others).map { it.still.timestampNs }
+        assertEquals("three different moments", 3, times.toSet().size)
+        for (o in listOf(j) + j.others) assertTrue("each with its own box", iou(o.boxInStill, r.truthAt(o.still.timestampNs, 0)!!) > 0.7)
+        assertTrue("not when switched off", run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 200, cfg = AutoCaptureConfig(shots = 1)).jobs.single().others.isEmpty())
     }
 
     /**
-     * D-058 (Mark's yes to "someone near the middle who is about to leave goes first"): D is alone and photographed at
-     * once; meanwhile L (crossing the middle quickly, soon out of the picture) and F (far from the centre, staying) wait.
-     * Then L, then F: three photos. With D-056's order alone (exitOrder off) F goes before L, and L is gone.
+     * Two people far off-centre, whom no zoom could bring onto the next lens: no zoom is made (on the same lens it would only
+     * enlarge the same picture), and one still gives both photos. Before D-060: two zooms on the ultrawide, two stills.
      */
-    @Test fun aboutToLeaveGoesBeforeFarthestFromTheCentre() {
-        val d = Obj(110.0, 60.0, 12.0, 0.0, 10.0, 24.0)
-        val l = Obj(40.0, 125.0, 85.0, 0.0, 10.0, 24.0, from = 0.7)
-        val f = Obj(30.0, 190.0, 12.0, 0.0, 10.0, 24.0, from = 0.7)
-        fun order(r: Run) = r.jobs.map { j -> (0..2).maxBy { k -> r.truthAt(j.still.timestampNs, k)?.let { iou(j.boxInStill, it) } ?: -1.0 } }
-        fun at(r: Run) = r.jobs.map { "%.1f s".format(java.util.Locale.US, it.still.timestampNs / 1e9) }
-        val r = run(listOf(d, l, f), 400)
-        val old = run(listOf(d, l, f), 400, cfg = AutoCaptureConfig(exitOrder = false))
-        println("about to leave first (0 = D alone, 1 = L leaving, 2 = F far, staying): ${order(r)} at ${at(r)}, aborts ${r.auto.summary().aborts}; farthest first only: ${order(old)} at ${at(old)}, aborts ${old.auto.summary().aborts}")
-        assertEquals("the leaving one before the far one, all photographed", listOf(0, 1, 2), order(r))
-        assertEquals("farthest first only: the leaving one is missed", listOf(0, 2), order(old))
+    @Test fun oneStillForAllThatNoLongerLensWouldShowBetter() {
+        val a = Obj(50.0, 60.0, 14.0, 0.0, 10.0, 24.0); val b = Obj(265.0, 180.0, -14.0, 0.0, 10.0, 24.0)
+        val r = run(listOf(a, b), 120, lenses = phoneLenses, cfg = AutoCaptureConfig())
+        val s = r.auto.summary()
+        println("two far off-centre: photos ${r.jobs.size}, stills ${s.stills}, zooms ${r.cam.zoomCalls}, from the same still ${s.fromSameStill}, same-lens zooms skipped ${s.sameLensZoomsSkipped}")
+        assertEquals(2, r.jobs.size); assertEquals(1, s.stills); assertTrue(r.cam.zoomCalls.isEmpty())
+        assertEquals(listOf(false, true), r.jobs.map { it.sharedStill })
+        assertEquals(1, s.fromSameStill)
+        for (j in r.jobs) assertTrue("the crop is on its own object", (0..1).maxOf { k -> iou(j.boxInStill, r.truthAt(j.still.timestampNs, k)!!) } > 0.6)
+        // centred enough for the main lens, it is zoomed as before
+        assertEquals(listOf(tele, survey), run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 200, lenses = phoneLenses).cam.zoomCalls)
+    }
+
+    /** The phone turns right: the person on the left leaves the picture first, though the other one is farther from the centre. */
+    @Test fun whoLeavesFirstDependsOnThePhonesTurnToo() {
+        val left = Obj(240.0, 190.0, 12.0, 0.0, 10.0, 24.0); val right = Obj(330.0, 60.0, 12.0, 0.0, 10.0, 24.0)
+        // both have been seen long enough at the same moment (25 frames)
+        val r = run(listOf(left, right), 200, turn = 90.0, cfg = AutoCaptureConfig(shots = 1, minHits = 25), lenses = phoneLenses)
+        val order = r.jobs.map { j -> (0..1).maxBy { k -> r.truthAt(j.still.timestampNs, k)?.let { iou(j.boxInStill, it) } ?: -1.0 } }
+        println("turning phone: order $order (0 left, 1 right), at ${r.jobs.map { "%.1f s".format(java.util.Locale.US, it.still.timestampNs / 1e9) }}")
+        assertEquals("the one the turn pushes out goes first", 0, order.first())
+        assertEquals("both have a photo", setOf(0, 1), order.toSet())
+    }
+
+    /** A person pushing a bicycle: one photo, with both in it. */
+    @Test fun personAndBicycleAreOnePhoto() {
+        val person = Obj(150.0, 110.0, 14.0, 0.0, 16.0, 40.0); val bike = Obj(162.0, 119.0, 14.0, 0.0, 26.0, 22.0)
+        val r = run(listOf(person, bike), 300, labelOf = { k -> if (k == 0) AppClass.PERSON else AppClass.BICYCLE }, stage = { f, _ -> whole(f) }, cfg = AutoCaptureConfig(shots = 1))
+        val j = r.jobs.single()
+        val p = r.truthAt(j.still.timestampNs, 0)!!; val b = r.truthAt(j.still.timestampNs, 1)!!
+        println("person and bicycle: ${r.jobs.size} photo, of ${j.label?.cls} with #${j.with?.id}, together ${r.auto.summary().together}")
+        assertEquals(AppClass.PERSON, j.label?.cls); assertTrue(j.with != null)
+        assertTrue("both are in the crop", contains(CropPlanner.plan(j.boxInStill, 4096, 3072, 90), p) && contains(CropPlanner.plan(j.boxInStill, 4096, 3072, 90), b))
+    }
+
+    /** The tracking stage's view of a foot and the body it belongs to: the body, once seen, is the whole object, the foot its part. */
+    private fun footOfBody(f: TrackFrame): TrackFrame {
+        val big = f.shown.firstOrNull { it.h > 1.6 * it.w } // the person, at any zoom (the foot is nearly square)
+        return remade(f, f.tracks.map { t -> if (big == null) t else if (t.id == big.id) t.copy(whole = true) else t.copy(state = com.motionscout.track.TrackState.TENTATIVE, partOf = big.id) })
+    }
+
+    /** A foot is the target; the detector then finds the person: followed to the person, photographed once, at the first try. */
+    @Test fun aPartBecomesTheWholePersonWithoutASecondTry() {
+        val foot = Obj(150.0, 137.0, 12.0, 0.0, 9.0, 10.0); val body = Obj(150.0, 118.0, 12.0, 0.0, 22.0, 50.0, from = 0.35)
+        val r = run(listOf(foot, body), 300, tracker = TrackerConfig(verify = false), stage = { f, _ -> footOfBody(f) })
+        val s = r.auto.summary()
+        println("foot, then person: ${r.jobs.size} photos, attempts ${s.attempts}, aborts ${s.aborts}, followed ${s.retargeted}")
+        assertEquals(1, r.jobs.size); assertEquals(1, s.retargeted); assertEquals(1, s.attempts)
+        val j = r.jobs.single()
+        assertTrue(iou(j.boxInStill, r.truthAt(j.still.timestampNs, 1)!!) > 0.7)
+    }
+
+    /** The foot was photographed before the person was found: that is not a photo of the person, who still gets one. */
+    @Test fun aPhotoOfAFootDoesNotCountForThePerson() {
+        val foot = Obj(150.0, 137.0, 12.0, 0.0, 9.0, 10.0); val body = Obj(150.0, 118.0, 12.0, 0.0, 22.0, 50.0, from = 2.0)
+        val r = run(listOf(foot, body), 300, tracker = TrackerConfig(verify = false), stage = { f, _ -> footOfBody(f) })
+        println("foot photographed, then the person: ${r.jobs.size} photos, whole ${r.jobs.map { it.track.whole }}")
+        assertEquals(listOf(false, true), r.jobs.map { it.track.whole })
+        val j = r.jobs.last()
+        assertTrue(iou(j.boxInStill, r.truthAt(j.still.timestampNs, 1)!!) > 0.7)
+    }
+
+    /** The phone follows a walking person: they stand still in the picture, so nothing needs a short shutter. */
+    @Test fun aPersonFollowedWithThePhoneNeedsNoShortShutter() {
+        val limits = SensorLimits(10_000L, 500_000_000L, 50, 6400, 800, manualSensor = true, shutterPriority = false, ois = true)
+        val o = Obj(165.0, 118.0, 60.0, 0.0, 10.0, 24.0)
+        fun plan(turn: Double) = run(listOf(o), 200, turn = turn, setup = { it.limits = limits; it.aeExposureNs = 20_000_000L }).jobs.firstOrNull()?.exposure
+        val still = plan(0.0); val followed = plan(60.0)
+        println("walking past a still phone: ${still?.describe()} ${still?.reason}, ${still?.speedPxS} px/s; followed with the phone: ${followed?.describe()} ${followed?.reason}, ${followed?.speedPxS} px/s")
+        assertTrue("${followed?.speedPxS} px/s", followed!!.speedPxS < 0.4 * 60)
     }
 
     /** D-056: 3 objects, 3 photos; without keeping the tracks a zoom puts out of view, one gets a new track and a second photo. */
@@ -459,8 +521,9 @@ class AutoCaptureTest {
             Observation(200.0, 150.0 - 1.0 * i, 10.0, 20.0, hint = 2, priorHits = 5), // 30 px/s up, at y ≈ 140: 4.7 s
         ), null, i * dtNs, w, h)
         val (right, up) = tf.shown.sortedBy { it.cx }
-        assertEquals((w - right.cx) / right.vx, auto.exitTime(right, w, h), 0.05)
-        assertEquals(Double.POSITIVE_INFINITY, auto.exitTime(up, w, h), 0.0) // 4.7 s > the 3 s horizon
+        val f = CaptureFrame(tf, survey, null, null, 90)
+        assertEquals((w - right.cx) / right.vx, auto.exitTime(f, right), 0.05)
+        assertEquals(Double.POSITIVE_INFINITY, auto.exitTime(f, up), 0.0) // 4.7 s > the 3 s horizon
     }
 
     // ---- D-054: per-object shutter and ISO ----
@@ -531,7 +594,7 @@ class AutoCaptureTest {
     @Test fun noExposureControlOrSettingOffChangesNothing() {
         val a = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150)
         assertEquals(null, a.jobs.single().exposure); assertTrue(a.cam.exposureCalls.isEmpty())
-        val b = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, cfg = AutoCaptureConfig(exposure = ExposureConfig(enabled = false)), setup = { it.limits = manual })
+        val b = run(listOf(Obj(165.0, 118.0, 12.0, 0.0, 10.0, 24.0)), 150, cfg = AutoCaptureConfig(shots = 1, exposure = ExposureConfig(enabled = false)), setup = { it.limits = manual })
         assertEquals(null, b.jobs.single().exposure); assertTrue(b.cam.exposureCalls.isEmpty())
     }
 

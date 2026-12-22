@@ -37,13 +37,6 @@ class TrackStats(private val keep: Int = 1800) {
     var lookFailed = 0L; internal set
     /** D-056: track-frames kept out of the zoomed view during a capture. */
     var keptOffView = 0L; internal set
-    /** D-057: detector looks at tracks (named matches; covered, nothing matched), holds let go by the detector, track-frames held at a detection. */
-    var detectorMatches = 0L; internal set
-    var detectorMisses = 0L; internal set
-    var detectorVetoes = 0L; internal set
-    var heldByDetector = 0L; internal set
-    /** D-057: track-frames hidden as a part of another track's object. */
-    var partsHidden = 0L; internal set
     private val gaps = ArrayDeque<Double>()
     private val lifetimes = ArrayDeque<Double>()
     private val ms = ArrayDeque<Double>()
@@ -87,7 +80,6 @@ class TrackStats(private val keep: Int = 1800) {
             meanTurnProb = if (turnN > 0) turnSum / turnN else null,
             verified = verified, heldFrames = heldFrames, holdMisses = holdMisses, refoundByLook = refoundByLook,
             lookPassed = lookPassed, lookFailed = lookFailed, keptOffView = keptOffView, verifiedByScale = verifiedByScale,
-            detectorMatches = detectorMatches, detectorMisses = detectorMisses, detectorVetoes = detectorVetoes, heldByDetector = heldByDetector, partsHidden = partsHidden,
         )
     }
 }
@@ -133,10 +125,9 @@ data class TrackSummary(
     val lookFailed: Long = 0,
     val keptOffView: Long = 0,
     val verifiedByScale: Long = 0,
-    /** D-057: see [TrackStats.detectorMatches]. */
-    val detectorMatches: Long = 0,
-    val detectorMisses: Long = 0,
-    val detectorVetoes: Long = 0,
-    val heldByDetector: Long = 0,
-    val partsHidden: Long = 0,
+    /** D-059: detection passes the object follower used, and could not use (too late); objects proven to move; unknown movers shown. */
+    val objectPasses: Long = 0,
+    val objectPassesStale: Long = 0,
+    val objectsProven: Long = 0,
+    val unknownsShown: Int = 0,
 )

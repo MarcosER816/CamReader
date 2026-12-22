@@ -333,6 +333,7 @@ private fun hudLines(s: SurveySession): List<String> {
             val st = s.tracking.tracker.stats
             "tracks ${shown.count { it.state == com.motionscout.track.TrackState.CONFIRMED }} (lost ${shown.count { it.state == com.motionscout.track.TrackState.LOST }}, still ${shown.count { it.held }})" +
                 "  unverified ${tf.tracks.size - shown.size}" +
+                "  looks ${s.tracking.follower.passes} (${s.tracking.follower.stalePasses} too late)" + // D-059: detection passes the objects were followed by
                 "  refound ${st.refound}  new-near-lost ${st.suspectedSwitches}  ${String.format(Locale.US, "%.2f", tf.ms)} ms"
         },
         s.tracking.latest?.tracks?.shown?.filter { it.seen && it.motion.radial == com.motionscout.track.Radial.APPROACHING }

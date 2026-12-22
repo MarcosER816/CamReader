@@ -1,7 +1,6 @@
 package com.motionscout.detect
 
 import com.motionscout.motion.Blob
-import com.motionscout.track.DetectorLook
 import kotlinx.serialization.Serializable
 
 /** Phase 3 fusion tuning (D-044). Frames are motion frames; boxes are in work pixels. */
@@ -79,12 +78,6 @@ class ClassFusion(val cfg: FusionConfig = FusionConfig()) {
     private val states = HashMap<Int, State>()
     var frame = 0; private set
 
-    /**
-     * D-057: what the last pass saw of each track it covered, for the tracker: the matching detection's box, or none.
-     * Replaced by each pass; the caller hands it to [com.motionscout.track.TrackingStage.onDetector].
-     */
-    var lastLooks: List<DetectorLook> = emptyList(); private set
-
     /** Every motion frame, with its reported blobs: counts frames per track, forgets ended tracks. */
     fun onFrame(blobs: List<Blob>) {
         frame++
@@ -102,11 +95,10 @@ class ClassFusion(val cfg: FusionConfig = FusionConfig()) {
      * A finished detection pass. [blobs] are the reported blobs of the frame the pass looked at (work px), [dets] its
      * detections (work px), [covered] the part of that frame it saw (x0, y0, x1, y1, work px): blobs outside are not judged.
      */
-    fun onDetections(blobs: List<Blob>, dets: List<ObjectDet>, covered: DoubleArray, atNs: Long = DetectorLook.NOW): PassOutcome {
+    fun onDetections(blobs: List<Blob>, dets: List<ObjectDet>, covered: DoubleArray): PassOutcome {
         val usable = dets.filter { it.score >= cfg.minScore }
         val used = BooleanArray(usable.size)
         var matched = 0; var unmatched = 0
-        val looks = ArrayList<DetectorLook>()
         for (b in blobs) {
             val cx = b.x + b.w / 2; val cy = b.y + b.h / 2
             if (cx < covered[0] || cx > covered[2] || cy < covered[1] || cy > covered[3]) continue
@@ -123,18 +115,11 @@ class ClassFusion(val cfg: FusionConfig = FusionConfig()) {
                 s.lastMatchFrame = frame; s.passesSinceMatch = 0; s.rawLabel = d.rawLabel
                 s.detBox = listOf(d.x0, d.y0, d.x1, d.y1); s.detCls = d.cls; s.detScore = d.score.toDouble()
                 matched++
-                looks += DetectorLook(b.id, doubleArrayOf(d.x0, d.y0, d.x1, d.y1), d.cls != AppClass.OTHER, atNs = atNs)
             } else {
                 s.passesSinceMatch++
                 unmatched++
-                // D-057: too small to match (a foot, a wheel): the smallest detection around its centre is its object for
-                // the tracker's box (not for the class evidence); none around it: nothing there
-                val around = usable.filter { cx in it.x0..it.x1 && cy in it.y0..it.y1 }.minByOrNull { it.area }
-                looks += if (around == null) DetectorLook(b.id, null, false, atNs = atNs)
-                    else DetectorLook(b.id, doubleArrayOf(around.x0, around.y0, around.x1, around.y1), around.cls != AppClass.OTHER, around = true, atNs = atNs)
             }
         }
-        lastLooks = looks
         // Detections no blob overlaps: still things (parked cars, people standing) — ignored by design.
         val ignored = used.count { !it }
         return PassOutcome(matched, unmatched, ignored, usable.size - ignored)

@@ -76,6 +76,7 @@ class CaptureOutputs(
                 stillClockMismatch = job.clockMismatch, stateMs = job.stateMs, aimed = job.aimed,
                 exposurePlan = job.exposure, frameExposureMs = fr.exposureNs?.let { it / 1e6 }, frameIso = fr.iso,
                 stillExposureMs = cam?.exposureTimeNs?.let { it / 1e6 }, stillIso = cam?.iso, stillFNumber = cam?.fNumber,
+                shot = job.shot, sharpness = job.sharpness, sharedStill = job.sharedStill, togetherWith = job.with?.let { fr.labels[it.id]?.cls?.label },
             )
             return CaptureOutputs(base, crop, cropExif, fullExif, sidecar)
         }

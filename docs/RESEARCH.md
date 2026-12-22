@@ -605,3 +605,12 @@ characters) were not re-read in full.
   (seconds), `TAG_F_NUMBER` and `TAG_ISO_SPEED_RATINGS` (tag 0x8827; the platform android.jar 37.1 has no
   `TAG_PHOTOGRAPHIC_SENSITIVITY`, which is AndroidX's name for the same tag). EXIF 0x829A ExposureTime and 0x829D
   FNumber are RATIONAL, 0x8827 SHORT; read back with metadata-extractor 2.22.0 in `CaptureFilesTest`.
+
+## Following by detection (checked 2026-12-22, D-059)
+- ByteTrack (Zhang et al., ECCV 2022, https://arxiv.org/abs/2110.06864): matches the confident detections first, then lets
+  the weak ones continue tracks that are left ("associating every detection box"). Used here with the app's own OC-SORT core
+  (D-046): start at a score of 0.5, match from 0.35, weaker ones only continue a confirmed object they overlap.
+- Models compared on 13 stretches (1 200 looked-at frames in all, reference YOLO26x at a score ≥ 0.5, ultralytics 8.4.247, weights
+  from its v8.4.0 assets), at a score of 0.4: YOLO26n finds 28 / 46 / 82 / 83 % of objects under 12 / 12–24 / 24–48 / over
+  48 px (work px, √area), YOLO26s 59 / 74 / 93 / 96 %; false detections 2.0 % for both.
+

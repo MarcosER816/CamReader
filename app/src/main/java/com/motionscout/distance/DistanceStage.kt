@@ -62,6 +62,8 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
         /** Size measurements refused by the gate in a row. */
         var gatedRun = 0
         var framesSinceSize = 0
+        /** Since the last size measured from a detector box (D-059). */
+        var framesSinceDetector = DETECTOR_EVERY
     }
 
     private val states = HashMap<Int, St>()
@@ -129,7 +131,7 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
         for (t in tf.shown) {
             val st = states[t.id]
             st?.filter?.predict(dt, cfg)
-            st?.let { it.framesSinceSize++ }
+            st?.let { it.framesSinceSize++; it.framesSinceDetector++ }
             val label = labels[t.id]
             val cls = label?.cls?.takeIf { it != AppClass.UNKNOWN && it != AppClass.OTHER }
             val prior = cls?.let { priors.forClass(it) }
@@ -168,7 +170,7 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
                     s = St(DistanceFilter.start(m, cfg)).also { n -> n.lastDetBox = s?.lastDetBox }; states[t.id] = s
                 } else s.filter.add(m)
                 val cur = s
-                if (m.source == DistanceSource.SIZE) { cur.framesSinceSize = 0; cur.cls = cls; if (fromDetector || cur.detectorSizes == 0) cur.gatedRun = 0; if (fromDetector) cur.detectorSizes++ }
+                if (m.source == DistanceSource.SIZE) { cur.framesSinceSize = 0; cur.cls = cls; if (fromDetector || cur.detectorSizes == 0) cur.gatedRun = 0; if (fromDetector) { cur.detectorSizes++; cur.framesSinceDetector = 0 } }
             }
             usedDet?.let { d -> s?.lastDetBox = d }
             size?.let { stats.size(usedDet != null) }
@@ -211,6 +213,8 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
         val db = label?.detBox
         val age = label?.framesSinceMatch
         if (db != null && age != null && age <= cfg.maxDetectorBoxAgeFrames && label.detCls == cls && db !in detUsed && sameFocalSince(age + DETECT_LATENCY_FRAMES)) {
+            // D-059: detections now come up to 30 times a second; their errors are as alike as before, so they count as often as before
+            if (st != null && st.framesSinceDetector < DETECTOR_EVERY) return null
             if (st?.lastDetBox == db) return null // this detection was used already; the next one comes within a few frames
             // size ∝ 1/Z: carried by the distance filter's own rate (the motion boxes' scale rate is not trusted, review pass)
             val k = exp(-(st?.filter?.rate ?: 0.0) * age * frameDt)
@@ -219,7 +223,7 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
             return SizeDistance.estimate(cx - w / 2, cy - h / 2, w, h, tf.width, tf.height, rot, focal, prior, fromDetector = true, cfg = cfg, vertical = vertical)?.let { it to db }
         }
         if (st != null && st.framesSinceSize < MOTION_EVERY) return null
-        return SizeDistance.estimate(t.x, t.y, t.w, t.h, tf.width, tf.height, rot, focal, prior, fromDetector = false, cfg = cfg, vertical = vertical)?.let { it to null }
+        return SizeDistance.estimate(t.x, t.y, t.w, t.h, tf.width, tf.height, rot, focal, prior, fromDetector = t.whole, cfg = cfg, vertical = vertical)?.let { it to null }
     }
 
     private fun contains(t: TrackOut, req: AfRequest, tf: TrackFrame): Boolean {
@@ -233,6 +237,8 @@ class DistanceStage(val model: CameraModel?, val priors: SizePriorTable, val cfg
     companion object {
         /** Motion-box size measurements: at most one per this many frames (about 3 per second at 30 fps). */
         const val MOTION_EVERY = 10
+        /** Detector-box size measurements: at most one per this many frames (10 per second, the rate the filter was set for). */
+        const val DETECTOR_EVERY = 3
         /** Frames of focal-length history kept (≥ maxDetectorBoxAgeFrames + DETECT_LATENCY_FRAMES + 1). */
         const val FX_HISTORY = 16
         /** Frames a detection job may take between its frame and its fusion (Phase 3 jobs run ~30–90 ms, D-044). */

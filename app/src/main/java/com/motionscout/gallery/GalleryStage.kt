@@ -67,5 +67,9 @@ class GalleryStage(val gallery: SeenGallery, private val embedder: CropEmbedder?
         return gallery.onCaptured(GalleryTrack(t.id, job.label?.cls, t.x, t.y, t.w, t.h, t.vx, t.vy, t.seen), job.frame.tracks.width, job.frame.tracks.timestampNs)
     }
 
+    /** D-060: [t] is in the photo of [job] too (a rider's bicycle): it needs no photo of its own later. */
+    fun onCapturedWith(job: com.motionscout.capture.CaptureJob, t: com.motionscout.track.TrackOut): Seen =
+        gallery.onCaptured(GalleryTrack(t.id, job.frame.labels[t.id]?.cls, t.x, t.y, t.w, t.h, t.vx, t.vy, t.seen), job.frame.tracks.width, job.frame.tracks.timestampNs)
+
     companion object { const val KEEP_FRAMES = 4 }
 }

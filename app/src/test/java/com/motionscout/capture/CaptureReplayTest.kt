@@ -65,8 +65,6 @@ class CaptureReplayTest {
 
     @Before fun load() = TestOpenCv.load()
 
-    /** Local comparison only: MOTIONSCOUT_D057=0 runs the tracker without the detector's feedback (as before D-057). */
-    private val trackerCfg = com.motionscout.track.TrackerConfig(detector = System.getenv("MOTIONSCOUT_D057") != "0")
     /** Local comparison only: MOTIONSCOUT_ORDER=farthest runs D-056's order without "about to leave first" (D-058). */
     private val captureCfg = if (System.getenv("MOTIONSCOUT_ORDER") == "farthest") AutoCaptureConfig(exitOrder = false) else AutoCaptureConfig()
     /** Local comparison only: MOTIONSCOUT_CAPTURE_SEEDS=n adds n more noisy and n more frame-dropping versions of each clip. */
@@ -150,12 +148,12 @@ class CaptureReplayTest {
         // 1. Without zoom: tracks and their labels per frame.
         val pipeline = DetectionPipeline(RecordedModelRunner(rec, index, modelNames), modelNames)
         val baseEngine = MotionEngine(MotionConfig(), { hFov(survey) }, still)
-        val baseTracking = TrackingStage(trackerCfg)
+        val baseTracking = TrackingStage()
         val base = java.util.TreeMap<Long, Pair<TrackFrame, Map<Int, TrackLabel>>>()
         for (f in frames) {
             pipeline.onFrame(f)
             val r = baseEngine.process(f) ?: continue
-            baseTracking.onDetector(pipeline.takeLooks()) // D-057, as SurveySession
+            baseTracking.onDetector(pipeline.takePasses()) // D-057, as SurveySession
             val t = baseTracking.onMotion(r)
             pipeline.onMotion(r, t.blobs)
             base[f.timestampNs] = t.tracks to HashMap(pipeline.labels)
@@ -166,7 +164,7 @@ class CaptureReplayTest {
         val rot = frames.first().rotationDegrees
         val cam = SimCamera(survey, rot).also { it.limits = limits }
         val engine = MotionEngine(MotionConfig(), { f -> f.meta?.zoomRatio?.let { hFov(it.toDouble()) } }, still)
-        val tracking = TrackingStage(trackerCfg)
+        val tracking = TrackingStage()
         val aspect = CaptureOutputs.uprightAspect(4.0 / 3.0, rot)
         val labelFrom = HashMap<Int, Int>() // zoomed track → the unzoomed track it was labelled from (last frame)
         val labelAtPick = HashMap<Int, Int>()
@@ -203,7 +201,7 @@ class CaptureReplayTest {
             val r = engine.process(zf)
             if (r != null) {
                 results++
-                tracking.onDetector(zPipeline.takeLooks())
+                tracking.onDetector(zPipeline.takePasses())
                 val t = tracking.onMotion(r)
                 zPipeline.onMotion(r, t.blobs)
                 // labels from the unzoomed run: the track each zoomed track overlaps most, in the unzoomed view
@@ -220,7 +218,7 @@ class CaptureReplayTest {
                     }
                 }
                 val before = auto.status.targetId
-                auto.onFrame(CaptureFrame(t.tracks, z, lensFor(z), null, rot, labels, exposureNs = cam.frameNs, iso = cam.frameIso, aeState = 2))
+                auto.onFrame(CaptureFrame(t.tracks, z, lensFor(z), null, rot, labels, exposureNs = cam.frameNs, iso = cam.frameIso, aeState = 2, camera = t.camera))
                 val now = auto.status.targetId
                 if (now != null && now != before) labelFrom[now]?.let { labelAtPick[now] = it }
                 if (trace && (auto.status.state != CaptureState.SURVEY || before != null)) {

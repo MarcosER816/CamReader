@@ -441,3 +441,10 @@ Code and CI: `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL i
 - `AutoCaptureTest` output: "about to leave first (0 = D alone, 1 = L leaving, 2 = F far, staying): [0, 1, 2] at [1.7 s,
   2.7 s, 4.3 s], aborts {}; farthest first only: [0, 2] at [1.7 s, 3.3 s], aborts {}".
 - `tools/bench/objects.py`, 45 replays: farthest first 54 different objects, 2 repeats; about to leave first 58 and 4.
+
+## D-060 (0.9.7): how the pictures are taken
+- `tools/bench/objects.py photos`, 45 replays: 0.9.6 "photos 81 | different objects 59 | repeats 1 | on no object 21"; now
+  "photos 266 | different objects 225 (never moved 19, the rider's own 0) | repeats 7 | on no object 34".
+- `AutoCaptureTest` 36 tests: among the new ones "two far off-centre: photos 2, stills 1, zooms [], from the same still 1",
+  "one object: stills 3, others in the job 2", "person and bicycle: 1 photo, of PERSON with #2".
+- `SharpnessTest`: sharpness at 1, 2, 4, 8 px of smear 0.0752, 0.0620, 0.0445, 0.0289.
