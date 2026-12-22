@@ -364,5 +364,7 @@ appleton_mass_ave          before: ids  10, seen track-frames   43 (0.36/frame),
   `models/export_who.py` run once: a new export gives the same answers as the shipped file (largest difference 0.0).
 - On the phone: `ObjectFollower`'s self-test (Diagnostics) has a new scene, "lost while standing", with the picture on its side.
 - The tables of D-064 (14 stretches from fixed cameras, 14 older clips, poles) are local runs (`FollowReplayTest.dump`, colour and network on).
-- Local: all 66 classes of the light bench (371 tests), the app build, 31 app tests, lint 12 (baseline), 0 Kotlin warnings. CI: CICODE
+- Local: all 66 classes of the light bench (371 tests), the app build, 31 app tests, lint 12 (baseline), 0 Kotlin warnings. CI:
+  commit `31b0421`, run [51162393114](https://github.com/MarcosER816/CamReader/actions/runs/51162393114) green, both jobs ("BUILD SUCCESSFUL in 20m 22s",
+  "TOTAL tests: 405").
 - Not proven: anything on the phone (H7), the network's speed there above all.
