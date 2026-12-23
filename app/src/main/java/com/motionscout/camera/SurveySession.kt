@@ -196,6 +196,11 @@ class SurveySession(private val context: Context) {
             synchronized(gallery) { gallery.cfg = gallery.cfg.copy(recaptureAfterMin = v) }
         }
 
+    /** D-065: the technical view of the camera screen, kept for the next time. */
+    var technicalView: Boolean
+        get() = settings.technicalView
+        set(v) { settings = settings.copy(technicalView = v).also { settingsStore.save(it) } }
+
     /** Session reset (Mark's button): a new session; the old one's gallery rows are deleted. */
     fun resetSession() {
         val id = System.currentTimeMillis()

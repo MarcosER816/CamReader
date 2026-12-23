@@ -2466,3 +2466,33 @@ the time (before: 34), 40 are followed ≥ 99.9 % (before: 25).
 - The gains depend on the network answering in time. On the phone its speed is not measured (check H7). Without it, people crossing on a
   staircase swap more easily than before (number kept in that clip, in grey: 91 % with it, 73 % without it, 0.9.11 89 %).
 - The network's training pictures (MSMT17) are for research; fine for a private app, to be looked at again before giving it to others.
+
+## D-065 The screens made for use, the technical part one tap away (Mark, 2026-12-23)
+Mark: "Make the user experience better".
+
+**What was wrong** (0.9.12): about 25 lines of measurements and 16 equal buttons lay over the camera picture; the main thing ("Auto off") was one
+of the 16; nothing said in words what the app was doing; the last photo was not shown; the gallery could not show a photo large; opening
+the gallery or the settings silently switched auto-capture off; names of objects at the right edge ran out of the picture; no app icon.
+
+**What was built**
+- *Camera screen* (`SurveyPanels.kt`): status in plain words on top (`SurveyText`: what is broken first, then what is going on), the whole 4:3
+  picture, one main button (`Start photos` / `Stop photos`), the last photo (opens the photos), `Tools`, settings. On a tall phone nothing lies
+  on the picture.
+- *Everyday overlay*: box, name and number, distance ± σ, ▲/▼, ✓. White: followed; orange: being photographed; green: photographed. Names
+  stay inside the picture and move out of each other's way.
+- *Technical view* (Tools or Settings, kept): the old HUD lines, mask, flow arrows, velocity vectors, predicted paths (MASTER_PROMPT Phases 1, 2,
+  4, 9), each with its switch as before. Off by default. While it is off the HUD lines are not even made.
+- *Tools sheet*: every other old button, under its old name, so that DEVICE_CHECKS still holds.
+- *Photos stay on* while the photos or settings are open (`MainActivity.auto`). After a fresh start they are off, as decided in D-049.
+- *Photos screen*: grid by day, one kind only, hold to choose several; a photo large with swipe, pinch and double-tap, close-up or whole
+  picture, facts, share, delete (asks first).
+- *Settings*: grouped by question, in plain words; reset (asks first). Same stored values; `technicalView` is new.
+- *Theme*: neutral greys and one orange, dark and light (the camera screen is always dark); contrast ≥ 4.5 checked by a test. App icon.
+
+**Decided against**
+- A sound or vibration for each photo: vibration would shake the phone while the next photo is being taken.
+- Colours from the phone's wallpaper: the box colours have a meaning and must not depend on it.
+- An icon library: a dozen icons are drawn in `Icons.kt`.
+- Starting photos by itself: D-049 stands (it takes over the zoom).
+
+**Limits**: seen only as pictures drawn on the JVM (`ScreensTest`, `MOTIONSCOUT_SCREENS=<dir>` writes them), not on the phone: check U10.

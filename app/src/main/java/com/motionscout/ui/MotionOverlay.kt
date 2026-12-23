@@ -5,11 +5,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -45,11 +51,14 @@ private val Aim = Color(0xFFFFEA00)
  * Phase 3 (D-044): each box's class from the detectors (amber "unknown" for a mover no detector names) and its region
  * (sky / water; ground is not marked).
  * Phase 9 (D-052): [layers] switches each part off (mask, flow, boxes, ids, vectors, predictions, distance).
+ * D-065: all that is the [technical] view. Without it only what an object is, where, how far, and whether it has been
+ * photographed: [PictureOverlay].
  */
 @Composable
 fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: Map<Int, TrackLabel> = emptyMap(), tracks: TrackFrame? = null,
                   distances: Map<Int, com.motionscout.distance.TrackDistance> = emptyMap(), capture: com.motionscout.capture.CaptureStatus? = null,
-                  layers: com.motionscout.settings.OverlayLayers = com.motionscout.settings.OverlayLayers()) {
+                  layers: com.motionscout.settings.OverlayLayers = com.motionscout.settings.OverlayLayers(), technical: Boolean = true) {
+    if (!technical) { PictureOverlay(result, modifier, labels, tracks, distances, capture, layers); return }
     // Phase 9 (D-052): each layer can be switched off in the settings; the mask bitmap is not even built then.
     val maskImage: ImageBitmap? = remember(result, layers.mask) {
         result?.takeIf { layers.mask }?.takeIf { r -> r.mask.any { it.toInt() != 0 } }?.let { r ->
@@ -156,6 +165,65 @@ fun MotionOverlay(result: MotionResult?, modifier: Modifier = Modifier, labels: 
                     drawRect(r0[0] - 4f, ty - 32f, r0[0] + tw + 4f, ty + 8f, LabelBack)
                     drawText(text, r0[0], ty, paint)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * D-065: the everyday overlay. White: followed; orange: being photographed now; green with a tick: photographed. Lines
+ * and text in dp, each with a dark edge, so they can be read on snow and at night.
+ */
+@Composable
+private fun PictureOverlay(result: MotionResult?, modifier: Modifier, labels: Map<Int, TrackLabel>, tracks: TrackFrame?,
+                           distances: Map<Int, com.motionscout.distance.TrackDistance>, capture: com.motionscout.capture.CaptureStatus?,
+                           layers: com.motionscout.settings.OverlayLayers) {
+    val text = remember { android.graphics.Paint().apply { isAntiAlias = true; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 600, false) } }
+    Canvas(modifier) {
+        val r = result ?: return@Canvas
+        val g = OverlayGeometry(r.width, r.height, r.rotationDegrees, size.width, size.height)
+        text.textSize = 13.dp.toPx() * fontScale
+        val lineH = -text.fontMetrics.ascent + text.fontMetrics.descent
+        val radius = CornerRadius(6.dp.toPx())
+        val names = ArrayList<Triple<String, Color, FloatArray>>() // drawn last: no box runs through a name
+        for (t in tracks?.shown.orEmpty()) {
+            val lost = t.state == TrackState.LOST
+            if (lost && t.unseenS > LOST_SHOWN_S) continue
+            val target = capture?.targetId == t.id; val done = capture != null && t.id in capture.capturedIds
+            val color = (if (target) PictureColors.target else if (done) PictureColors.done else PictureColors.followed).copy(alpha = if (lost) 0.5f else 1f)
+            val b = g.boxToView(t.x, t.y, t.w, t.h, minSide = 12.dp.toPx())
+            if (layers.boxes || target) {
+                val at = Offset(b[0], b[1]); val sz = Size(b[2] - b[0], b[3] - b[1]); val w = (if (target) 3.dp else 2.dp).toPx()
+                drawRoundRect(PictureColors.edge, at, sz, radius, style = Stroke(w + 2.dp.toPx()))
+                drawRoundRect(color, at, sz, radius, style = Stroke(w))
+            }
+            val s = pictureLabel(t.id, labels[t.id]?.cls?.label, distances[t.id], t.motion.radial, done, layers)
+            if (s.isNotEmpty()) names += Triple(s, color, b)
+        }
+        val taken = ArrayList<FloatArray>()
+        for ((s, color, b) in names.sortedBy { it.third[1] }) {
+            val pad = 4.dp.toPx(); val w = text.measureText(s) + 2 * pad
+            val at = labelPlace(b, w, lineH, 3.dp.toPx(), size.width, size.height, taken)
+            taken += floatArrayOf(at.x, at.y, at.x + w, at.y + lineH)
+            drawRoundRect(PictureColors.edge, at, Size(w, lineH), CornerRadius(4.dp.toPx()))
+            text.color = color.toArgb()
+            drawContext.canvas.nativeCanvas.drawText(s, at.x + pad, at.y - text.fontMetrics.ascent, text)
+        }
+        // Phase 6 (D-049): the object is too far off-centre to zoom: turn the phone that way (the status line says it too).
+        if (capture?.aimX != null && capture.aimY != null) {
+            val (cx, cy) = g.toView(r.width / 2f, r.height / 2f)
+            val (ax, ay) = g.vectorToView(capture.aimX.toFloat(), capture.aimY.toFloat())
+            val n = hypot(ax, ay)
+            if (n > 1e-6f) {
+                val ux = ax / n; val uy = ay / n; val len = 72.dp.toPx(); val head = 20.dp.toPx()
+                val tip = Offset(cx + ux * len, cy + uy * len)
+                val p = Path().apply {
+                    moveTo(cx, cy); lineTo(tip.x, tip.y)
+                    moveTo(tip.x - ux * head - uy * head, tip.y - uy * head + ux * head); lineTo(tip.x, tip.y)
+                    lineTo(tip.x - ux * head + uy * head, tip.y - uy * head - ux * head)
+                }
+                drawPath(p, PictureColors.edge, style = Stroke(9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p, PictureColors.target, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
     }

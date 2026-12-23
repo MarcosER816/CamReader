@@ -65,6 +65,11 @@ data class AppSettings(
      * brightness; AE and AF metered on the object). Off: the camera's own exposure, metered on the object.
      */
     val objectExposure: Boolean = true,
+    /**
+     * D-065: the camera screen's technical view: the lines of measurements, and the overlay's mask, flow arrows, velocity
+     * vectors and predicted paths (as far as [overlay] has them on). Off: boxes, names and distances only.
+     */
+    val technicalView: Boolean = false,
 ) {
     /** May auto-capture take an object of class [cls] in [region]? An object without a class yet is not filtered here. */
     fun captureAllowed(cls: AppClass?, region: Region?): Boolean = cls == null || key(region ?: Region.UNSURE, cls) !in disabled

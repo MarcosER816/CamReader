@@ -26,7 +26,9 @@ class UiSelfTestTest {
         override fun list(): List<CaptureItem> = if (fail) error("MediaStore gone") else items
         override fun delete(item: CaptureItem): String? = error("the self-test must not delete")
         override fun thumbnail(file: SavedFile, sizePx: Int): Bitmap? = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        override fun share(item: CaptureItem) = error("the self-test must not share")
+        override fun picture(file: SavedFile, maxPx: Int): Bitmap? = null
+        override fun latest(): SavedFile? = null
+        override fun share(items: List<CaptureItem>) = error("the self-test must not share")
     }
 
     private val item = CaptureItem("20261221_100000_000_car_3", SavedFile("20261221_100000_000_car_3.jpg", "content://x/1", 1000, 0), null, null,

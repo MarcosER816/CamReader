@@ -64,6 +64,11 @@ object CaptureIndex {
         }.sortedByDescending { it.base } // the base starts with yyyyMMdd_HHmmss_SSS: newest first
     }
 
+    /** The newest close-up among [photos] (the whole picture is saved next to it), by name. */
+    fun latest(photos: List<SavedFile>): SavedFile? =
+        photos.filter { it.name.endsWith(".jpg") && STAMP.matches(it.name.take(19)) }
+            .maxWithOrNull(compareBy({ it.name.take(19) }, { !it.name.endsWith("$FULL_SUFFIX.jpg") }))
+
     /** `<yyyyMMdd>_<HHmmss>_<SSS>_<class>_<id>` → class (CaptureNames.safeClass: no '_' in it). */
     fun classFromName(base: String): String? = base.split('_').takeIf { it.size >= 5 }?.let { it.subList(3, it.size - 1).joinToString("_") }
 

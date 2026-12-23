@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
@@ -18,8 +19,12 @@ interface CaptureRepository {
     fun delete(item: CaptureItem): String?
     /** A small picture of [file]; null if none. Blocking. */
     fun thumbnail(file: SavedFile, sizePx: Int): Bitmap?
-    /** Opens the share sheet for [item]'s photos and sidecar (the user picks where they go; the app sends nothing). */
-    fun share(item: CaptureItem)
+    /** [file] itself, upright, its longer side at most [maxPx] pixels; null if it cannot be read. Blocking. */
+    fun picture(file: SavedFile, maxPx: Int): Bitmap?
+    /** The newest photo, without reading any sidecar (for the camera screen's button). Blocking. */
+    fun latest(): SavedFile?
+    /** Opens the share sheet for the photos and sidecars of [items] (the user picks where they go; the app sends nothing). */
+    fun share(items: List<CaptureItem>)
 }
 
 /**
@@ -67,15 +72,25 @@ class MediaStoreCaptures(private val context: Context) : CaptureRepository {
     override fun thumbnail(file: SavedFile, sizePx: Int): Bitmap? =
         runCatching { context.contentResolver.loadThumbnail(file.uri.toUri(), Size(sizePx, sizePx), null) }.getOrNull()
 
-    override fun share(item: CaptureItem) {
-        val uris = ArrayList(item.files.map { it.uri.toUri() })
+    override fun picture(file: SavedFile, maxPx: Int): Bitmap? = runCatching {
+        // ImageDecoder turns the picture upright by its EXIF orientation.
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, file.uri.toUri())) { d, info, _ ->
+            val long = maxOf(info.size.width, info.size.height)
+            if (long > maxPx) d.setTargetSize((info.size.width.toLong() * maxPx / long).toInt().coerceAtLeast(1), (info.size.height.toLong() * maxPx / long).toInt().coerceAtLeast(1))
+        }
+    }.getOrNull()
+
+    override fun latest(): SavedFile? = CaptureIndex.latest(query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, CaptureNames.PHOTO_DIR))
+
+    override fun share(items: List<CaptureItem>) {
+        val uris = ArrayList(items.flatMap { it.files }.map { it.uri.toUri() })
         if (uris.isEmpty()) return
         val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = if (item.sidecar != null) "*/*" else "image/jpeg"
+            type = if (items.any { it.sidecar != null }) "*/*" else "image/jpeg"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "Share ${item.base}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(send, if (items.size == 1) "Share ${items[0].base}" else "Share ${items.size} photos").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private companion object { const val MAX_SIDECAR_BYTES = 1_000_000L }

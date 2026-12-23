@@ -43,11 +43,12 @@ class SettingsScreenTest {
         var asked = 0
         compose.setContent { if (shown) SettingsScreen(PrefsSettingsStore(ctx), onBack = {}) { done -> asked++; done(true) } }
 
-        compose.onNodeWithTag("overlay-0").performClick() // motion mask off
+        compose.onNodeWithTag("technical").performScrollTo().performClick() // on: its layers appear (D-065)
+        compose.onNodeWithTag("overlay-0").performScrollTo().performClick() // motion mask off
         compose.onNodeWithTag("overlay-5").performScrollTo().performClick() // predicted paths off
-        compose.onNodeWithTag("class-SKY-BIRD").performScrollTo().performClick()
-        compose.onNodeWithTag("class-GROUND-CAR").performScrollTo().performClick()
-        compose.onNodeWithTag("class-WATER-UNKNOWN").performScrollTo().performClick() // review D-053: the unknown switch
+        openRegion("SKY"); compose.onNodeWithTag("class-SKY-BIRD").performScrollTo().performClick()
+        openRegion("GROUND"); compose.onNodeWithTag("class-GROUND-CAR").performScrollTo().performClick()
+        openRegion("WATER"); compose.onNodeWithTag("class-WATER-UNKNOWN").performScrollTo().performClick() // review D-053: the unknown switch
         compose.onNodeWithTag("sensitivity-0").performScrollTo().performClick() // LOW
         compose.onNodeWithTag("minsize-3").performScrollTo().performClick() // 32 px
         compose.onNodeWithTag("maxzoom-2").performScrollTo().performClick() // 1.5×
@@ -61,7 +62,7 @@ class SettingsScreenTest {
             overlay = OverlayLayers(mask = false, predictions = false),
             disabled = setOf(AppSettings.key(Region.SKY, AppClass.BIRD), AppSettings.key(Region.GROUND, AppClass.CAR), AppSettings.key(Region.WATER, AppClass.UNKNOWN)),
             sensitivity = Sensitivity.LOW, minObjectPx = 32, maxZoom = 1.5, saveFullStill = false, recaptureAfterMin = 5, gpsInExif = true,
-            objectExposure = false,
+            objectExposure = false, technicalView = true,
         )
         val stored = PrefsSettingsStore(ctx)
         assertEquals(expected, stored.load())
@@ -70,11 +71,12 @@ class SettingsScreenTest {
 
         // the screen opened again shows what was stored
         shown = false; compose.waitForIdle(); shown = true; compose.waitForIdle()
-        compose.onNodeWithTag("overlay-0").assertIsOff()
-        compose.onNodeWithTag("overlay-1").assertIsOn()
-        compose.onNodeWithTag("class-SKY-BIRD").performScrollTo().assertIsNotSelected()
-        compose.onNodeWithTag("class-GROUND-BIRD").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("class-WATER-UNKNOWN").performScrollTo().assertIsNotSelected()
+        compose.onNodeWithTag("overlay-0").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("overlay-1").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Everything but bird").assertExists()
+        openRegion("SKY"); compose.onNodeWithTag("class-SKY-BIRD").performScrollTo().assertIsNotSelected()
+        openRegion("WATER"); compose.onNodeWithTag("class-WATER-UNKNOWN").performScrollTo().assertIsNotSelected()
+        openRegion("GROUND"); compose.onNodeWithTag("class-GROUND-BIRD").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("class-GROUND-UNKNOWN").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("sensitivity-0").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("minsize-3").performScrollTo().assertIsSelected()
@@ -85,10 +87,24 @@ class SettingsScreenTest {
         compose.onNodeWithTag("recapture-2").performScrollTo().assertIsSelected()
 
         // turning GPS off asks nothing
-        compose.onNodeWithTag("gps-exif").performClick()
+        compose.onNodeWithTag("gps-exif").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(false, PrefsSettingsStore(ctx).load().gpsInExif)
         assertEquals(1, asked)
+    }
+
+    private fun openRegion(r: String) { compose.onNodeWithTag("region-$r").performScrollTo().performClick(); compose.waitForIdle() }
+
+    @Test fun resetAsksAndPutsEverythingBack() {
+        val ctx = RuntimeEnvironment.getApplication()
+        PrefsSettingsStore(ctx).save(AppSettings(minObjectPx = 32, saveFullStill = false))
+        compose.setContent { SettingsScreen(PrefsSettingsStore(ctx), onBack = {}) { done -> done(true) } }
+        compose.onNodeWithTag("reset").performScrollTo().performClick()
+        assertEquals(32, PrefsSettingsStore(ctx).load().minObjectPx)
+        compose.onNodeWithTag("confirm-reset").performClick()
+        compose.waitForIdle()
+        assertEquals(AppSettings(), PrefsSettingsStore(ctx).load())
+        compose.onNodeWithTag("save-full").performScrollTo().assertIsOn()
     }
 
     @Test fun refusedLocationPermissionKeepsGpsOff() {

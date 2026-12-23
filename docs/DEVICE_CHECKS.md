@@ -18,10 +18,25 @@ phase) and run the open checks in this order; each line points to the full steps
 | 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054); C9 several objects: farthest from the centre first, each photographed once (0.9.4, D-056) | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
 | 8 | 0.8.0-phase8 (D-051) | P1 15-minute street soak (export JSON), P2 heat level in the HUD, P3 NPU in the probe, P4 Home / screen off / another camera app / permission, P5 export logs | "Phase 8" below |
-| 9 | 0.9.1-phase9 (D-052, review D-053) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About, U8 UI self-test on the phone, U9 unknown movers captured (what do those photos show?) | "Phase 9" below |
+| 9 | 0.9.1-phase9 (D-052, review D-053) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About, U8 UI self-test on the phone, U9 unknown movers captured (what do those photos show?); U10 the new screens (0.9.13, D-065) | "Phase 9" below |
 
 Later phases add their row here as they are built. Older Phase 2 rounds (1–9) below are history: they were run (or
 replaced) and their results are in [proof/PHASE_2.md](proof/PHASE_2.md).
+
+## Where things are since 0.9.13 (D-065)
+The checks below were written for the older screens. Everything they name still exists:
+
+| In the checks | Now |
+|---|---|
+| HUD, HUD line, the overlay's mask, arrows, vectors, dots | `Tools` → **Technical view** on (it stays on until you switch it off) |
+| `Auto off` / `Auto ON` | the big button `Start photos` / `Stop photos` |
+| `Overlay on/off` | `Tools` → Boxes on the picture |
+| `Detect on/off`, `Det GPU` / `Det NPU` / `Det CPU` | `Tools` → Detect; Runs on |
+| `Rec 10s`, `gray ¼` / `gray ½`, `Share bundle` | `Tools` → Rec 10s, Clip size, Share bundle |
+| `Zoom 2.4×`, `Back to survey` | `Tools` → Zoom 2.4×; the big button then says `End zoom test` |
+| `New session`, `Re-capture`, `Export stats`, `Export logs`, `Probe`, `About` | `Tools`, same names |
+| `Gallery` | `Photos` (bottom left) |
+| `Settings` | the sliders, top right |
 
 ## Phase 1 — survey preview, HUD, clip recorder
 
@@ -558,6 +573,10 @@ Settings take effect when you come back to the survey screen (the camera restart
    and time? Tap one: are its files listed? **Share** → is the share sheet shown with the photos and the `.json`?
    (Close it without sending if you like.) **Delete** one you don't need → it asks first, then it is gone from the
    list and from the phone's Gallery app.
+   **U10 — The new screens (0.9.13, D-065).** (a) Camera screen: is the whole picture free, and is the line on top right about what happens?
+   (b) `Start photos`, let two people walk by: does the small photo bottom left change, and are photos still on after you looked at `Photos`
+   and came back? (c) `Photos`: open one, swipe, pinch, double-tap, `Whole picture`. Smooth? (d) Can you read everything outdoors?
+   **Paste back (U10):** what you had to search for; anything cut off or hard to read; (b) and (c) yes / no.
 8. **U7 — About.** Does it show the installed version (`0.9.2-phase9` or later), the libraries and the five model files with their licences?
 9. **U8 — UI self-test.** `Probe` → run the **ui** section → export. Is `ui.allPass` true? If not, paste the `ui`
    block (it lists what failed: settings, gallery, GPS or a network permission).

@@ -5,30 +5,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import com.motionscout.detect.Region
 import com.motionscout.settings.AppSettings
 import com.motionscout.settings.OverlayLayers
@@ -37,106 +30,95 @@ import com.motionscout.settings.SettingsStore
 import java.util.Locale
 
 /**
- * Phase 9 (D-052): the settings. Each change is saved at once ([store]); the survey screen reads them when it opens.
- * [askLocation] asks for the location permission and answers whether it was granted ("GPS in EXIF" stays off if not).
+ * Phase 9 (D-052), D-065: the settings, what is changed most first. Each change is saved at once ([store]); the camera
+ * screen reads them when it opens. [askLocation] asks for the location permission and answers whether it was granted
+ * ("GPS position" stays off if not).
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(store: SettingsStore, onBack: () -> Unit, askLocation: (onResult: (Boolean) -> Unit) -> Unit) {
+fun SettingsScreen(store: SettingsStore, onBack: () -> Unit, onAbout: () -> Unit = {}, askLocation: (onResult: (Boolean) -> Unit) -> Unit) {
     var s by remember { mutableStateOf(store.load()) }
     var note by remember { mutableStateOf<String?>(null) }
+    var openRegion by remember { mutableStateOf<Region?>(null) }
+    var askReset by remember { mutableStateOf(false) }
     fun set(n: AppSettings) { s = n; store.save(n) }
 
     BackHandler(onBack = onBack)
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }, actions = { TextButton(onClick = onBack) { Text("Survey") } }) }) { pad ->
+    Scaffold(topBar = { BackBar("Settings", onBack) }) { pad ->
         Column(
-            Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp).verticalScroll(rememberScrollState()).testTag("settings"),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxSize().padding(top = pad.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(bottom = pad.calculateBottomPadding()).padding(horizontal = Space.m).testTag("settings"),
+            verticalArrangement = Arrangement.spacedBy(Space.l),
         ) {
-            Section("Overlay")
-            val o = s.overlay
-            val layers: List<Triple<String, Boolean, (OverlayLayers) -> OverlayLayers>> = listOf(
-                Triple("Motion mask", o.mask) { it.copy(mask = !it.mask) },
-                Triple("Flow arrows", o.flow) { it.copy(flow = !it.flow) },
-                Triple("Boxes", o.boxes) { it.copy(boxes = !it.boxes) },
-                Triple("IDs and classes", o.ids) { it.copy(ids = !it.ids) },
-                Triple("Velocity vectors", o.vectors) { it.copy(vectors = !it.vectors) },
-                Triple("Predicted paths", o.predictions) { it.copy(predictions = !it.predictions) },
-                Triple("Distance", o.distance) { it.copy(distance = !it.distance) },
-            )
-            layers.forEachIndexed { i, (label, on, flip) ->
-                Toggle(label, on, "overlay-$i") { set(s.copy(overlay = flip(s.overlay))) }
-            }
-
-            Section("Auto-capture: classes per region")
-            Text("Unticked classes are tracked and shown but never zoomed on or saved. \"unknown\" is a mover no detection " +
-                "matched (it may be an object the models do not know, or leaves and shadows).", style = MaterialTheme.typography.bodySmall)
-            for (region in Region.entries) {
-                Text(regionName(region), style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (cls in AppSettings.classesOf(region)) {
-                        val on = s.classEnabled(region, cls)
-                        FilterChip(selected = on, onClick = { set(s.withClass(region, cls, !on)) }, label = { Text(cls.label) },
-                            modifier = Modifier.testTag("class-${region.name}-${cls.name}"))
+            Group("What is photographed") {
+                for (region in Region.entries) {
+                    val classes = AppSettings.classesOf(region); val on = classes.filter { s.classEnabled(region, it) }
+                    ActionRow(regionName(region), when {
+                        on.size == classes.size -> "Everything"
+                        on.isEmpty() -> "Nothing"
+                        else -> "Everything but " + (classes - on.toSet()).joinToString { it.label }
+                    }, if (openRegion == region) "Close" else "Change", tag = "region-${region.name}") { openRegion = if (openRegion == region) null else region }
+                    if (openRegion == region) FlowRow(Modifier.padding(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        for (cls in classes) {
+                            val en = s.classEnabled(region, cls)
+                            FilterChip(selected = en, onClick = { set(s.withClass(region, cls, !en)) }, label = { Text(cls.label) }, modifier = Modifier.testTag("class-${region.name}-${cls.name}"))
+                        }
                     }
                 }
+                Hint("What is switched off is still followed, but not photographed. \"unknown\" is something that moves and that the app cannot name; it may also be leaves or a shadow.")
+                ChoiceRow("Smallest object", AppSettings.MIN_SIZES, s.minObjectPx, "minsize", { if (it == 0) "any" else "$it px" },
+                    "The shorter side of its box, in a picture 1280 pixels wide") { set(s.copy(minObjectPx = it)) }
+                ChoiceRow("Photograph the same object again", AppSettings.RECAPTURE, s.recaptureAfterMin, "recapture", { m -> m?.let { "$it min" } ?: "never" }, "After this long") { set(s.copy(recaptureAfterMin = it)) }
             }
 
-            Section("Motion sensitivity")
-            Choices(Sensitivity.entries, s.sensitivity, { it.label }, "sensitivity") { set(s.copy(sensitivity = it)) }
+            Group("How it is photographed") {
+                ChoiceRow("Highest zoom", AppSettings.ZOOM_CAPS, s.maxZoom, "maxzoom", { z -> z?.let { String.format(Locale.US, "%.1f×", it) } ?: "best lens" }) { set(s.copy(maxZoom = it)) }
+                SwitchRow("Fast shutter for fast objects", s.objectExposure, "object-exposure", "Shutter and ISO are set for each object, so that it is not blurred") { set(s.copy(objectExposure = !s.objectExposure)) }
+                SwitchRow("Save the whole picture too", s.saveFullStill, "save-full", "Next to the close-up") { set(s.copy(saveFullStill = !s.saveFullStill)) }
+                SwitchRow("GPS position in the photo", s.gpsInExif, "gps-exif", "Whoever gets the photo can see where it was taken") {
+                    if (s.gpsInExif) set(s.copy(gpsInExif = false))
+                    else askLocation { ok ->
+                        if (ok) { set(s.copy(gpsInExif = true)); note = null } else note = "Location permission refused: GPS stays off."
+                    }
+                }
+                note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s)) }
+            }
 
-            Section("Smallest object to capture")
-            Choices(AppSettings.MIN_SIZES, s.minObjectPx, { if (it == 0) "any size" else "$it px" }, "minsize") { set(s.copy(minObjectPx = it)) }
-            Text("Shorter side of the box, in pixels of a 1280-wide frame.", style = MaterialTheme.typography.bodySmall)
+            Group("Finding what moves") {
+                ChoiceRow("Sensitivity", Sensitivity.entries, s.sensitivity, "sensitivity", { it.label }) { set(s.copy(sensitivity = it)) }
+            }
 
-            Section("Highest auto-capture zoom")
-            Choices(AppSettings.ZOOM_CAPS, s.maxZoom, { z -> z?.let { String.format(Locale.US, "%.1f×", it) } ?: "optical max" }, "maxzoom") { set(s.copy(maxZoom = it)) }
-
-            Section("Photos")
-            Toggle("Save the full still too", s.saveFullStill, "save-full") { set(s.copy(saveFullStill = !s.saveFullStill)) }
-            Toggle("Shutter and ISO for each object", s.objectExposure, "object-exposure") { set(s.copy(objectExposure = !s.objectExposure)) }
-            Text("A shutter short enough for the object's speed, the ISO raised to keep the brightness.", style = MaterialTheme.typography.bodySmall)
-            Toggle("GPS position in EXIF", s.gpsInExif, "gps-exif") {
-                if (s.gpsInExif) set(s.copy(gpsInExif = false))
-                else askLocation { ok ->
-                    if (ok) { set(s.copy(gpsInExif = true)); note = null } else note = "Location permission refused: GPS stays off."
+            Group("On the camera picture") {
+                val o = s.overlay
+                @Composable fun layer(i: Int, label: String, on: Boolean, detail: String? = null, flip: (OverlayLayers) -> OverlayLayers) =
+                    SwitchRow(label, on, "overlay-$i", detail) { set(s.copy(overlay = flip(s.overlay))) }
+                layer(2, "Boxes", o.boxes) { it.copy(boxes = !it.boxes) }
+                layer(3, "Names and numbers", o.ids) { it.copy(ids = !it.ids) }
+                layer(6, "Distance", o.distance) { it.copy(distance = !it.distance) }
+                SwitchRow("Technical view", s.technicalView, "technical", "Measurements and what the app calculates") { set(s.copy(technicalView = !s.technicalView)) }
+                if (s.technicalView) {
+                    layer(0, "Motion mask", o.mask, "Red where something moves") { it.copy(mask = !it.mask) }
+                    layer(1, "Flow arrows", o.flow) { it.copy(flow = !it.flow) }
+                    layer(4, "Velocity vectors", o.vectors) { it.copy(vectors = !it.vectors) }
+                    layer(5, "Predicted paths", o.predictions) { it.copy(predictions = !it.predictions) }
                 }
             }
-            note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
-            Section("Re-capture the same object")
-            Choices(AppSettings.RECAPTURE, s.recaptureAfterMin, { m -> m?.let { "after $it min" } ?: "never (once per session)" }, "recapture") {
-                set(s.copy(recaptureAfterMin = it))
+            Group("App", Modifier.padding(bottom = Space.xl)) {
+                ActionRow("Reset the settings", "All settings back to how they were at first", enabled = s != AppSettings(), tag = "reset") { askReset = true }
+                ActionRow("About", "Version, models and licences", tag = "about", onClick = onAbout)
             }
-            Text("Changes apply when the survey screen opens again.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
         }
     }
+    if (askReset) AlertDialog(
+        onDismissRequest = { askReset = false }, title = { Text("Reset the settings?") }, text = { Text("Your photos are not touched.") },
+        confirmButton = { TextButton(onClick = { askReset = false; set(AppSettings()) }, modifier = Modifier.testTag("confirm-reset")) { Text("Reset") } },
+        dismissButton = { TextButton(onClick = { askReset = false }) { Text("Cancel") } },
+    )
 }
+
+@Composable
+private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s))
 
 private fun regionName(r: Region) = when (r) {
-    Region.GROUND -> "Ground"; Region.SKY -> "Sky"; Region.WATER -> "Water"; Region.UNSURE -> "Unsure region"
-}
-
-@Composable
-private fun Section(title: String) {
-    HorizontalDivider(Modifier.padding(top = 8.dp))
-    Text(title, style = MaterialTheme.typography.titleMedium)
-}
-
-@Composable
-private fun Toggle(label: String, on: Boolean, tag: String, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = { onToggle() }, modifier = Modifier.testTag(tag))
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, tag: String, onPick: (T) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEachIndexed { i, v ->
-            FilterChip(selected = v == selected, onClick = { onPick(v) }, label = { Text(label(v)) }, modifier = Modifier.testTag("$tag-$i"))
-        }
-    }
+    Region.GROUND -> "On the ground"; Region.SKY -> "In the sky"; Region.WATER -> "On the water"; Region.UNSURE -> "Where it is not clear"
 }

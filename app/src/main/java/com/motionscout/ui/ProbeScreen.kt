@@ -4,11 +4,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
 import android.net.Uri
-import android.os.Bundle
 import android.view.TextureView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -26,15 +24,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -60,7 +54,7 @@ import java.time.format.DateTimeFormatter
 /** Characters; clipboard data travels through Binder, whose transaction buffer is ~1 MB. */
 private const val CLIPBOARD_LIMIT = 300_000
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProbeScreen(activity: ComponentActivity, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -90,7 +84,7 @@ fun ProbeScreen(activity: ComponentActivity, onBack: () -> Unit) {
     }
 
     BackHandler(enabled = !busy, onBack = onBack)
-    Scaffold(topBar = { TopAppBar(title = { Text("MotionScout · Camera Probe") }, actions = { TextButton(enabled = !busy, onClick = onBack) { Text("Survey") } }) }) { pad ->
+    Scaffold(topBar = { BackBar("Probe", onBack, enabled = !busy) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),

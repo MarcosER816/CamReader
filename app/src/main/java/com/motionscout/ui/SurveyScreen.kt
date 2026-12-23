@@ -4,41 +4,43 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -46,19 +48,23 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.motionscout.BuildConfig
 import com.motionscout.camera.SurveySession
+import com.motionscout.gallery.MediaStoreCaptures
 import com.motionscout.pipeline.ClipPreset
 import com.motionscout.probe.ProbeExporter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private const val CLIP_SECONDS = 10
 
 /**
  * Survey screen: full-screen, edge-to-edge, immersive, screen kept on, portrait-locked (manifest). Preview at the
- * survey zoom (widest FOV), debug HUD, the debug clip recorder and (Phase 2) the motion overlay.
+ * survey zoom (widest FOV) with the overlay; status and controls beside it (D-065: [SurveyLayout]); the debug HUD is the
+ * technical view, everything else is in the tools sheet. [auto]: photos were on when this screen was left.
  */
 @Composable
-fun SurveyScreen(activity: ComponentActivity, onOpen: (String) -> Unit) {
+fun SurveyScreen(activity: ComponentActivity, auto: Boolean, onAuto: (Boolean) -> Unit, onOpen: (String) -> Unit) {
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
@@ -77,36 +83,52 @@ fun SurveyScreen(activity: ComponentActivity, onOpen: (String) -> Unit) {
         onDispose { activity.lifecycle.removeObserver(o) }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (granted) {
-            SurveyContent(activity, onOpen)
-        } else {
-            // Rationale; after a refusal Android may stop showing the dialog, so offer app settings too.
-            val blocked = asked && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
-            Column(Modifier.align(Alignment.Center).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("MotionScout needs the camera to show the survey view. Frames stay on this phone; nothing is uploaded.", color = Color.White)
-                if (!blocked) {
-                    Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Grant camera permission") }
-                } else {
-                    Button(onClick = {
-                        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
-                    }) { Text("Open app settings") }
-                    OutlinedButton(onClick = {
-                        granted = ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                    }) { Text("I granted it, retry") }
-                }
-            }
+    if (granted) {
+        SurveyContent(activity, auto, onAuto, onOpen)
+    } else {
+        // After a refusal Android may stop showing the dialog, so offer app settings too.
+        CameraPermission(
+            blocked = asked && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA),
+            onAsk = { permission.launch(Manifest.permission.CAMERA) },
+            onSettings = { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))) },
+        )
+    }
+}
+
+/** Before the first picture: what the app does, and why it needs the camera. Coming back from the phone's settings is noticed by itself. */
+@Composable
+fun CameraPermission(blocked: Boolean, onAsk: () -> Unit, onSettings: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+        Column(Modifier.safeDrawingPadding().padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterVertically)) {
+            Icon(AppIcons.camera, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+            Text("MotionScout finds what moves and photographs it", style = MaterialTheme.typography.headlineSmall)
+            Text("For that it needs the camera. The pictures stay on this phone: the app has no access to the internet.", style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (blocked) Text("Android does not ask again. Open the app's settings and choose Permissions, Camera, Allow.", style = MaterialTheme.typography.bodyLarge)
+            Button(onClick = if (blocked) onSettings else onAsk, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(if (blocked) "Open app settings" else "Allow the camera") }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** How long the status line shows what a tool said (ms). */
+private const val NOTE_MS = 5_000L
+/** No camera picture for this long (ms): "Starting the camera…". */
+private const val NO_PICTURE_MS = 1_500L
+private const val LAST_PHOTO_PX = 192
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SurveyContent(activity: ComponentActivity, onOpen: (String) -> Unit) {
-    val session = remember { SurveySession(activity.applicationContext) }
+private fun SurveyContent(activity: ComponentActivity, auto: Boolean, onAuto: (Boolean) -> Unit, onOpen: (String) -> Unit) {
+    // D-065: photos that were on stay on after a look at the gallery or the settings (each visit makes a new session).
+    val session = remember { SurveySession(activity.applicationContext).also { if (auto) it.toggleAutoCapture() } }
+    val repo = remember { MediaStoreCaptures(activity.applicationContext) }
     val view = LocalView.current
-    val log = remember { mutableStateListOf<String>() }
-    var hud by remember { mutableStateOf(listOf<String>()) }
+    var hud by remember { mutableStateOf<List<String>?>(null) }
+    var technical by remember { mutableStateOf(session.technicalView) }
+    var message by remember { mutableStateOf(SurveyMessage("Starting the camera…")) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var noteAtMs by remember { mutableLongStateOf(0L) }
+    var tools by remember { mutableStateOf(false) }
     var preset by remember { mutableStateOf(ClipPreset.SMALL) }
     var recording by remember { mutableStateOf(false) }
     var clipUri by remember { mutableStateOf<Uri?>(null) }
@@ -122,7 +144,12 @@ private fun SurveyContent(activity: ComponentActivity, onOpen: (String) -> Unit)
     var detectGpu by remember { mutableStateOf(session.detectGpu) }
     var detectNpu by remember { mutableStateOf(session.detectNpu) }
     var recapture by remember { mutableStateOf(session.recaptureAfterMin) }
-    fun note(s: String) = activity.runOnUiThread { log.add(0, s); if (log.size > 6) log.removeAt(log.lastIndex) }
+    var lastSaved by remember { mutableStateOf<String?>(null) }
+    val lastPhoto by produceState<ImageBitmap?>(null, lastSaved) {
+        value = withContext(Dispatchers.IO) { runCatching { repo.latest()?.let { repo.thumbnail(it, LAST_PHOTO_PX) }?.asImageBitmap() }.getOrNull() } ?: value
+    }
+    fun note(s: String) = activity.runOnUiThread { note = s.replaceFirstChar { it.uppercase() }; noteAtMs = SystemClock.elapsedRealtime() }
+    fun syncModes() { autoCapture = session.autoCaptureOn; zoomTest = session.zoomTest; onAuto(autoCapture) }
 
     DisposableEffect(Unit) {
         view.keepScreenOn = true
@@ -164,64 +191,53 @@ private fun SurveyContent(activity: ComponentActivity, onOpen: (String) -> Unit)
         motionResult = null; trackLabels = emptyMap(); tracks = null; distances = emptyMap()
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(technical) {
+        var frame = 0L; var frameAtMs = 0L
         while (true) {
-            hud = hudLines(session)
+            val now = SystemClock.elapsedRealtime()
+            val newest = session.camera.metaCache.latest?.sensorTimestampNs ?: 0L
+            if (newest != frame) { frame = newest; frameAtMs = now }
             recording = session.recorder.isRecording
+            lastSaved = session.lastCapture?.takeIf { it.error == null }?.base ?: lastSaved
+            message = note?.takeIf { now - noteAtMs < NOTE_MS && !recording }?.let { SurveyMessage(it.substringBefore(": "), it.substringAfter(": ", "").ifEmpty { null }) }
+                ?: SurveyText.message(facts(session, running = frame != 0L && now - frameAtMs < NO_PICTURE_MS))
+            // Only the technical view shows these lines: without it they are not even made.
+            hud = if (technical) hudLines(session) else null
             delay(250)
         }
     }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            PreviewView(ctx).apply {
-                // FIT_CENTER: show the whole 4:3 survey field of view, letterboxed, never cropped.
-                scaleType = PreviewView.ScaleType.FIT_CENTER
-                session.camera.bind(activity, surfaceProvider)
-            }
+    SurveyLayout(
+        SurveyUi(message, autoCapture, zoomTest, recording, lastPhoto, hud),
+        onMain = {
+            if (zoomTest) session.toggleZoomTest() else session.toggleAutoCapture()
+            syncModes()
         },
-    )
-    if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks, distances, captureStatus, session.settings.overlay)
+        onPhotos = { onOpen("gallery") }, onTools = { note = null; tools = true }, onSettings = { onOpen("settings") },
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    // FIT_CENTER: show the whole 4:3 survey field of view, letterboxed, never cropped.
+                    scaleType = PreviewView.ScaleType.FIT_CENTER
+                    session.camera.bind(activity, surfaceProvider)
+                }
+            },
+        )
+        if (overlay) MotionOverlay(motionResult, Modifier.fillMaxSize(), trackLabels, tracks, distances, captureStatus, session.settings.overlay, technical)
+    }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-        Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
-            hud.forEach { Text(it, color = Color(0xFF7CFC00), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 13.sp) }
-        }
-        Box(Modifier.weight(1f))
-        Column(Modifier.background(Color(0x99000000)).padding(6.dp).fillMaxWidth()) {
-            log.forEach { Text(it, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 12.sp) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(enabled = !recording, onClick = {
-                    val ok = session.record(CLIP_SECONDS, preset) { line ->
-                        note(line)
-                        activity.runOnUiThread { clipUri = session.lastClipUri }
-                    }
-                    note(if (ok) "recording ${CLIP_SECONDS}s ${preset.label}…" else "cannot record: no frames yet or already recording")
-                }) { Text(if (recording) "Recording…" else "Rec ${CLIP_SECONDS}s") }
-                OutlinedButton(enabled = !recording, onClick = {
-                    preset = preset.next()
-                }) { Text(preset.label) }
-                FilledTonalButton(enabled = clipUri != null && !recording, onClick = {
-                    clipUri?.let { ProbeExporter.share(activity, it, "application/zip", "Share clip bundle") }
-                }) { Text("Share bundle") }
-                OutlinedButton(onClick = {
-                    runCatching { session.exportReport() }
-                        .onSuccess { note("stats saved Download/MotionScout/$it") }
-                        .onFailure { note("stats export failed: ${it.message}") }
-                }) { Text("Export stats") }
-                // Phase 8 (D-051): the app log (crash-safe, rotating) to Download/MotionScout/logs.
-                OutlinedButton(onClick = {
-                    runCatching { session.exportLogs() }
-                        .onSuccess { note("log saved Download/MotionScout/logs/$it") }
-                        .onFailure { note("log export failed: ${it.message}") }
-                }) { Text("Export logs") }
-                OutlinedButton(onClick = { overlay = !overlay }) { Text(if (overlay) "Overlay on" else "Overlay off") }
-                OutlinedButton(enabled = session.detection != null, onClick = {
-                    detectOn = !detectOn; session.detectEnabled = detectOn
-                }) { Text(if (detectOn) "Detect on" else "Detect off") }
+    if (tools) ModalBottomSheet(onDismissRequest = { tools = false }) {
+        ToolsContent(
+            ToolsUi(technical, overlay, session.detection != null, detectOn, when { detectNpu -> "NPU"; detectGpu -> "GPU"; else -> "CPU" }, recording, CLIP_SECONDS, preset,
+                clipUri != null, zoomTest, "${session.profile.opticalMaxZoomRatio}×", recapture, note),
+            ToolsActions(
+                technical = { technical = !technical; session.technicalView = technical },
+                overlay = { overlay = !overlay },
+                detect = { detectOn = !detectOn; session.detectEnabled = detectOn },
                 // Phase 8 (D-051): GPU (default) → NPU (then GPU, then CPU) → CPU only.
-                OutlinedButton(enabled = session.detection != null && detectOn, onClick = {
+                processor = {
                     when {
                         detectNpu -> { detectNpu = false; detectGpu = false }
                         detectGpu -> detectNpu = true
@@ -229,31 +245,57 @@ private fun SurveyContent(activity: ComponentActivity, onOpen: (String) -> Unit)
                     }
                     session.detectNpu = detectNpu; session.detectGpu = detectGpu
                     note(when { detectNpu -> "detectors: NPU first, then GPU, then CPU"; detectGpu -> "detectors: GPU, then CPU"; else -> "detectors: CPU only" })
-                }) { Text(when { detectNpu -> "Det NPU"; detectGpu -> "Det GPU"; else -> "Det CPU" }) }
-                // Phase 6 (D-049): auto-zoom and capture of each new object (off by default: it takes over the zoom).
-                FilledTonalButton(enabled = !recording, onClick = {
-                    session.toggleAutoCapture(); autoCapture = session.autoCaptureOn; zoomTest = session.zoomTest
-                    note(if (autoCapture) "auto-capture ON: photos go to Pictures/MotionScout" else "auto-capture off")
-                }) { Text(if (autoCapture) "Auto ON" else "Auto off") }
+                },
+                record = {
+                    val ok = session.record(CLIP_SECONDS, preset) { line ->
+                        note(if (line.startsWith("clip saved")) "test clip saved: Tools, Share bundle sends it (${line.substringAfter(": ")})" else line)
+                        activity.runOnUiThread { clipUri = session.lastClipUri }
+                    }
+                    if (ok) tools = false else note("cannot record: no frames yet or already recording")
+                },
+                preset = { preset = preset.next() },
+                shareClip = { clipUri?.let { ProbeExporter.share(activity, it, "application/zip", "Share clip bundle") } },
                 // Phase 5 zoom test (D-048): optical maximum + AF on the track nearest the centre.
-                OutlinedButton(enabled = !recording, onClick = { session.toggleZoomTest(); zoomTest = session.zoomTest; autoCapture = session.autoCaptureOn }) {
-                    Text(if (zoomTest) "Back to survey" else "Zoom ${session.profile.opticalMaxZoomRatio}×")
-                }
+                zoomTest = { session.toggleZoomTest(); syncModes(); tools = false },
                 // Phase 7 (D-050): a new session (the gallery forgets every object) and the re-capture policy.
-                OutlinedButton(onClick = { session.resetSession(); note("new session: every object may be captured again") }) { Text("New session") }
-                OutlinedButton(onClick = {
+                newSession = { session.resetSession(); note("new session: every object may be photographed again") },
+                recapture = {
                     val next = RECAPTURE_STEPS[(RECAPTURE_STEPS.indexOf(recapture) + 1) % RECAPTURE_STEPS.size]
                     session.recaptureAfterMin = next; recapture = next
-                    note(if (next == null) "re-capture: never in this session" else "re-capture: after $next min")
-                }) { Text(recapture?.let { "Re-capture ${it} min" } ?: "Re-capture off") }
-                OutlinedButton(enabled = !recording, onClick = { onOpen("probe") }) { Text("Probe") }
-                // Phase 9 (D-052): settings, the saved captures, versions and licences.
-                OutlinedButton(enabled = !recording, onClick = { onOpen("settings") }) { Text("Settings") }
-                OutlinedButton(enabled = !recording, onClick = { onOpen("gallery") }) { Text("Gallery") }
-                OutlinedButton(enabled = !recording, onClick = { onOpen("about") }) { Text("About") }
-            }
-        }
+                },
+                stats = {
+                    runCatching { session.exportReport() }
+                        .onSuccess { note("stats saved: Download/MotionScout/$it") }
+                        .onFailure { note("stats export failed: ${it.message}") }
+                },
+                // Phase 8 (D-051): the app log (crash-safe, rotating) to Download/MotionScout/logs.
+                logs = {
+                    runCatching { session.exportLogs() }
+                        .onSuccess { note("log saved: Download/MotionScout/logs/$it") }
+                        .onFailure { note("log export failed: ${it.message}") }
+                },
+                probe = { onOpen("probe") }, about = { onOpen("about") },
+            ),
+        )
     }
+}
+
+private fun facts(s: SurveySession, running: Boolean): SurveyFacts {
+    val status = s.autoCapture.status
+    val tf = s.tracking.latest
+    val rotation = tf?.motion?.rotationDegrees ?: 90
+    val ax = status.aimX; val ay = status.aimY
+    return SurveyFacts(
+        running = running, cameraError = s.camera.cameraError?.message ?: s.camera.lastError.takeIf { !running },
+        recognitionError = s.motionLoadError ?: s.detectLoadError.takeIf { s.detection == null },
+        storage = s.perf.storageState, saveError = s.lastCapture?.error,
+        clip = s.recorder.progress.toDouble().takeIf { s.recorder.isRecording }, zoomTest = s.zoomTest,
+        auto = s.autoCaptureOn, state = status.state, target = status.targetId?.let { id -> s.detection?.labels?.get(id)?.cls?.label },
+        turn = if (ax != null && ay != null) SurveyText.turn(ax, ay, rotation) else null,
+        moving = tf?.tracks?.shown?.count { it.state == com.motionscout.track.TrackState.CONFIRMED && !it.held } ?: 0,
+        photographed = s.gallery.summary().entries, perf = s.perf.policy.level,
+        hot = s.thermal.status >= android.os.PowerManager.THERMAL_STATUS_MODERATE,
+    )
 }
 
 /** "Allow re-capture after N minutes" choices (Phase 7, D-050): off (the default), then 1, 5, 15, 60 minutes. */

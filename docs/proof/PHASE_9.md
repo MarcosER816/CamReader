@@ -244,5 +244,18 @@ Targeted runs while fixing: the 8 affected classes 59 tests, 0 failures; `UiSelf
   `commit()`, two KTX helpers); fixed after it. The one left is lint's `ExifInterface` on the import: the
   platform's reader is deliberate, as in the Phase 6 self-test (D-049), so lint reports 12 (Phase 8's 11 + this).
 
+## D-065 (0.9.13): the screens made for use
+- `ScreensTest` (new, Robolectric with real drawing, 411×914 dp): on the camera screen no text or button lies on the picture, every tap target is
+  ≥ 48 dp, all is on the screen; also at 360×720 dp with text 1.5 times as large; the technical view keeps its lines; each of the 14 tools and
+  each button does its thing. The screens were written as pictures and looked at (frame: public clip arroyo_booths).
+- `SurveyTextTest` (new): the status names what is broken first; the words for turning the phone agree with the arrow; labels stay inside the
+  picture and off each other; "lowest contrast: screens 5.5, on black 11.7" (needed 4.5).
+- `GalleryScreenTest`: newest first and by day; a photo opens with its sidecar's facts, close-up and whole picture; swipe; share hands over all
+  three files; delete asks first, then removes all three and shows the next; several at once; one kind only; empty.
+- `SettingsScreenTest`: every setting (with the technical view) is changed by a tap, stored, and shown again; reset asks, then puts all back.
+- Local, version `0.9.13-phase9` (32): `assembleDebug lintDebug` and the app's UI, settings, perf and exposure tests: BUILD SUCCESSFUL in 2m 25s,
+  52 tests, 0 failures; 0 Kotlin warnings; lint 11 (was 12: the app icon). CI: CICODE
+- Not tested: the live camera screen itself (photos staying on after a visit to another screen, the last photo's picture), only its parts: U10.
+
 ## Device walkthrough
-Pending (U1–U7, D-045).
+Pending (U1–U10, D-045).
