@@ -11,7 +11,7 @@ export BENCH_CP BENCH_NATIVES LOGS="$root/tools/bench/build/logs"; mkdir -p "$LO
 one() {
   cls=${1%%@*}; clips=; [ "$1" != "$cls" ] && clips=${1#*@}
   log="$LOGS/$1.log"
-  MOTIONSCOUT_CLIPS=$clips LD_LIBRARY_PATH=$BENCH_NATIVES java -Xmx1g -Dopencv.java.lib="$BENCH_NATIVES/libopencv_java.so" -cp "$BENCH_CP" org.junit.runner.JUnitCore "$cls" > "$log" 2>&1
+  MOTIONSCOUT_CLIPS=$clips LD_LIBRARY_PATH=$BENCH_NATIVES java -Xmx${BENCH_HEAP:-1g} -Dopencv.java.lib="$BENCH_NATIVES/libopencv_java.so" -cp "$BENCH_CP" org.junit.runner.JUnitCore "$cls" > "$log" 2>&1
   r=$?; echo "$([ $r = 0 ] && echo ok || echo FAIL) $1: $(grep -E '^OK|^Tests run|^Time' "$log" | tr '\n' ' ')"; return $r
 }
 export -f one

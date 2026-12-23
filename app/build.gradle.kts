@@ -54,6 +54,8 @@ android {
         unitTests.isReturnDefaultValues = false
         // Phase 9 (D-052): the Compose UI tests run on Robolectric, which needs the merged resources and manifest.
         unitTests.isIncludeAndroidResources = true
+        // D-066: all test classes run in one JVM; Gradle's 512 MB were used up by the video replays (CI run 51268244263)
+        unitTests.all { it.maxHeapSize = "2g" }
     }
 }
 

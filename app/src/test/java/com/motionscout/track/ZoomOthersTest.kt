@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -127,7 +128,7 @@ class ZoomOthersTest {
                 println(String.format(Locale.US, "%-22s zoom %.1f for %d frames, %2d missing: without %s", id, z, len, gap, p.line())); println(String.format(Locale.US, "%-61s with %s", "", q.line()))
                 x.add(p); y.add(q)
             }
-            println("SUM $id without ${x.line()}"); println("SUM $id with    ${y.line()}"); a.add(x); b.add(y)
+            println("SUM $id without ${x.line()}"); println("SUM $id with    ${y.line()}"); a.add(x); b.add(y); forget()
         }
         println("ALL without ${a.line()}"); println("ALL with    ${b.line()}")
         if (System.getenv("MOTIONSCOUT_CUT") != null) return
@@ -143,13 +144,16 @@ class ZoomOthersTest {
         for (id in TrackReplay.selected(listOf("still_transit", "far_transit"))) {
             val (p, q) = score("small_indoor", id, (if (id == "still_transit") listOf(50, 200) else listOf(45)).map { Cut(it, it + 50, 2.4, 20) }, FollowConfig())
             println("PAUSE $id without ${p.line()}"); println("PAUSE $id with    ${q.line()}")
-            assertTrue(q.line(), q.boxes(3) >= 85); assertTrue(q.line(), q.numbers(3) >= 70)
+            forget(); assertTrue(q.line(), q.boxes(3) >= 85); assertTrue(q.line(), q.numbers(3) >= 70)
         }
     }
+
+    @After fun forget() { CLIPS.clear(); PLAIN.clear() }
 
     private companion object {
         /** Frames after the first one back. */
         val AT = listOf(1, 5, 10, 20)
+        /** The clip being measured, for its next zoom; let go before the next clip (all test classes share one JVM and its memory). */
         val CLIPS = HashMap<String, FollowReplay.Clip>()
         /** What is shown without a zoom. */
         val PLAIN = HashMap<String, Map<Int, List<Pair<Int, DoubleArray>>>>()
