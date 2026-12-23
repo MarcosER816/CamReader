@@ -55,6 +55,9 @@ class CentreFilter private constructor(
         for (x in xs) { x[2] *= keep; x[3] *= keep; x[4] *= keep }
     }
 
+    /** D-066: from now on it goes straight on with this velocity (px/s). */
+    fun go(vx: Double, vy: Double) { for (x in xs) { x[2] = vx; x[3] = vy; x[4] = 0.0 } }
+
     /**
      * Camera compensation: [h] (row-major 3×3, previous → current frame pixels) moves the position; its Jacobian at the
      * position moves the velocity (own motion is carried along with the background) and the covariance.

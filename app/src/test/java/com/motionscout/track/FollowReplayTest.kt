@@ -36,6 +36,9 @@ internal fun tuned(set: String): Triple<TrackerConfig, FollowConfig, UnknownConf
             "who" -> f = f.copy(tracker = f.tracker.copy(whoCost = d)); "whB" -> f = f.copy(tracker = f.tracker.copy(whoBack = d)); "whK" -> f = f.copy(tracker = f.tracker.copy(whoKeep = d)); "kph" -> f = f.copy(tracker = f.tracker.copy(keepPerHit = d)); "set" -> f = f.copy(settledShare = d); "rfy" -> f = f.copy(tracker = f.tracker.copy(refindYoungS = d)); "hom" -> f = f.copy(homes = d > 0); "scF" -> f = f.copy(sceneFixed = d); "thW" -> f = f.copy(thereSameWay = d); "thE" -> f = f.copy(thereSame = d); "frm" -> f = f.copy(still = f.still.copy(firmPx = d)); "seT" -> f = f.copy(settledThing = d); "whM" -> f = f.copy(tracker = f.tracker.copy(whoKeepMet = d)); "whS" -> f = f.copy(tracker = f.tracker.copy(whoSwap = d)); "whN" -> f = f.copy(tracker = f.tracker.copy(whoLooks = d.toInt()))
             "nws" -> f = f.copy(newScore = d)
             "nw" -> f = f.copy(newShare = d); "nwt" -> f = f.copy(newThingShare = d); "nwl" -> f = f.copy(newLooks = d.toInt())
+            "ovs" -> f = f.copy(tracker = f.tracker.copy(offViewShare = d)); "cut" -> f = f.copy(tracker = f.tracker.copy(cutMinIou = d))
+            "bkn" -> f = f.copy(backNcc = d); "bks" -> f = f.copy(backSizes = d)
+            "cms" -> f = f.copy(tracker = f.tracker.copy(cutMinShare = d))
             "rfk" -> f = f.copy(tracker = f.tracker.copy(refindLook = d))
             "lk" -> f = f.copy(tracker = f.tracker.copy(lostLook = d))
             "start" -> f = f.copy(startScore = d); "match" -> f = f.copy(matchScore = d); "same" -> f = f.copy(sameIou = d); "side" -> f = f.copy(minSidePx = d)
@@ -67,7 +70,9 @@ object FollowReplay {
         .decodeFromString(ModelLabels.serializer(), File(TrackReplay.root, "app/src/main/assets/models/labels.json").readText()).models
     val modelNames = mapOf(DetectModel.COCO to names.getValue(DetectModel.COCO.asset), DetectModel.OPEN_VOCAB to names.getValue(DetectModel.OPEN_VOCAB.asset))
 
-    class Clip(val id: String, val frames: List<Frame>, val results: List<MotionResult>, val rec: JsonObject)
+    class Clip(val id: String, val frames: List<Frame>, val results: List<MotionResult>, val rec: JsonObject,
+               /** D-066: the clip's own frame number by time, when some were left out, and how far each frame is zoomed in (about its middle). */
+               val numbers: Map<Long, Int>? = null, val zoom: (Long) -> Double = { 1.0 })
 
     /** [pole]: an artificial pole of this share (%) of the picture's width is painted over the middle of every frame ([Pole]); the detections must be of the same pictures. */
     fun load(id: String, zip: File, detections: File, pole: Double = 0.0, turn: Boolean = false): Clip {
@@ -140,12 +145,20 @@ object FollowReplay {
         }
     }
 
+    /** The recorded looks for a pass over a picture zoomed in by [z]: they belong to boxes of the whole picture (320 × 240). */
+    private fun looked(who: Who, p: DetectorPass, frame: Int, z: Double, turned: Double?): DetectorPass {
+        if (z == 1.0) return who.into(p, frame, turned)
+        fun u(v: Double, c: Double) = c + (v - c) / z
+        val w = who.into(DetectorPass(p.atNs, p.boxes.map { DetectedBox(u(it.x0, 159.5), u(it.y0, 119.5), u(it.x1, 159.5), u(it.y1, 119.5), it.score, it.kind) }, p.covered, p.minSide, p.maxSide), frame).boxes
+        return DetectorPass(p.atNs, p.boxes.mapIndexed { i, b -> DetectedBox(b.x0, b.y0, b.x1, b.y1, b.score, b.kind, w[i].who) }, p.covered, p.minSide, p.maxSide)
+    }
+
     /** One full pass every [every] frames at most, its answer reaching the tracker [late] frames after the frame it looked at. */
     fun run(c: Clip, cfg: TrackerConfig, every: Int, late: Int, follow: FollowConfig = FollowConfig(), unknown: UnknownConfig = UnknownConfig(), looks: StringBuilder? = null, mix: Mix? = null, who: Who? = null, turned: Boolean = false, onFrame: (Int, TrackedMotion, DetectionPipeline) -> Unit): TrackSummary {
-        val index = c.frames.withIndex().associate { it.value.timestampNs to it.index }
+        val index = c.numbers ?: c.frames.withIndex().associate { it.value.timestampNs to it.index }
         // with two detectors each job waits here until the phone would have finished it, and the next one is only taken then
-        var job: Runnable? = null; var free = 0; var n = 0
-        val runner = RecordedModelRunner(c.rec, index, modelNames, full = mix?.full, turned = turned)
+        var job: Runnable? = null; var free = 0; var n = 0; var zoomed = 1.0
+        val runner = RecordedModelRunner(c.rec, index, modelNames, full = mix?.full, turned = turned, zoomOf = { c.zoom(it.timestampNs) })
         val pipeline = if (mix == null) DetectionPipeline(runner, modelNames, SchedulerConfig(everyFrames = every))
             else DetectionPipeline(runner, modelNames, mix.sched.copy(everyFrames = 1, fullRes = true, fullResAnyShape = true).forWidth(maxOf(c.frames[0].width, c.frames[0].height)), executor = { job = it })
         val stage = TrackingStage(cfg, follow, unknown)
@@ -155,10 +168,10 @@ object FollowReplay {
         for (r in c.results) {
             byTs[r.timestampNs]?.let { pipeline.onFrame(it) }
             // the pass on frame f is taken here before frame f + 1: late = 1 hands it over then, late = n n − 1 frames later
-            fun taken() = pipeline.takePasses().let { ps -> if (who == null) ps else ps.map { p -> who.into(p, index.getValue(p.atNs), if (turned) c.frames[0].height * 320.0 / maxOf(c.frames[0].width, c.frames[0].height) else null) } }
+            fun taken() = pipeline.takePasses().let { ps -> if (who == null) ps else ps.map { p -> looked(who, p, index.getValue(p.atNs), c.zoom(p.atNs), if (turned) c.frames[0].height * 320.0 / maxOf(c.frames[0].width, c.frames[0].height) else null) } }
             if (mix != null) { n++; stage.onDetector(taken()) }
             else { queue.addLast(taken()); if (queue.size >= late) stage.onDetector(queue.removeFirst()) }
-            val tm = stage.onMotion(r)
+            val z = c.zoom(r.timestampNs); val tm = stage.onMotion(r, zoomedIn = z > 1.03); if (z != zoomed) { pipeline.onCameraChange(r.timestampNs); zoomed = z }
             // a job taken after frame n's motion ends before the motion of frame n + its length: its answer is used one frame later
             if (mix != null && n >= free) { job?.run(); job = null }
             pipeline.onMotion(r, tm.blobs)

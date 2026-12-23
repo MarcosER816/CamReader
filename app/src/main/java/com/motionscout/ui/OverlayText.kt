@@ -27,3 +27,15 @@ internal fun labelPlace(box: FloatArray, w: Float, h: Float, gap: Float, viewW: 
     }
     return Offset(x, if (y >= 0f && taken.none { x < it[2] && x + w > it[0] && y < it[3] && y + h > it[1] }) y else first)
 }
+
+/**
+ * D-066: something at ([x], [y]) outside the [picture] (left, top, right, bottom; view px): the point of its edge, [margin] px in, on the way to
+ * it from the middle, and that way (unit). Null when it lies in the picture.
+ */
+internal fun edgePoint(x: Float, y: Float, picture: FloatArray, margin: Float): Pair<Offset, Offset>? {
+    if (x in picture[0]..picture[2] && y in picture[1]..picture[3]) return null
+    val cx = (picture[0] + picture[2]) / 2; val cy = (picture[1] + picture[3]) / 2; val dx = x - cx; val dy = y - cy; val n = kotlin.math.hypot(dx, dy)
+    val hw = maxOf(1f, (picture[2] - picture[0]) / 2 - margin); val hh = maxOf(1f, (picture[3] - picture[1]) / 2 - margin)
+    val k = minOf(if (dx == 0f) Float.MAX_VALUE else hw / kotlin.math.abs(dx), if (dy == 0f) Float.MAX_VALUE else hh / kotlin.math.abs(dy))
+    return Offset(cx + dx * k, cy + dy * k) to Offset(dx / n, dy / n)
+}

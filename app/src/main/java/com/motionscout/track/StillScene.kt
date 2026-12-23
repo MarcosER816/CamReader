@@ -28,6 +28,8 @@ data class StillConfig(
     val absorbFrames: Int = 45,
     /** More of the picture than this differs: the light changed or the camera was moved; learned anew. */
     val maxChanged: Double = 0.5,
+    /** D-066: the scene is kept while the camera is zoomed in on something for at most this many frames. */
+    val asideFrames: Int = 300,
 )
 
 /**
@@ -96,7 +98,10 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
      */
     var firm = false; private set
 
-    fun reset() { age = 0; toNow = null; firm = false }
+    /** Frames in a row of another view (zoomed in). */
+    private var aside = 0
+
+    fun reset() { age = 0; toNow = null; firm = false; aside = 0 }
 
     /**
      * Next frame: [img] (grey) and [chroma] (U, then V; null: grey only) of [width] × [height] px; [m] moves the last frame's picture to this
@@ -106,12 +111,18 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
      */
     fun onFrame(img: ByteArray?, chroma: ByteArray?, width: Int, height: Int, m: DoubleArray?, stands: Boolean, kept: List<DoubleArray>, claimed: Boolean = false): View? {
         if (!cfg.enabled) return null
-        if (img == null || img.size != width * height || !stands) { reset(); return null }
+        if (img == null || img.size != width * height) { reset(); return null }
+        if (!stands) {
+            // D-066: zoomed in for a photo: where the scene is goes on being known, for when the camera is back
+            if (age == 0 || width != w || height != h || ++aside > cfg.asideFrames) reset() else { firm = false; if (m != null) toNow = toNow?.let { SmallMat.mul(m, it, 3, 3, 3) } ?: m }
+            return null
+        }
+        val back = aside > 0; aside = 0
         if (width != w || height != h) { reset(); w = width; h = height }
         val colour = chroma?.takeIf { it.size == 2 * w * h && cfg.chroma > 0 }
         val before = toNow
-        if (age > 0) follow(img, m?.takeIf { shift(it) > STILL_PX })
-        val off = toNow?.let(::shift) ?: 0.0; val step = if (toNow === before) 0.0 else apart(before, toNow)
+        if (age > 0) follow(img, m?.takeIf { shift(it) > STILL_PX }, if (back) 6 else 1)
+        val off = toNow?.let(::shift) ?: 0.0; val step = if (back || toNow === before) 0.0 else apart(before, toNow)
         if (age == 0 || off > (if (claimed) cfg.firmPx else cfg.maxShiftPx) || (colour != null) != bu.isNotEmpty()) { learn(img, colour); return null }
         val t = toNow?.takeIf { off > STILL_PX }
         val n = w * h; if (nowY.size != n) { nowY = FloatArray(n); nowU = FloatArray(n); nowV = FloatArray(n); inPicture = BooleanArray(n); keep = BooleanArray(n) }
@@ -147,7 +158,7 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
             }
         }
         changed = on.toDouble() / max(1, all); val still = beside > BESIDE * all && besideOn <= cfg.firmChanged * beside
-        if (changed > cfg.maxChanged || claimed && !still) { learn(img, colour); return null }
+        if (changed > cfg.maxChanged || (claimed || back) && !still) { learn(img, colour); return null }
         if (++age % 10 == 0) edges()
         firm = age >= cfg.minAge && off <= cfg.firmPx && still
         return if (age < cfg.minAge || step > cfg.maxStepPx || claimed && !firm) null else View(mask, w, h, t?.let { SmallMat.inv(it, 3) }, age)
@@ -158,10 +169,14 @@ class StillScene(val cfg: StillConfig = StillConfig()) {
      * move, but its measured motion is never quite nothing and would add up), whichever fits the scene better; then put right by what is
      * left of a shift against the scene itself, so that nothing adds up.
      */
-    private fun follow(img: ByteArray, m: DoubleArray?) {
+    private fun follow(img: ByteArray, m: DoubleArray?, times: Int = 1) {
         val moved = m?.let { toNow?.let { t -> SmallMat.mul(it, t, 3, 3, 3) } ?: it }
         if (moved == null && toNow == null) return
         toNow = listOf(null, toNow, moved).distinct().minByOrNull { misfit(img, it) - if (it == null) SURE else 0.0 }
+        repeat(times) { settle(img) }
+    }
+
+    private fun settle(img: ByteArray) {
         val t = toNow ?: return
         // least squares over the scene's edges: which shift (px) explains the difference left?
         var a = 0.0; var b = 0.0; var c = 0.0; var p = 0.0; var q = 0.0

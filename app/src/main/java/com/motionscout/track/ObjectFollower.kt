@@ -127,6 +127,9 @@ data class FollowConfig(
     /** D-062: a box stays this long (s) instead of [blinkS] while the picture in it still looks like the object (NCC of [stayNcc] and more at the last pass, which missed it). */
     val stayS: Double = 0.5,
     val stayNcc: Double = 0.8,
+    /** D-066: back from a zoom, an object that was out of it goes where its look is found this well (NCC), at most [backSizes] of its sizes from where it should be; over 1: off. */
+    val backNcc: Double = 0.6,
+    val backSizes: Double = 0.7,
     /** An object with less than this share of its box still in the picture has left it. */
     val minVisible: Double = 0.35,
     /**
@@ -282,7 +285,7 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
     /** D-064: which way is up in the picture (the phone's frames lie on their side). */
     var up: Up = Up.UPRIGHT
         set(v) { field = v; tracker.up = v }
-    private class Step(val ts: Long, val h: DoubleArray?, val hSize: DoubleArray?, val flow: FloatArray?, val travelling: Boolean, val zoomedIn: Boolean, val epipole: DoubleArray?, val work: ByteArray?, val pace: Double, var chroma: ByteArray?, var view: StillScene.View? = null)
+    private class Step(val ts: Long, val h: DoubleArray?, val hSize: DoubleArray?, val flow: FloatArray?, val travelling: Boolean, val zoomedIn: Boolean, val epipole: DoubleArray?, val work: ByteArray?, val pace: Double, var chroma: ByteArray?, var pauseNs: Long = 0L, var view: StillScene.View? = null)
     /** D-061: what is fixed to the camera (a pole, handlebars). */
     private var fixed: AttachedMap? = null
     /** D-064: where the objects are that this pass did not find but the scene shows. */
@@ -315,6 +318,8 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
         val boxes = ArrayDeque<DoubleArray>()
         /** D-061: its centre carried by the flow up to [flowNs]; NaN: starts from the last pass. */
         var fx = Double.NaN; var fy = 0.0; var flowNs = 0L
+        /** D-066: after a zoom it was seen this far from where it was expected, until the next pass. */
+        var jx = 0.0; var jy = 0.0
         /** Its own motion of the last [FollowConfig.wayS] seconds: px since the look before, time (s). */
         val way = ArrayDeque<DoubleArray>()
         /** D-061: a bicycle's place relative to a person it overlaps (the person's id → the last passes' distance x, y, in its sizes). */
@@ -346,7 +351,10 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
      * D-063: another lens or zoom: it may show every colour differently (6 levels of U and V are enough for half of the people
      * not to look like themselves), so what was learned of colours is dropped; the grey looks stay.
      */
-    fun forgetColour() { tracker.forgetColour(); scene.reset(); for (s in steps) s.chroma = null }
+    fun forgetColour(keepScene: Boolean = false) { tracker.forgetColour(); if (!keepScene) scene.reset(); for (s in steps) s.chroma = null }
+
+    /** D-066: zoomed in on something for a photo, and back: the looks and the scene of the survey view are kept for afterwards. */
+    fun zoomed(inNow: Boolean) { if (inNow) tracker.asideLooks() else tracker.backLooks(); for (s in steps) s.chroma = null }
 
     /** The newest pass is at most [maxAgeS] old (else the detector is off, or far behind). */
     fun fresh(nowNs: Long, maxAgeS: Double = 1.0) = passNs != Long.MIN_VALUE && (nowNs - passNs) / 1e9 <= maxAgeS
@@ -354,12 +362,31 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
     /** Every motion frame, before [now]: [h] and [hSize] move the last frame's picture to this one (null: did not move); [pairS]: the time between them. */
     fun onFrame(ts: Long, h: DoubleArray?, hSize: DoubleArray?, flow: FloatArray?, travelling: Boolean, width: Int, height: Int, intrinsics: Intrinsics?, zoomedIn: Boolean = false, epipole: DoubleArray? = null, work: ByteArray? = null, attached: AttachedMap? = null, pairS: Double = FRAME_S, chroma: ByteArray? = null) {
         w = width; this.h = height; k = intrinsics; fixed = attached.takeIf { cfg.fixedAware }
+        val gap = steps.lastOrNull()?.let { ts - it.ts } ?: 0L
         steps.addLast(Step(ts, h, hSize, flow, travelling, zoomedIn, epipole, work, if (pairS > 0) (FRAME_S / pairS).coerceIn(0.1, 2.0) else 1.0, chroma))
+        if (gap > PAUSE_NS) steps.last().pauseNs = gap - FRAME_NS
         while (steps.size > cfg.keepFrames) steps.removeFirst()
         if (cfg.still.enabled) steps.last().view = scene.onFrame(work, chroma, width, height, h, !zoomedIn, now(ts).filter { it.moves }.map { doubleArrayOf(it.out.x, it.out.y, it.out.w, it.out.h) },
             travelling || (attached?.share(0.0, 0.0, width.toDouble(), height.toDouble()) ?: 0.0) >= cfg.sceneFixed)
+        if (!zoomedIn) tracker.stood = scene.firm
+        if (!zoomedIn && steps.size > 1 && steps[steps.size - 2].zoomedIn) back(ts, work)
         look(steps.last())
     }
+
+    /** D-066: the first frame after a zoom: those who were out of it are looked for where they should be by now; the detector's answer takes some frames more. */
+    private fun back(ts: Long, img: ByteArray?) {
+        if (img == null || cfg.backNcc > 1) return
+        val s = chain(passNs, ts, true)
+        for (n in now(ts)) {
+            if (last?.tracks?.firstOrNull { it.id == n.id }?.away != true) continue
+            val c = n.filters.centre.mean(); val k = s?.let { scaleAt(it, w / 2.0, h / 2.0)[2] } ?: 1.0
+            val m = tracker.find(n.id, img, w, h, c[0], c[1], k, cfg.backSizes)
+            if (m != null && m.ncc >= cfg.backNcc) objs[n.id]?.let { it.jx = m.cx - c[0]; it.jy = m.cy - c[1] }
+        }
+    }
+
+    /** D-066: the time after [from] until [to] in which the camera gave no pictures (it changes the lens, or takes a photo): nobody was lost in it. */
+    private fun paused(from: Long, to: Long) = steps.sumOf { if (it.ts > from && it.ts <= to) it.pauseNs else 0L }
 
     /** D-061: every frame, not only when the detector answers: does each object found lately move against what is beside it? */
     private fun look(step: Step) {
@@ -429,10 +456,12 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
         val cam = chain(passNs, p.atNs, false)
         for (o in objs.values) o.place = 0
         val found = sure.map { doubleArrayOf(it.x0, it.y0, it.w, it.h) }; claimed.clear()
-        if (step.view == null) homes.clear() else homes.values.removeAll { q -> found.none { near(it, q) } && (step.view!!.share(q[0], q[1], q[2], q[3], found) ?: 1.0) < HOME_AGAIN }
+        if (step.zoomedIn) Unit else if (step.view == null) homes.clear() else homes.values.removeAll { q -> found.none { near(it, q) } && (step.view!!.share(q[0], q[1], q[2], q[3], found) ?: 1.0) < HOME_AGAIN }
+        val pause = paused(passNs, p.atNs)
+        if (pause > 0) for (o in objs.values) { if (o.lastSeenNs != 0L) o.lastSeenNs += pause; if (o.foundNs != 0L) o.foundNs += pause }
         val tf = tracker.update(sure.map(::obs), cam, p.atNs, w, h, k, chain(passNs, p.atNs, true) ?: cam, weak.map(::obs),
             image = step.work, zoomedIn = step.zoomedIn, covered = if (full) null else p.covered, sees = p::sees,
-            there = step.view?.let { v -> { id: Int, taken: List<DoubleArray> -> stillThere(id, v, p.atNs, found + (if (cfg.thereOnce) taken + claimed else emptyList())) } })
+            pausedS = pause / 1e9, there = step.view?.let { v -> { id: Int, taken: List<DoubleArray> -> stillThere(id, v, p.atNs, found + (if (cfg.thereOnce) taken + claimed else emptyList())) } })
         if (cam != null) for (o in objs.values) for (b in o.boxes) {
             val s = scaleAt(cam, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
             b[6] += hypot(s[0] - (b[0] + b[2]) / 2, s[1] - (b[1] + b[3]) / 2)
@@ -441,13 +470,16 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
         }
         // numbers given back after a crossing: what was measured of the boxes stays with them; both had been shown to move or not
         for ((a, b) in tracker.swapped) { val oa = objs.remove(a); val ob = objs.remove(b); oa?.let { objs[b] = it }; ob?.let { objs[a] = it }; if (oa != null && ob != null && oa.kind.alive) { val m = oa.moves || ob.moves; if (!settled(oa)) oa.moves = m; if (!settled(ob)) ob.moves = m } }
+        val since = if (passNs == Long.MIN_VALUE) 0L else p.atNs - passNs - pause
         passNs = p.atNs; last = tf
         val alive = tf.tracks.mapTo(HashSet()) { it.id }
         objs.keys.retainAll(alive); shownAs.keys.retainAll(alive)
-        for (o in objs.values) o.fx = Double.NaN
+        for (o in objs.values) { o.fx = Double.NaN; o.jx = 0.0; o.jy = 0.0 }
         for (t in tf.tracks) {
             var new = false
             val o = objs.getOrPut(t.id) { new = true; Obj() }
+            // D-066: out of the zoomed view: nobody looked for it, and that time does not count
+            if (t.away) { if (o.lastSeenNs != 0L) o.lastSeenNs += since; if (o.foundNs != 0L) o.foundNs += since; continue }
             val looked = (full || inside(t, p.covered)) && p.sees(max(t.w, t.h))
             if (!t.seen || t.held) {
                 if (looked && !t.held) o.missed = true
@@ -668,7 +700,10 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
             s.h?.let { val p = com.motionscout.motion.BlobAssociator.apply(it, o.fx, o.fy); o.fx = p.first; o.fy = p.second }
             val d = s.flow?.let { OwnMotion.core(it, w, h, o.fx - b[2] / 2, o.fy - b[3] / 2, b[2], b[3], up = up) }
             val dt = (s.ts - o.flowNs) / 1e9
-            o.fx += d?.get(0) ?: (v[2] * dt); o.fy += d?.get(1) ?: (v[3] * dt); o.flowNs = s.ts
+            // D-066: the flow shows one frame's way: in a pause of the camera it went on as before (its velocity as the picture is now)
+            if (s.pauseNs > 0) { val n = f.centre.mean(); val t = if (d == null) dt else s.pauseNs / 1e9; o.fx += n[2] * t; o.fy += n[3] * t }
+            if (d != null) { o.fx += d[0]; o.fy += d[1] } else if (s.pauseNs == 0L) { o.fx += v[2] * dt; o.fy += v[3] * dt }
+            o.flowNs = s.ts
         }
         val c = f.centre.mean()
         f.centre.warp(doubleArrayOf(1.0, 0.0, cfg.flowCarry * (o.fx - c[0]), 0.0, 1.0, cfg.flowCarry * (o.fy - c[1]), 0.0, 0.0, 1.0))
@@ -677,20 +712,21 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
     /** The objects carried on to the newest frame ([ts]). */
     fun now(ts: Long): List<Now> {
         val tf = last ?: return emptyList()
-        val dt = max(0.0, (ts - passNs) / 1e9)
+        val dt = max(0.0, (ts - passNs) / 1e9); val pause = paused(passNs, ts)
         val hc = chain(passNs, ts, false); val hs = chain(passNs, ts, true) ?: hc
         return tf.tracks.mapNotNull { t ->
             val o = objs[t.id] ?: return@mapNotNull null
             val f0 = tf.filtersOf(t.id) ?: return@mapNotNull null
             val f = f0.carried(dt, hc, hs)
             if (cfg.flowCarry > 0 && ts > passNs) byFlow(t.id, o, f0, f, ts)
+            if (o.jx != 0.0 || o.jy != 0.0) f.centre.warp(doubleArrayOf(1.0, 0.0, o.jx, 0.0, 1.0, o.jy, 0.0, 0.0, 1.0))
             // the box as far as it is in the picture (the detector's boxes end at its edge too)
             val raw = f.box()
             val x0 = raw[0].coerceIn(0.0, w.toDouble()); val y0 = raw[1].coerceIn(0.0, h.toDouble())
             val x1 = (raw[0] + raw[2]).coerceIn(0.0, w.toDouble()); val y1 = (raw[1] + raw[3]).coerceIn(0.0, h.toDouble())
             val inView = (x1 - x0) * (y1 - y0) >= cfg.minVisible * raw[2] * raw[3]
             val b = if (inView) doubleArrayOf(x0, y0, x1 - x0, y1 - y0) else raw
-            val unseen = (ts - o.lastSeenNs) / 1e9
+            val unseen = (ts - o.lastSeenNs - pause) / 1e9
             // D-064: a pass that looked elsewhere (a crop) says nothing about it
             val seen = inView && !o.hidden && (if (o.missed) unseen else 0.0) <= max(if (o.place == COVERED) cfg.coverS else if (o.look >= cfg.stayNcc) max(cfg.stayS, cfg.blinkS) else cfg.blinkS, dt + 1e-9)
             val state = when { !o.moves || t.state == TrackState.TENTATIVE -> TrackState.TENTATIVE; seen -> TrackState.CONFIRMED; else -> TrackState.LOST }
@@ -707,6 +743,9 @@ class ObjectFollower(val cfg: FollowConfig = FollowConfig(), private val ids: Tr
         private const val HOME_AGAIN = 0.05
         /** The speeds of [FollowConfig] are px per this time (s). */
         const val FRAME_S = 1 / 30.0
+        const val FRAME_NS = 33_333_333L
+        /** Longer than this between two pictures is a pause of the camera (a few lost frames are not). */
+        const val PAUSE_NS = 150_000_000L
         /** Work px from the edge of a crop: a box ending there goes on beyond it. */
         const val CUT_PX = 1.0
         private const val THERE = 1; private const val COVERED = 2

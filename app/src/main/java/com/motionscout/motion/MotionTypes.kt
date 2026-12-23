@@ -210,9 +210,10 @@ data class MotionConfig(
     val maxFrameGapNs: Long = 200_000_000L,
     /**
      * Phase 6 task 3 (D-049): a lens switch restarts the engine, but the tracker carries its tracks across it when the
-     * frames before and after are at most this far apart (below the tracker's own 0.5 s gap limit).
+     * frames before and after are at most this far apart (below the trackers' own 1 s gap limit). D-066: also across a pause
+     * of the camera on the same lens; 0.95 s, was 0.45 s, after which everybody was forgotten.
      */
-    val maxBridgeGapNs: Long = 450_000_000L,
+    val maxBridgeGapNs: Long = 950_000_000L,
     /**
      * Phase 6 review (D-049): a zoom step on the same lens restarts the engine too, bridged by the zoom's scale. Without
      * it, the change baselines and blob ids from before the step survive into the zoomed view and hand the tracker

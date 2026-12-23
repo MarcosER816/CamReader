@@ -186,11 +186,30 @@ private fun PictureOverlay(result: MotionResult?, modifier: Modifier, labels: Ma
         val lineH = -text.fontMetrics.ascent + text.fontMetrics.descent
         val radius = CornerRadius(6.dp.toPx())
         val names = ArrayList<Triple<String, Color, FloatArray>>() // drawn last: no box runs through a name
+        val inView = g.boxToView(0.0, 0.0, r.width.toDouble(), r.height.toDouble(), minSide = 0f).let { floatArrayOf(maxOf(it[0], 0f), maxOf(it[1], 0f), minOf(it[2], size.width), minOf(it[3], size.height)) }
         for (t in tracks?.shown.orEmpty()) {
             val lost = t.state == TrackState.LOST
-            if (lost && t.unseenS > LOST_SHOWN_S) continue
             val target = capture?.targetId == t.id; val done = capture != null && t.id in capture.capturedIds
-            val color = (if (target) PictureColors.target else if (done) PictureColors.done else PictureColors.followed).copy(alpha = if (lost) 0.5f else 1f)
+            val plain = if (target) PictureColors.target else if (done) PictureColors.done else PictureColors.followed
+            // D-066: zoomed in on something else: where the others are outside the picture, at its edge
+            if (t.away) {
+                val (x, y) = g.toView(t.cx.toFloat(), t.cy.toFloat())
+                val e = edgePoint(x, y, inView, 20.dp.toPx())
+                if (e != null) {
+                    val (at, way) = e; val l = 11.dp.toPx(); val wide = 8.dp.toPx(); val back = Offset(at.x - way.x * l, at.y - way.y * l)
+                    // a dart: longer than wide and notched, so that one sees which way it points
+                    val p = Path().apply {
+                        moveTo(at.x + way.x * l, at.y + way.y * l); lineTo(back.x - way.y * wide, back.y + way.x * wide)
+                        lineTo(at.x - way.x * l * 0.45f, at.y - way.y * l * 0.45f); lineTo(back.x + way.y * wide, back.y - way.x * wide); close()
+                    }
+                    drawPath(p, PictureColors.edge, style = Stroke(4.dp.toPx(), join = StrokeJoin.Round)); drawPath(p, plain)
+                    val s = pictureLabel(t.id, labels[t.id]?.cls?.label, null, Radial.LATERAL, done, layers); val r1 = 16.dp.toPx()
+                    if (s.isNotEmpty()) names += Triple(s, plain, floatArrayOf(at.x - r1, at.y - r1, at.x + r1, at.y + r1))
+                    continue
+                }
+            }
+            if (lost && t.unseenS > LOST_SHOWN_S) continue
+            val color = plain.copy(alpha = if (lost) 0.5f else 1f)
             val b = g.boxToView(t.x, t.y, t.w, t.h, minSide = 12.dp.toPx())
             if (layers.boxes || target) {
                 val at = Offset(b[0], b[1]); val sz = Size(b[2] - b[0], b[3] - b[1]); val w = (if (target) 3.dp else 2.dp).toPx()

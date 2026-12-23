@@ -15,7 +15,7 @@ phase) and run the open checks in this order; each line points to the full steps
 | 3 | 0.3.0-phase3 (D-044) | D0 models on the GPU, D1 moving street objects labelled, D2 parked things not labelled, D3 sky label, D4 GPU vs CPU latency | "Phase 3" below |
 | 4 | 0.4.0-phase4 (D-046) | T1 approaching / receding and τ, T2 same id after passing behind a tree or car, T3 tracker self-test on the phone; H1 a person who stops keeps the box and id, fewer noise boxes (0.9.3, D-055); H2 whole boxes, turning round, trailing (any build from 0.9.5); H3 rate and heat of the detector; H4 full-size detector and pole; H5 finding moving things; H6 who is who in colour; H7 a camera that does not move (0.9.12, D-064: also covers H1) | "Phase 4" below |
 | 5 | 0.5.0-phase5 (D-048) | Z1 tape-measure table (adult at 5, 10, 20, 40 m; survey zoom and "Zoom 2.4×"), Z2 focus readings usable?, Z3 AF lands on the person, Z4 distance self-test on the phone | "Phase 5" below |
-| 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054); C9 several objects: farthest from the centre first, each photographed once (0.9.4, D-056) | "Phase 6" below |
+| 6 | 0.6.1-phase6 (D-049, review pass) | C1 person walking across at ~10 m: zoom, 3 crops, back to survey (a car if possible), C2 still delay, C3 crop on the object (not shifted), C4 id kept through the lens switch, C5 the camera after `Auto` (frame rate, preview), C6 capture self-test on the phone, C7 files in the gallery and the sidecar; C8 per-object shutter / ISO (0.9.2, D-054); C9 several objects: farthest from the centre first, each photographed once (0.9.4, D-056); C11 the others keep box and number through the zoom of a photo (0.9.14, D-066) | "Phase 6" below |
 | 7 | 0.7.0-phase7 (D-050) | G1 a person walks out of view and back in → one photo, G2 two different people → two photos, G3 gallery self-test on the phone (embedder + database), G4 `New session` and `Re-capture` buttons, G5 the export's gallery block | "Phase 7" below |
 | 8 | 0.8.0-phase8 (D-051) | P1 15-minute street soak (export JSON), P2 heat level in the HUD, P3 NPU in the probe, P4 Home / screen off / another camera app / permission, P5 export logs | "Phase 8" below |
 | 9 | 0.9.1-phase9 (D-052, review D-053) | Walkthrough: U1 overlay layers, U2 settings survive a restart, U3 sensitivity while walking, U4 capture settings (class per region, size, zoom cap, full still), U5 GPS in EXIF, U6 gallery list / share / delete, U7 About, U8 UI self-test on the phone, U9 unknown movers captured (what do those photos show?); U10 the new screens (0.9.13, D-065) | "Phase 9" below |
@@ -424,7 +424,11 @@ What is new on the screen:
       `sharpness` in the JSON file next to the photo in Download/MotionScout/captures.)
     - Someone rides or pushes a bicycle: one photo, with both in it?
     - Is the whole person in the crop, not cut off or shifted?
-12. Phases 2–5 checks as listed above.
+12. **C11 — The others keep their boxes (0.9.14, D-066).** Somewhere with 3 or more people walking, `Start photos`, hold the phone still. When it zooms in on one:
+    (a) do arrows with names stand at the picture's edge, pointing to where the others are? (b) When it zooms back, does each of the others have a box at
+    once, with the **same number** as before? (c) The same with cars. **Paste back (C11):** (a) yes / no, (b) how many of about 10 zooms
+    somebody lost box or number, (c) the same; and roughly how long the picture freezes when the lens changes.
+13. Phases 2–5 checks as listed above.
 
 **Paste back:** this table, filled in (and the stats JSON, and the probe JSON if you did C6), and for C9: who went first,
 photos per person, the stopped person photographed yes / no;

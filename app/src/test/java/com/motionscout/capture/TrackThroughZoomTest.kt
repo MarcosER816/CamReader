@@ -48,8 +48,14 @@ class TrackThroughZoomTest {
         // a gap longer than maxBridgeGapNs (or any other restart): no bridge
         val e2 = MotionEngine(hFovFor = { f -> f.meta?.physicalCameraId?.let(fov::get) })
         for (t in 0 until 4) e2.process(frame(t, "3"))
-        assertNull(e2.process(frame(4, "4", ts = 1_000_000_000L + 3 * 33_333_333L + 500_000_000L)))
-        assertNull(e2.process(frame(5, "4", ts = 1_000_000_000L + 3 * 33_333_333L + 533_333_333L))!!.bridge)
+        assertNull(e2.process(frame(4, "4", ts = 1_000_000_000L + 3 * 33_333_333L + 1_000_000_000L)))
+        assertNull(e2.process(frame(5, "4", ts = 1_000_000_000L + 3 * 33_333_333L + 1_033_333_333L))!!.bridge)
+        // D-066: a pause of the camera on the same lens (it takes a photo) is bridged without a scale
+        val e3 = MotionEngine(hFovFor = { f -> f.meta?.physicalCameraId?.let(fov::get) })
+        for (t in 0 until 4) e3.process(frame(t, "3"))
+        assertNull(e3.process(frame(4, "3", ts = 1_000_000_000L + 3 * 33_333_333L + 700_000_000L)))
+        val pause = e3.process(frame(5, "3", ts = 1_000_000_000L + 3 * 33_333_333L + 733_333_333L))!!.bridge!!
+        for (i in 0 until 9) assertEquals(if (i % 4 == 0) 1.0 else 0.0, pause[i], 1e-9)
     }
 
     private fun result(ts: Long, seg: Int, blobs: List<Blob>, bridge: DoubleArray? = null, from: Int = -1) =

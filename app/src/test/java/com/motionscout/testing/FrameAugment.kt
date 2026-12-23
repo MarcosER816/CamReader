@@ -63,4 +63,23 @@ object FrameAugment {
         val data = if (f.format == PixelFormat.GRAY8) y else f.data.copyOf().also { y.copyInto(it) }
         return Frame(f.timestampNs, f.width, f.height, f.format, data, f.rotationDegrees, f.meta, f.arrivalNs)
     }
+
+    /** The picture of [f] zoomed in [s] times about its middle, as CONTROL_ZOOM_RATIO does (bilinear). */
+    fun zoomed(f: Frame, s: Double): ByteArray {
+        val w = f.width; val h = f.height; val src = f.luma()
+        val out = if (kotlin.math.abs(s - 1) < 1e-9) src.copyOf() else ByteArray(w * h).also { o ->
+            val cx = (w - 1) / 2.0; val cy = (h - 1) / 2.0 // pixel centres, as MotionEngine.scaleAboutCentre
+            for (y in 0 until h) {
+                val sy = cy + (y - cy) / s; val y0 = kotlin.math.floor(sy).toInt().coerceIn(0, h - 2); val fy = sy - y0
+                for (x in 0 until w) {
+                    val sx = cx + (x - cx) / s; val x0 = kotlin.math.floor(sx).toInt().coerceIn(0, w - 2); val fx = sx - x0
+                    val i = y0 * w + x0
+                    val a = (src[i].toInt() and 255) * (1 - fx) + (src[i + 1].toInt() and 255) * fx
+                    val b = (src[i + w].toInt() and 255) * (1 - fx) + (src[i + w + 1].toInt() and 255) * fx
+                    o[y * w + x] = (a * (1 - fy) + b * fy + 0.5).toInt().coerceIn(0, 255).toByte()
+                }
+            }
+        }
+        return out
+    }
 }

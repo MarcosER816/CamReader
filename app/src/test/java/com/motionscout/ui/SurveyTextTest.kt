@@ -61,6 +61,15 @@ class SurveyTextTest {
         assertEquals(27f, labelPlace(floatArrayOf(20f, 50f, 60f, 90f), 30f, 10f, 2f, 100f, 100f, listOf(first)).y)
     }
 
+    /** D-066: zoomed in: somebody outside the picture is pointed at from its edge. */
+    @Test fun whereTheOthersAre() {
+        val view = floatArrayOf(0f, 100f, 400f, 700f)
+        assertEquals(null, edgePoint(399f, 101f, view, 20f))
+        val (right, way) = edgePoint(900f, 400f, view, 20f)!!; assertEquals(380f, right.x, 0.01f); assertEquals(400f, right.y, 0.01f); assertEquals(1f, way.x, 0.001f)
+        val (up, wayUp) = edgePoint(200f, -500f, view, 20f)!!; assertEquals(120f, up.y, 0.01f); assertEquals(200f, up.x, 0.01f); assertEquals(-1f, wayUp.y, 0.001f)
+        for (x in -900..1300 step 100) for (y in -900..1700 step 100) edgePoint(x.toFloat(), y.toFloat(), view, 20f)?.let { (p, _) -> assertTrue("$x $y $p", p.x in 19.9f..380.1f && p.y in 119.9f..680.1f) }
+    }
+
     @Test fun textCanBeRead() {
         fun ratio(a: Color, b: Color): Double { val x = a.luminance() + 0.05; val y = b.luminance() + 0.05; return maxOf(x, y) / minOf(x, y) }
         fun pairs(c: ColorScheme) = listOf(c.onPrimary to c.primary, c.onPrimaryContainer to c.primaryContainer, c.onSecondaryContainer to c.secondaryContainer,

@@ -47,11 +47,17 @@ data class TrackerConfig(
     val edgeSizes: Double = 2.0,
     /**
      * D-056: while the camera is zoomed in past the survey view (a capture), a lost track outside the picture is out of
-     * view because of the zoom, not gone: it is neither deleted as "left" nor aged, for at most this many frames.
+     * view because of the zoom, not gone: it is neither deleted as "left" nor aged, for at most this many frames in a row.
      */
     val maxOffViewFrames: Int = 180,
+    /** D-066: ... outside: less than this share of its box is in the zoomed picture. Its time away does not count as time lost. */
+    val offViewShare: Double = 0.7,
+    /** D-066: a box cut by the edge of the zoomed picture belongs to the track whose box, cut the same way, it overlaps this much; its size stays. 0: off. */
+    val cutMinIou: Double = 0.4,
+    /** ... if at least this share of it is in the picture. */
+    val cutMinShare: Double = 0.2,
     /** Frames further apart than this (s) restart tracking (the camera may have moved anywhere). */
-    val maxGapS: Double = 0.5,
+    val maxGapS: Double = 1.0,
     /** Look-ahead times (ms) of the predicted path drawn by the overlay. */
     val pathMs: List<Int> = listOf(200, 400, 600, 800, 1000),
     /** Phase 6 review (D-049): a re-acquisition box (see [ObjectTracker.update]) must overlap the prediction this much. */
@@ -220,6 +226,8 @@ data class TrackOut(
     val whole: Boolean = false,
     /** D-059: time since it was last found (s). */
     val unseenS: Double = 0.0,
+    /** D-066: out of the picture because the camera is zoomed in on something else; it is carried on and comes back with the survey view. */
+    val away: Boolean = false,
 ) {
     val cx get() = x + w / 2
     val cy get() = y + h / 2
@@ -387,11 +395,13 @@ class ObjectTracker(
         /** D-061: time (s) held by its look since the last measured box, and how well that look matched the last time it was needed (null: not looked). */
         var heldS = 0.0
         var look: Double? = null
-        /** D-056: frames kept out of the zoomed view. */
-        var offView = 0
+        /** D-056, D-066: frames in a row and time (s) out of the zoomed view; is it now? */
+        var offView = 0; var awayS = 0.0; var away = false
         /** D-061: what it looks like (mean over the passes in which it was seen alone), over how many. */
         var body: FloatArray? = null
         var bodyN = 0
+        /** D-066: the look learned in the survey view, while the camera is zoomed in (another lens may show other colours). */
+        var surveyBody: FloatArray? = null; var surveyBodyN = 0
         /** D-064: who it is: the mean of the network's looks at it alone, over how many. */
         var who: FloatArray? = null; var whoN = 0; var whoSelf = 0.0
         /** Tracks of its kind it touched, since when it has been apart from them again: the summed evidence for a swap and its looks. */
@@ -410,6 +420,12 @@ class ObjectTracker(
 
     /** D-063: keeps only the grey part of the learned looks; the next look in colour starts them anew. */
     fun forgetColour() { for (t in tracks) t.body?.takeIf { it.size > 2 * BodyLook.LEVELS }?.let { t.body = it.copyOf(2 * BodyLook.LEVELS) } }
+
+    /** D-066: the camera zooms in: what was learned of everybody's look in the survey view is put aside. */
+    fun asideLooks() { for (t in tracks) { t.surveyBody = t.body?.copyOf(); t.surveyBodyN = t.bodyN }; forgetColour() }
+
+    /** D-066: back in the survey view, through the same lens: so is what was learned there. */
+    fun backLooks() { forgetColour(); for (t in tracks) { t.surveyBody?.let { t.body = it; t.bodyN = t.surveyBodyN }; t.surveyBody = null } }
 
     /** D-061: pairs of tracks that got their numbers back in the last update ([TrackerConfig.swapLooks]). */
     var swapped: List<Pair<Int, Int>> = emptyList(); private set
@@ -431,7 +447,9 @@ class ObjectTracker(
                /** D-061: can this pass see things of this size (larger side, px)? A track it cannot see is neither missed nor aged. Null: all. */
                sees: ((Double) -> Boolean)? = null,
                /** D-064: where a track no box matched still is (its centre), known by other means than a box; null: not known. */
-               there: ((Int, List<DoubleArray>) -> DoubleArray?)? = null): TrackFrame {
+               there: ((Int, List<DoubleArray>) -> DoubleArray?)? = null,
+               /** D-066: how much of the time since the last update the camera gave no pictures (s): it moves things on, but nobody was lost in it. */
+               pausedS: Double = 0.0): TrackFrame {
         val t0 = System.nanoTime()
         frame++
         var dt = if (lastT == Long.MIN_VALUE) 0.0 else (timestampNs - lastT) / 1e9
@@ -446,8 +464,8 @@ class ObjectTracker(
             if (hs != null) { tr.stab = SmallMat.mul(hs, tr.stab, 3, 3, 3); tr.stabInv = SmallMat.inv(tr.stab, 3) ?: tr.stabInv }
             if (hm != null) warp(tr, hm)
             tr.centre.predict(dt, imageSize(tr)); if (cfg.lostKeepsSize && tr.lostFrames > 0) tr.size.settle(); tr.size.predict(dt)
-            tr.gapDts += dt
-            tr.matched = -1; tr.restart = false; tr.heldNow = false
+            tr.gapDts += dt; tr.awayS += min(dt, pausedS)
+            tr.matched = -1; tr.restart = false; tr.heldNow = false; tr.away = false
         }
 
         val free = BooleanArray(obs.size) { true }
@@ -461,8 +479,10 @@ class ObjectTracker(
             tr.matched = j; free[j] = false; stats.hintMatches++
             if (!scaleOk(tr, o) || (mahal(tr, o) > cfg.gateChi2 * cfg.hintGateFactor && iou(predBox(tr), o) < 0.1)) tr.restart = true
         }
+        // (0b) D-066: zoomed in: boxes cut by the picture's edge
+        val whole = if (zoomedIn && cfg.cutMinIou > 0) cutByView(obs, free, width.toDouble(), height.toDouble()) else emptyMap()
         // (1) Hungarian over the camera-compensated predictions.
-        val near = tracks.filter { tr -> (cfg.refindS <= 0 || tr.gapDts.sum() <= (cfg.maxLostS ?: Double.MAX_VALUE)) && !brief(tr) }
+        val near = tracks.filter { tr -> (cfg.refindS <= 0 || gap(tr) <= (cfg.maxLostS ?: Double.MAX_VALUE)) && !brief(tr) }
         assign(near.filter { it.matched < 0 }, obs, free, recovery = false)
         // (2) OCR: leftover tracks' last observations.
         if (cfg.ocr) assign(near.filter { it.matched < 0 && it.hits > 0 }, obs, free, recovery = true)
@@ -489,22 +509,22 @@ class ObjectTracker(
         val gone = ArrayList<Track>()
         val img = image?.takeIf { (cfg.hold || cfg.lookAtMiss) && it.size == width * height }
         for (tr in tracks) {
-            if (tr.matched >= 0) { apply(tr, back[tr] ?: obs[tr.matched]); takeTemplate(tr, img, mask, width, height); continue }
+            if (tr.matched >= 0) { apply(tr, whole[tr] ?: back[tr] ?: obs[tr.matched]); takeTemplate(tr, img, mask, width, height); continue }
             val ro = reMatch[tr]
             if (ro != null) { apply(tr, ro); continue }
+            // D-056, D-066: out of the zoomed view: put aside as it is until the camera is back at survey zoom
+            if (zoomedIn && tr.offView < cfg.maxOffViewFrames && inPicture(tr, width, height) < cfg.offViewShare) { putAside(tr); tr.awayS += dt - min(dt, pausedS); stats.keptOffView++; continue }
             if (there != null && tr.state != TrackState.TENTATIVE) { val c = there(tr.id, taken); if (c != null) { stay(tr, c); continue } }
             if (img != null && cfg.hold) { if (hold(tr, img, width, height, dt)) continue } else if (img != null) tr.look = lookAt(tr, img, width, height)
             // D-062: only in the part all of it lies in could it have been found
             if (covered != null) { val b = predBox(tr); if (max(b[0], 0.0) < covered[0] || max(b[1], 0.0) < covered[1] || min(b[0] + b[2], width.toDouble()) > covered[2] || min(b[1] + b[3], height.toDouble()) > covered[3]) continue }
-            if (sees != null && tr.gapDts.sum() <= (cfg.maxLostS ?: Double.MAX_VALUE)) { val b = predBox(tr); if (!sees(max(b[2], b[3]))) continue }
+            if (sees != null && gap(tr) <= (cfg.maxLostS ?: Double.MAX_VALUE)) { val b = predBox(tr); if (!sees(max(b[2], b[3]))) continue }
             when (tr.state) {
                 TrackState.TENTATIVE -> { gone += tr; stats.tentativeDropped++ }
                 else -> {
                     if (tr.state == TrackState.CONFIRMED) { tr.state = TrackState.LOST; stats.lostEvents++ }
                     val c = tr.centre.mean(); val s = imageSize(tr)
                     val out = c[0] < -cfg.exitSizes * s || c[1] < -cfg.exitSizes * s || c[0] > width + cfg.exitSizes * s || c[1] > height + cfg.exitSizes * s
-                    // D-056: out of the zoomed view, kept for when the camera is back at survey zoom (still once)
-                    if (zoomedIn && out && tr.everConfirmed && tr.offView < cfg.maxOffViewFrames) { tr.offView++; stats.keptOffView++; continue }
                     tr.lostFrames++
                     // Left the picture: the prediction is outside and it was last seen near the edge. A track whose
                     // prediction ran out from the middle (the object stopped, and stopped moving objects have no blob)
@@ -515,7 +535,7 @@ class ObjectTracker(
                     val nearEdge = ox < edge || oy < edge || ox > width - edge || oy > height - edge
                     if (out && nearEdge) { gone += tr; stats.deletedLeft++ }
                     else if (brief(tr)) { gone += tr; stats.deletedExpired++ }
-                    else if (cfg.maxLostS?.let { tr.gapDts.sum() > max(it, if (tr.everConfirmed) cfg.refindS else 0.0) } ?: (tr.lostFrames > cfg.maxLostFrames)) { gone += tr; stats.deletedExpired++ }
+                    else if (cfg.maxLostS?.let { gap(tr) > max(it, if (tr.everConfirmed) cfg.refindS else 0.0) } ?: (tr.lostFrames > cfg.maxLostFrames)) { gone += tr; stats.deletedExpired++ }
                 }
             }
         }
@@ -557,7 +577,7 @@ class ObjectTracker(
             // D-055: not yet verified (has not really moved): tracked, but reported as tentative (not shown).
             val state = if (tr.verified) tr.state else TrackState.TENTATIVE
             outs += TrackOut(tr.id, state, seen, m[0] - w / 2, m[1] - hh / 2, w, hh, m[2], m[3], m[4], tr.centre.turnProb,
-                tr.hits, (frame - tr.born).toInt() + 1, tr.lostFrames, blob, mo, tr.heldNow, unseenS = tr.gapDts.sum(), travelPx = recentMean(tr).let { hypot(it[0] - tr.origin[0], it[1] - tr.origin[1]) })
+                tr.hits, (frame - tr.born).toInt() + 1, tr.lostFrames, blob, mo, tr.heldNow, unseenS = gap(tr), away = tr.away, travelPx = recentMean(tr).let { hypot(it[0] - tr.origin[0], it[1] - tr.origin[1]) })
             if (state != TrackState.TENTATIVE || !cfg.verify) filters[tr.id] = Filters(tr.centre.copy(), tr.size.copy(), tr.stabInv.copyOf())
         }
         val ms = (System.nanoTime() - t0) / 1e6
@@ -585,6 +605,15 @@ class ObjectTracker(
     private fun near(b: DoubleArray, cx: Double, cy: Double, size: Double): Boolean {
         val s = max(size, sqrt(max(b[2] * b[3], 1e-6)))
         return hypot(b[0] + b[2] / 2 - cx, b[1] + b[3] / 2 - cy) <= SUSPECT_SIZES * s
+    }
+
+    /** D-066: the picture says that the camera stood before it zoomed in ([StillScene.firm]). */
+    var stood = false
+
+    /** D-066: where the look of track [id] is in [img], up to [sizes] of its sizes from ([cx], [cy]), and how well it fits (NCC); null: it has none. */
+    fun find(id: Int, img: ByteArray, w: Int, h: Int, cx: Double, cy: Double, scale: Double, sizes: Double): Template.Match? {
+        val tr = tracks.firstOrNull { it.id == id } ?: return null; val t = tr.template ?: return null
+        val k = tr.templateScale * scale; return t.find(img, w, h, cx, cy, sizes * sqrt(t.boxW * t.boxH) * k, k)
     }
 
     /** D-061: how well track [id]'s look matched the picture when no box did (NCC); null: it was measured, or has no look. */
@@ -638,11 +667,11 @@ class ObjectTracker(
         if (o.hint >= 0) for (other in tracks) if (other !== tr && other.lastHint == o.hint) other.lastHint = -1
         tr.lastHint = o.hint
         tr.lastObs = doubleArrayOf(o.x, o.y, o.w, o.h)
-        if (cfg.refindS > 0) { tr.walk.addLast(doubleArrayOf(lastT / 1e9, o.cx, o.cy, o.w, o.h)); while (lastT / 1e9 - tr.walk.first()[0] > WALK_S) tr.walk.removeFirst() }
+        if (cfg.refindS > 0) { tr.walk.addLast(doubleArrayOf(lastT / 1e9, o.cx, o.cy, o.w, o.h, o.cx, o.cy, o.w)); while (lastT / 1e9 - tr.walk.first()[0] > WALK_S) tr.walk.removeFirst() }
         tr.history.addLast(doubleArrayOf(frame.toDouble(), o.cx, o.cy))
         while (tr.history.size > cfg.deltaT + 1) tr.history.removeFirst()
         tr.savedCentre = tr.centre.copy(); tr.savedSize = tr.size.copy()
-        tr.gapDts.clear()
+        tr.gapDts.clear(); tr.awayS = 0.0; tr.offView = 0
     }
 
     /**
@@ -797,7 +826,7 @@ class ObjectTracker(
         tr.history.addLast(doubleArrayOf(frame.toDouble(), best.cx, best.cy))
         while (tr.history.size > cfg.deltaT + 1) tr.history.removeFirst()
         tr.savedCentre = tr.centre.copy(); tr.savedSize = tr.size.copy()
-        tr.gapDts.clear()
+        tr.gapDts.clear(); tr.awayS = 0.0; tr.offView = 0
         tr.heldNow = true; stats.heldFrames++
         return true
     }
@@ -811,7 +840,7 @@ class ObjectTracker(
         tr.lastObs = doubleArrayOf(c[0] - b[2] / 2, c[1] - b[3] / 2, b[2], b[3])
         tr.history.addLast(doubleArrayOf(frame.toDouble(), c[0], c[1])); while (tr.history.size > cfg.deltaT + 1) tr.history.removeFirst()
         tr.savedCentre = tr.centre.copy(); tr.savedSize = tr.size.copy()
-        tr.gapDts.clear(); tr.heldNow = true; stats.heldFrames++
+        tr.gapDts.clear(); tr.awayS = 0.0; tr.offView = 0; tr.heldNow = true; stats.heldFrames++
     }
 
     /** D-062: the best NCC of its template near its prediction or its last box; null: no template to compare. */
@@ -828,6 +857,62 @@ class ObjectTracker(
         val wz = h[6] * x + h[7] * y + h[8]
         val u = (h[0] * x + h[1] * y + h[2]) / wz; val v = (h[3] * x + h[4] * y + h[5]) / wz
         return ((h[0] - u * h[6]) * (h[4] - v * h[7]) - (h[1] - u * h[7]) * (h[3] - v * h[6])) / (wz * wz)
+    }
+
+    /** Time (s) since it was last found, without the time it was out of the zoomed view. */
+    private fun gap(tr: Track) = tr.gapDts.sum() - tr.awayS
+
+    /**
+     * D-066: out of the zoomed view: carried on by its average way of the last seconds and with the size it has. The last moment's
+     * speed and growth, right for the next frame, are far off after a second and a half.
+     */
+    private fun putAside(tr: Track) {
+        val z = tr.walk.lastOrNull()
+        if (tr.offView == 0 && z != null) {
+            // if the camera stood: where the boxes were in the picture itself (5, 6; their width there, 7), as its measured motion is never quite nothing and adds up
+            val k = z[3] / z[7]; val a = if (stood) tr.walk.first { abs(it[3] / it[7] / k - 1) < 0.02 } else tr.walk.first(); val dt = z[0] - a[0]
+            if (dt >= 0.3) { if (stood) tr.centre.go(k * (z[5] - a[5]) / dt, k * (z[6] - a[6]) / dt) else tr.centre.go((z[1] - a[1]) / dt, (z[2] - a[2]) / dt) }
+        }
+        tr.size.settle(); tr.away = true; tr.offView++
+    }
+
+    /** D-066: tracks partly in the zoomed picture → the boxes of what can be seen of them, made whole with the rest of the predicted box. */
+    private fun cutByView(obs: List<Observation>, free: BooleanArray, w: Double, h: Double): Map<Track, Observation> {
+        val pairs = ArrayList<Triple<Double, Track, Int>>()
+        for (tr in tracks) {
+            if (tr.matched >= 0) continue
+            val b = predBox(tr); val c = doubleArrayOf(max(b[0], 0.0), max(b[1], 0.0), min(b[0] + b[2], w), min(b[1] + b[3], h))
+            if (c[2] <= c[0] || c[3] <= c[1] || (c[2] - c[0]) * (c[3] - c[1]) > 0.98 * b[2] * b[3]) continue
+            val cut = doubleArrayOf(c[0], c[1], c[2] - c[0], c[3] - c[1])
+            for (j in obs.indices) if (free[j] && kindOk(tr, obs[j]) && (obs[j].x < 2 || obs[j].y < 2 || obs[j].x + obs[j].w > w - 2 || obs[j].y + obs[j].h > h - 2)) {
+                val u = iou(cut, obs[j]); if (u >= cfg.cutMinIou) pairs += Triple(u, tr, j)
+            }
+        }
+        val out = HashMap<Track, Observation>()
+        for ((_, tr, j) in pairs.sortedByDescending { it.first }) if (tr.matched < 0 && free[j]) {
+            free[j] = false; val o = obs[j]; val b = predBox(tr)
+            val left = o.x < 2; val right = o.x + o.w > w - 2; val top = o.y < 2; val bottom = o.y + o.h > h - 2
+            // too little of it to say where it is: that detection is nothing new, and the track stays put aside
+            if (left && right && top && bottom || inPicture(tr, w.toInt(), h.toInt()) < cfg.cutMinShare) continue
+            tr.matched = j; val v = tr.centre.mean()
+            // the side that is seen whole tells how much it has grown; else its size stays
+            val grown = if (!left && !right) o.w / b[2] else if (!top && !bottom) o.h / b[3] else { tr.size.settle(); 1.0 }
+            // along each side: cut at both ends: where it should be; at one: the size it had, from the end that is seen
+            fun side(from: Double, len: Double, a: Boolean, z: Boolean, p: Double, size: Double): Pair<Double, Double> {
+                val l = max(len, size * grown)
+                return when { a && z -> p + (size - size * grown) / 2 to size * grown; a -> from + len - l to l; z -> from to l; else -> from to len }
+            }
+            tr.centre.go(if (left && right) 0.0 else v[2], if (top && bottom) 0.0 else v[3])
+            val (x0, bw) = side(o.x, o.w, left, right, b[0], b[2]); val (y0, bh) = side(o.y, o.h, top, bottom, b[1], b[3])
+            out[tr] = Observation(x0, y0, bw, bh, o.hint, o.priorHits, o.vx, o.vy, o.kind, o.mayStart, null, false, null, false)
+        }
+        return out
+    }
+
+    /** The share of its predicted box that lies in the picture. */
+    private fun inPicture(tr: Track, width: Int, height: Int): Double {
+        val b = predBox(tr); val x = min(b[0] + b[2], width.toDouble()) - max(b[0], 0.0); val y = min(b[1] + b[3], height.toDouble()) - max(b[1], 0.0)
+        return if (x <= 0 || y <= 0) 0.0 else x * y / (b[2] * b[3])
     }
 
     private fun predBox(tr: Track): DoubleArray {
@@ -851,7 +936,7 @@ class ObjectTracker(
     private fun kindOk(tr: Track, o: Observation) = tr.kind < 0 || o.kind < 0 || tr.kind == o.kind
 
     /** D-064: seen only a few times, and lost for longer than those are worth: it is not kept to take somebody else's box. */
-    private fun brief(tr: Track) = cfg.keepPerHit > 0 && tr.gapDts.sum() > cfg.keepPerHit * tr.hits
+    private fun brief(tr: Track) = cfg.keepPerHit > 0 && gap(tr) > cfg.keepPerHit * tr.hits
 
     private fun scaleOk(tr: Track, o: Observation) = abs(ln(o.size / imageSize(tr))) <= ln(cfg.maxScaleRatio)
 
@@ -1004,7 +1089,7 @@ class ObjectTracker(
         val now = lastT / 1e9; val pairs = ArrayList<Triple<Double, Track, Int>>(); val v = HashMap<Track, DoubleArray>()
         for (tr in tracks) {
             if (tr.matched >= 0 || !tr.everConfirmed || tr.walk.size < 3) continue
-            val gap = tr.gapDts.sum(); if (gap > cfg.refindS) continue
+            val gap = tr.gapDts.sum(); if (gap(tr) > cfg.refindS) continue
             // its boxes before something covered a part of it, from the side or from below (somebody passing in front)
             val widest = most(tr, wide); val tallest = if (cfg.refindWhole) most(tr, tall) else 0.0
             val full = tr.walk.filter { it[wide] >= FULL_SIDE * widest && it[tall] >= FULL_SIDE * tallest }.ifEmpty { continue }

@@ -81,6 +81,20 @@ class StillCameraTest {
         assertTrue(worst < 0.06); assertTrue(least > 0.8); assertEquals(0, s.restarts)
     }
 
+    /** D-066: zoomed in on something for a photo and back: the scene is known again on the first frame, also if the hand moved a little; after too long it is not. */
+    @Test fun aZoomDoesNotForgetTheScene() {
+        val s = StillScene(); val z = doubleArrayOf(2.4, 0.0, -224.0, 0.0, 2.4, -168.0, 0.0, 0.0, 1.0); val back = SmallMat.inv(z, 3)!!; val grey = ByteArray(w * h) { 120 }
+        for (f in 0 until 30) s.onFrame(picture(emptyList(), f), null, w, h, null, true, emptyList())
+        for (f in 0 until 45) assertNull("nothing to say while zoomed in", s.onFrame(grey, null, w, h, if (f == 0) z else null, false, emptyList()))
+        val came = B(150.0, 90.0, 18.0, 45.0, 235)
+        val v = s.onFrame(picture(listOf(came), 75, 2.0, 1.0), null, w, h, back, true, listOf(doubleArrayOf(150.0, 90.0, 18.0, 45.0)))
+        assertNotNull("known on the first frame back", v)
+        println(String.format(Locale.US, "first frame after the zoom, the hand 2 px off: the empty wall differs by %.3f, who came by %.2f", v!!.share(30.0, 40.0, 80.0, 150.0)!!, v.share(150.0, 90.0, 18.0, 45.0)!!))
+        assertTrue(v.share(30.0, 40.0, 80.0, 150.0)!! < 0.12); assertTrue(v.share(150.0, 90.0, 18.0, 45.0)!! > 0.8)
+        for (f in 0..StillConfig().asideFrames) s.onFrame(grey, null, w, h, if (f == 0) z else null, false, emptyList())
+        assertNull("too long ago", s.onFrame(picture(emptyList(), 0), null, w, h, back, true, emptyList()))
+    }
+
     /** A camera that travels has no scene; one that was turned to something else learns the new one. */
     @Test fun aMovingCameraHasNoScene() {
         val s = StillScene()

@@ -7,6 +7,8 @@ import com.motionscout.motion.Intrinsics
 import com.motionscout.motion.MotionEngine
 import com.motionscout.motion.MotionResult
 import kotlinx.serialization.Serializable
+import kotlin.math.abs
+import kotlin.math.ln
 
 /**
  * One motion frame with its tracks: [blobs] are the motion blobs relabelled with track ids (for detection and labels).
@@ -38,6 +40,7 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
     @Volatile var latest: TrackedMotion? = null; private set
     private var segment = Int.MIN_VALUE
     private var lastTs = Long.MIN_VALUE
+    private var wasZoomed = false
     /** Phase 2 blob id → track id, for the boxes Phase 2 keeps while a blob is unseen. */
     private var lastMap: Map<Int, Int> = emptyMap()
     /** Lens switches the tracks were carried across (Phase 6 task 3). */
@@ -52,8 +55,12 @@ class TrackingStage(cfg: TrackerConfig = TrackerConfig(), follow: FollowConfig =
         val bridge = r.bridge?.takeIf { it.size == 9 && r.segment != segment && r.bridgeFrom == segment && lastTs != Long.MIN_VALUE }
         var restarted = false
         if (r.segment != segment) {
-            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); attached.reset(); travel.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { bridged++; sinceBridge = 0; follower.forgetColour() }
-            segment = r.segment; lastMap = emptyMap()
+            if (bridge == null) { tracker.reset(); follower.reset(); unknowns.reset(); attached.reset(); travel.reset(); lastTs = Long.MIN_VALUE; sinceBridge = Int.MAX_VALUE; restarted = true } else { 
+                bridged++; sinceBridge = 0
+                // D-066: a pause of the camera changes nothing but the time; a zoom for a photo comes back to the same view; anything else is a new lens
+                if (zoomedIn != wasZoomed) follower.zoomed(zoomedIn) else if (abs(ln(abs(bridge[0] * bridge[4] - bridge[1] * bridge[3]))) > 0.02) follower.forgetColour(keepScene = zoomedIn)
+            }
+            segment = r.segment; lastMap = emptyMap(); wasZoomed = zoomedIn
         } else if (sinceBridge < Int.MAX_VALUE) sinceBridge++
         // Phase 2's own motion is px per frame pair: px/s over that pair's interval.
         val pair = if (r.prevTimestampNs != Long.MIN_VALUE && r.timestampNs > r.prevTimestampNs) r.timestampNs - r.prevTimestampNs

@@ -140,9 +140,9 @@ class MotionEngine(
         if (restart) {
             // Phase 6 task 3 (D-049): across a lens switch or a zoom step the scene is the same, only the view changed:
             // hand the tracker the bridge so it keeps its tracks. Any other restart (gap, size change) drops it.
-            val chains = (lensChange || zoomStep) && !prev.empty() && prev.size() == curr.size() && f.timestampNs > prevTs &&
+            val chains = (lensChange || zoomStep || f.timestampNs - prevTs > cfg.maxFrameGapNs) && !prev.empty() && prev.size() == curr.size() && f.timestampNs > prevTs &&
                 f.timestampNs - prevTs <= cfg.maxBridgeGapNs
-            val b = if (chains) bridge(f, hFov, if (!lensChange && zoom != null && z0 != null) (zoom / z0).toDouble() else null) else null
+            val b = if (chains) bridge(f, hFov, if (lensChange) null else if (zoom != null && z0 != null) (zoom / z0).toDouble() else 1.0) else null
             val earlier = pendingBridge
             if (b != null && earlier != null) pendingBridge = mul3(b, earlier) // two switches before a result: chain them
             else { pendingBridge = b; pendingBridgeFrom = segment }

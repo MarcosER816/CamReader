@@ -32,7 +32,6 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.tan
 
@@ -75,21 +74,8 @@ class CaptureReplayTest {
 
     /** The clip frame at zoom [z]: scaled by z / survey about the centre (bilinear), with the zoom and lens in its metadata. */
     private fun zoomed(f: Frame, z: Double): Frame {
-        val s = z / survey; val w = f.width; val h = f.height; val src = f.luma()
-        val out = if (abs(s - 1) < 1e-9) src.copyOf() else ByteArray(w * h).also { o ->
-            val cx = (w - 1) / 2.0; val cy = (h - 1) / 2.0 // pixel centres, as MotionEngine.scaleAboutCentre
-            for (y in 0 until h) {
-                val sy = cy + (y - cy) / s; val y0 = floor(sy).toInt().coerceIn(0, h - 2); val fy = sy - y0
-                for (x in 0 until w) {
-                    val sx = cx + (x - cx) / s; val x0 = floor(sx).toInt().coerceIn(0, w - 2); val fx = sx - x0
-                    val i = y0 * w + x0
-                    val a = (src[i].toInt() and 255) * (1 - fx) + (src[i + 1].toInt() and 255) * fx
-                    val b = (src[i + w].toInt() and 255) * (1 - fx) + (src[i + w + 1].toInt() and 255) * fx
-                    o[y * w + x] = (a * (1 - fy) + b * fy + 0.5).toInt().coerceIn(0, 255).toByte()
-                }
-            }
-        }
-        return Frame(f.timestampNs, w, h, PixelFormat.GRAY8, out, f.rotationDegrees, FrameMeta(f.timestampNs, zoomRatio = z.toFloat(), physicalCameraId = lensFor(z)), f.arrivalNs)
+        val out = FrameAugment.zoomed(f, z / survey)
+        return Frame(f.timestampNs, f.width, f.height, PixelFormat.GRAY8, out, f.rotationDegrees, FrameMeta(f.timestampNs, zoomRatio = z.toFloat(), physicalCameraId = lensFor(z)), f.arrivalNs)
     }
 
     /** The simulated camera, on the clip's clock: [beginFrame] applies a zoom that is due, [endFrame] answers AF and stills. */

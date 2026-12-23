@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -91,7 +92,7 @@ class ScreensTest {
     private val distances = mapOf(12 to far(12, 5.2, 0.4), 14 to far(14, 11.6, 1.4))
     private fun far(id: Int, m: Double, s: Double) = TrackDistance(id, "person", m, s, m, s, true, 9, 0, 1.0, null, null, null, null)
 
-    @Composable private fun Camera(ui: SurveyUi, status: CaptureStatus? = null, tap: (String) -> Unit = {}) = MotionScoutTheme(dark = true) {
+    @Composable private fun Camera(ui: SurveyUi, status: CaptureStatus? = null, tracks: TrackFrame = this.tracks, tap: (String) -> Unit = {}) = MotionScoutTheme(dark = true) {
         SurveyLayout(ui, { tap("main") }, { tap("photos") }, { tap("tools") }, { tap("settings") }) {
             Box(Modifier.fillMaxSize().testTag("picture")) {
                 Image(picture("frame.png").asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -131,6 +132,20 @@ class ScreensTest {
             CaptureStatus(CaptureState.ZOOMING, true, 12, 2.4, capturedIds = setOf(14))) }
         checkCamera(2f); shot("camera_auto")
         compose.onNodeWithText("Zooming in on the person").assertExists(); compose.onNodeWithText("Stop photos").assertExists()
+    }
+
+    /** D-066: zoomed in on one of them, the others are pointed at from the picture's edge. */
+    @Test fun cameraZoomedInOnOne() {
+        fun out(id: Int, x: Double, y: Double) = tracks.tracks.first { it.id == id }.copy(state = TrackState.LOST, seen = false, x = x, y = y, w = 160.0, h = 160.0, away = true)
+        val f = SurveyFacts(auto = true, state = CaptureState.ZOOMING, target = "person", moving = 4, photographed = 7); val others = listOf(out(14, -300.0, 40.0), out(17, -200.0, 400.0), out(9, 60.0, 500.0))
+        val zoomed = TrackFrame(1L, 180, 240, null, tracks.tracks.filter { it.id == 12 } + others, emptyMap(), emptyMap(), emptyList(), 0.0)
+        compose.setContent { Camera(SurveyUi(SurveyText.message(f), auto = true), CaptureStatus(CaptureState.ZOOMING, true, 12, 2.4, capturedIds = setOf(14)), zoomed) }
+        shot("camera_zoomed")
+        val b = compose.onNodeWithTag("picture", useUnmergedTree = true).captureToImage().asAndroidBitmap(); val scale = minOf(b.width / 180f, b.height / 240f); val left = ((b.width - 180 * scale) / 2).toInt()
+        val far = tracks.tracks.first { it.id == 14 }; assertEquals(false, far.away)
+        // the arrow of #14 stands in the leftmost strip of the picture, in the colour of somebody photographed
+        val green = PictureColors.done.toArgb(); val strip = (left until left + 60).sumOf { x -> (0 until b.height).count { y -> b.getPixel(x, y) == green } }
+        assertTrue("$strip", strip > 100)
     }
 
     @Test fun cameraTurnAndTechnicalView() {

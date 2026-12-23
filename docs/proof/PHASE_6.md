@@ -117,7 +117,7 @@ MASTER_PROMPT's cases:
 ### Tracks through a lens switch (`TrackThroughZoomTest`, 2 tests; `DistanceStageTest.detectorBoxFromBeforeAZoomIsNotUsed`)
 - The motion engine on synthetic frames switching from the ultrawide (98.02°) to the tele (32.48°). The bridge's scale
   equals the focal ratio tan(49.01°)/tan(16.24°) to 1e-9. It is handed over once, from the last segment to the new one.
-  A gap over 450 ms gives no bridge.
+  A gap over 450 ms gives no bridge (since D-066: over 950 ms).
 - The tracker keeps the id through the bridge and starts a new one without it.
 - The distance stage leaves out a detector box measured before a zoom step (in the other view's pixels).
 ```
@@ -454,3 +454,46 @@ Code and CI: `804f997`, CI run 50870377143 green, both jobs ("BUILD SUCCESSFUL i
 `CaptureReplayTest`, 105 runs (5 clips × 21 versions), the 640 px detector alone, scored by `tools/bench/objects.py photos` against the
 repaired reference, 0.9.8 → 0.9.9: photos 646 → 601, different objects 521 → 530, on no object 98 → 43 (15 → 7 %), of somebody
 who never moved 55 → 35, the same object again 27 → 28 (5 %). Nothing in how a photo is taken was changed.
+
+## D-066 (0.9.14): the others through the zoom of a photo
+- `ZoomOthersTest.theOthersKeepTheirBoxes` (new; 10 public clips × 3 zooms; per clip, all three zooms together; box / same number of so many):
+
+```
+SUM crosswalk_close_call with    +1: 100/100 % of 1  +5:   0/  0 % of 0  +10:   0/  0 % of 0  +20:   0/  0 % of 0  | boxes after 29, on nothing 3 | in the zoomed picture 100/100 % of 1
+SUM alewife_intersection with    +1:  60/ 60 % of 5  +5:  83/ 50 % of 6  +10:  80/ 40 % of 5  +20:  75/ 25 % of 4  | boxes after 181, on nothing 5 | in the zoomed picture  90/ 90 % of 132
+SUM red_light_cyclist with    +1:  33/  0 % of 3  +5:  67/  0 % of 3  +10: 100/  0 % of 3  +20: 100/  0 % of 3  | boxes after 141, on nothing 5 | in the zoomed picture   6/  6 % of 16
+SUM appleton_mass_ave with    +1:  67/ 67 % of 3  +5:  67/ 67 % of 3  +10: 100/100 % of 3  +20: 100/100 % of 3  | boxes after 63, on nothing 3 | in the zoomed picture 100/100 % of 15
+SUM arroyo_booths with    +1:  71/ 29 % of 7  +5:  83/ 67 % of 6  +10: 100/ 80 % of 5  +20: 100/ 50 % of 4  | boxes after 332, on nothing 0 | in the zoomed picture  95/ 95 % of 19
+SUM arroyo_walk_with with    +1:  67/ 58 % of 12  +5:  75/ 75 % of 12  +10:  75/ 75 % of 12  +20:  83/ 67 % of 12  | boxes after 314, on nothing 10 | in the zoomed picture 100/100 % of 93
+SUM far_transit with    +1:  85/ 85 % of 27  +5:  93/ 93 % of 27  +10: 100/ 96 % of 27  +20: 100/ 96 % of 26  | boxes after 447, on nothing 16 | in the zoomed picture 100/100 % of 89
+SUM in_stairs with    +1:  83/ 67 % of 6  +5:  83/ 50 % of 6  +10:  80/ 60 % of 5  +20: 100/100 % of 4  | boxes after 158, on nothing 2 | in the zoomed picture 100/100 % of 117
+SUM in_mall_b with    +1:   0/  0 % of 0  +5:   0/  0 % of 0  +10:   0/  0 % of 0  +20:   0/  0 % of 0  | boxes after 13, on nothing 0 | in the zoomed picture   0/  0 % of 0
+SUM still_transit with    +1:  78/ 76 % of 86  +5:  92/ 90 % of 86  +10:  95/ 91 % of 85  +20: 100/ 95 % of 76  | boxes after 1458, on nothing 58 | in the zoomed picture  97/ 97 % of 238
+ALL without +1:  99/ 97 % of 148  +5:  99/ 97 % of 147  +10:  99/ 96 % of 143  +20:  99/ 95 % of 131  | boxes after 3179, on nothing 17 | in the zoomed picture  96/ 95 % of 720
+ALL with    +1:  77/ 71 % of 150  +5:  89/ 83 % of 149  +10:  94/ 86 % of 145  +20:  98/ 87 % of 132  | boxes after 3136, on nothing 102 | in the zoomed picture  95/ 95 % of 720
+```
+  All together, 0.9.13 → 0.9.14: +1 15.2 / 14.6 → 76.7 / 71.5 %, +5 77.4 / 69.2 → 88.7 / 82.9 %, +10 87.1 / 76.5 → 93.6 / 85.7 %, +20 91.9 / 80.5 → 97.7 / 87.3 %;
+  in the zoomed picture 87.7 / 87.7 → 95.0 / 95.0 % (without a zoom 95.4 / 94.9 %).
+- `ZoomOthersTest.aLongPauseAtTheSwitch`, 20 frames missing at each switch:
+
+```
+PAUSE still_transit without +1: 100/100 % of 18  +5: 100/100 % of 17  +10: 100/100 % of 17  +20: 100/100 % of 18  | boxes after 345, on nothing 11 | in the zoomed picture   0/  0 % of 0
+PAUSE still_transit with    +1:  61/ 56 % of 18  +5: 100/100 % of 17  +10: 100/100 % of 17  +20: 100/ 94 % of 18  | boxes after 308, on nothing 19 | in the zoomed picture   0/  0 % of 0
+PAUSE far_transit without +1: 100/100 % of 8  +5: 100/100 % of 8  +10: 100/100 % of 8  +20:  89/ 89 % of 9  | boxes after 153, on nothing 3 | in the zoomed picture   0/  0 % of 0
+PAUSE far_transit with    +1:  50/ 50 % of 8  +5:  88/ 88 % of 8  +10: 100/100 % of 8  +20:  89/ 89 % of 9  | boxes after 145, on nothing 18 | in the zoomed picture   0/  0 % of 0
+```
+- `ObjectFollowerTest.aPhotoOfOneKeepsTheOthers` (new, synthetic; one in the middle, a walker and a car out of the zoomed view; 0, 3, 10 and 20 frames
+  missing): a box on each of the three on every frame from the first one back, the numbers unchanged:
+
+```
+0 frames missing: numbers [1, 2, 3], zoomed in [0: #1, 1: #2 away, 2: #3 away], first frame back [1, 2, 3]
+3 frames missing: numbers [1, 2, 3], zoomed in [0: #1, 1: #2 away, 2: #3 away], first frame back [1, 2, 3]
+10 frames missing: numbers [1, 2, 3], zoomed in [0: #1, 1: #2 away, 2: #3 away], first frame back [1, 2, 3]
+20 frames missing: numbers [1, 2, 3], zoomed in [0: #1, 1: #2 away, 2: #3 away], first frame back [1, 2, 3]
+```
+- `StillCameraTest.aZoomDoesNotForgetTheScene` (new): "first frame after the zoom, the hand 2 px off: the empty wall differs by 0.082, who came by 1.00".
+- `TrackThroughZoomTest`: a gap of 1.0 s gives no bridge; one of 0.7 s on the same lens gives one without a scale.
+- `ScreensTest.cameraZoomedInOnOne`, `SurveyTextTest.whereTheOthersAre` (new): the arrows stand inside the picture, point outward, in the colour of the box.
+- Local, version `0.9.14-phase9` (33): all 67 Android-free test classes pass on the light bench (14m 52s); `assembleDebug lintDebug` and the app's UI,
+  settings, perf and exposure tests: BUILD SUCCESSFUL in 2m 24s, 54 tests, 0 failures; 0 Kotlin warnings; lint 11 (unchanged). CI: see the next commit.
+- Not tested: a real lens change on the phone: C11.

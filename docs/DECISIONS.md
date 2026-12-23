@@ -2496,3 +2496,52 @@ the gallery or the settings silently switched auto-capture off; names of objects
 - Starting photos by itself: D-049 stands (it takes over the zoom).
 
 **Limits**: seen only as pictures drawn on the JVM (`ScreensTest`, `MOTIONSCOUT_SCREENS=<dir>` writes them), not on the phone: check U10.
+
+## D-066 A zoom for a photo keeps the others' boxes and numbers (Mark, 2026-12-23)
+Mark: "Make sure when the picture is taken and it does a zoom it doesn't loose the boxes of the others".
+
+**Measured first** (`ZoomOthersTest`, new). Ten public clips with a hand-checked reference; the picture is enlarged about its middle as for a photo
+(4× for 45 frames, 2.4× for 30, 1.6× for 30), with 3, 0 and 10 frames missing at each switch and another lens in the metadata. Counted: everybody who
+moves and had a box just before. "Box": IoU ≥ 0.4 with the reference. 150 cases (113 in the two still-camera clips of a square, 37 in the eight others).
+
+| Frames after the first one back | 0.9.13: box / same number | 0.9.14 | the same moments without a zoom |
+|---|---|---|---|
+| +1 (0.03 s) | 15 / 15 % | **77 / 71 %** | 99 / 97 % |
+| +5 (0.2 s) | 77 / 69 % | **89 / 83 %** | 99 / 97 % |
+| +10 (0.3 s) | 87 / 77 % | **94 / 86 %** | 99 / 96 % |
+| +20 (0.7 s) | 92 / 81 % | **98 / 87 %** | 99 / 96 % |
+| those still inside the zoomed picture, during it | 88 / 88 % | **95 / 95 %** | 95 / 95 % |
+| boxes on nothing in the first half second | 51 of 2,363 (2.2 %) | 102 of 3,136 (3.3 %) | 17 of 3,179 (0.5 %) |
+
+**Why they were lost:** the time out of the zoomed view counted as time lost, so they came back faded, without a box, or were deleted. Vehicles were
+no longer "moving" after 0.4 s. What was learned of the scene and of everybody's colours was thrown away at each lens change. Something cut in two by
+the edge of the zoomed picture shrank to the part that was seen. A camera pause over 0.45 s forgot everybody.
+
+**What was built**
+- *Put aside* (`ObjectTracker.putAside`, `TrackOut.away`): with less than 70 % of its box in the zoomed picture a track is not lost and does not age.
+  It goes on by its average way of the last seconds (its last moment's speed is far off after 1.5 s) and keeps its size. At most 180 frames in a row.
+- *Cut boxes* (`cutByView`): a detection cut by the picture's edge belongs to the track whose box, cut the same way, it overlaps; the size is kept, or grows with
+  the side that is seen whole. It starts no new object.
+- *First frame back* (`ObjectFollower.back`): each one put aside is looked for by its look (NCC ≥ 0.6) within 0.7 of its size, since the detector's answer
+  comes a few frames later. On the two still-camera clips that raised the boxes at +1 from 64 to 76 % and from 67 to 89 %.
+- *The scene and the colours* of the survey view are kept for afterwards (`StillScene` for at most 300 frames of zoom).
+- *Pauses of the camera* (> 0.15 s without a picture) do not count as time lost, and are bridged up to 0.95 s (`maxBridgeGapNs`, was 0.45 s; the tracker's
+  `maxGapS` 1.0 s, was 0.5 s), also on the same lens. This replaces the 450 ms of D-049. Two clips, 0.7 s missing at each switch: 0.7 s after the zoom
+  100 % and 89 % have their box, 94 % and 89 % their number (in a like test with the old limit: nobody).
+- *On the screen*: while zoomed in, an arrow with name and number at the picture's edge shows where each of the others is (green ✓: photographed).
+
+**Tried and dropped**
+| What | Result |
+|---|---|
+| Looking for them further away on the first frame back (1.2 sizes) | takes the neighbour: +1 72 → 67 % (still), 89 → 81 % (far) |
+| Letting what differs from the known scene pull the box | the same: 89 → 63–78 % (far) |
+| Showing a box faintly where nothing looks like the person | 4–10 doubtful boxes fewer, but 4–5 % of the right ones too |
+| Ignoring what is less than half visible, instead of a fifth | inside the zoomed picture 95 → 93 %, numbers 95 → 89 % |
+
+**Limits**
+- Out of the picture nobody is seen: whoever stops, turns or speeds up meanwhile is not where the app expects them. That is what is missing at +1.
+  Two lenses at once (D-019) would let the app keep seeing them; it needs a phone test with full-size stills first, and stays open.
+- Vehicles and people close by, filmed from a moving bike or on foot, are few in the test (3–12 cases a clip) and worse: one car right beside a cyclist's
+  camera, whose box fills half the picture, never gets its old number back (red_light_cyclist, 0 of 3; without a zoom it keeps it).
+- The zoom is simulated by enlarging the picture. The real gap at a lens change, the change of colours between lenses and the shift between them
+  are not in it: check C11.
