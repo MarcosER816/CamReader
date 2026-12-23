@@ -254,7 +254,9 @@ Targeted runs while fixing: the 8 affected classes 59 tests, 0 failures; `UiSelf
   three files; delete asks first, then removes all three and shows the next; several at once; one kind only; empty.
 - `SettingsScreenTest`: every setting (with the technical view) is changed by a tap, stored, and shown again; reset asks, then puts all back.
 - Local, version `0.9.13-phase9` (32): `assembleDebug lintDebug` and the app's UI, settings, perf and exposure tests: BUILD SUCCESSFUL in 2m 25s,
-  52 tests, 0 failures; 0 Kotlin warnings; lint 11 (was 12: the app icon). CI: CICODE
+  52 tests, 0 failures; 0 Kotlin warnings; lint 11 (was 12: the app icon). CI:
+  commit `0fa9499`, run [51245562842](https://github.com/MarcosER816/CamReader/actions/runs/51245562842) green ("BUILD SUCCESSFUL in 20m 44s",
+  "TOTAL tests: 426").
 - Not tested: the live camera screen itself (photos staying on after a visit to another screen, the last photo's picture), only its parts: U10.
 
 ## Device walkthrough
