@@ -2457,7 +2457,8 @@ the time (before: 34), 40 are followed ≥ 99.9 % (before: 25).
 
 **Limits**
 - People who sit or stand and move their arms (eating, talking) get a box. They move without going anywhere; 0.9.11 did that, too (987 of the
-  1,364 boxes on "standing" people are in one clip, on three people who sit on a wall).
+  1,364 boxes on "standing" people are in one clip, on three people who sit on a wall). **Mark, 2026-12-23: "Yes, they get a box"**, so this is
+  wanted, not noise. The tables still count these boxes as wrong ("standing"), so the share of right boxes is a little too low there.
 - There are more boxes on the background and on parts of things than in 0.9.11 (362 + 326 against 290 + 168 in 14 stretches), and none on parked
   things (0 against 918).
 - The clips are security cameras in daylight, 1280×960, 30 pictures a second. A phone that lies on a table is like that; one held still in the
