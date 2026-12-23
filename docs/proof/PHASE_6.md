@@ -495,5 +495,7 @@ PAUSE far_transit with    +1:  50/ 50 % of 8  +5:  88/ 88 % of 8  +10: 100/100 %
 - `TrackThroughZoomTest`: a gap of 1.0 s gives no bridge; one of 0.7 s on the same lens gives one without a scale.
 - `ScreensTest.cameraZoomedInOnOne`, `SurveyTextTest.whereTheOthersAre` (new): the arrows stand inside the picture, point outward, in the colour of the box.
 - Local, version `0.9.14-phase9` (33): all 67 Android-free test classes pass on the light bench (14m 52s); `assembleDebug lintDebug` and the app's UI,
-  settings, perf and exposure tests: BUILD SUCCESSFUL in 2m 24s, 54 tests, 0 failures; 0 Kotlin warnings; lint 11 (unchanged). CI: see the next commit.
+  settings, perf and exposure tests: BUILD SUCCESSFUL in 2m 24s, 54 tests, 0 failures; 0 Kotlin warnings; lint 11 (unchanged). CI: commit
+  `1074f9b`, run [51268244263](https://github.com/MarcosER816/CamReader/actions/runs/51268244263) failed: the test JVM ran out of its 512 MB (the new test kept all ten clips), no test had failed until then;
+  with the clips let go and 2 GB, commit `70631d9`, run [51273294355](https://github.com/MarcosER816/CamReader/actions/runs/51273294355) green ("BUILD SUCCESSFUL in 20m 35s", "TOTAL tests: 432").
 - Not tested: a real lens change on the phone: C11.
